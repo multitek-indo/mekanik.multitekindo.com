@@ -8,3 +8,6 @@ private/
 /library/
 /library.previous/
 /.library-build-*/
+
+__pycache__/
+*.pyc

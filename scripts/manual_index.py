@@ -38,7 +38,9 @@ def root_path(value):
     return root
 
 def candidates(root):
-    for directory, dirs, names in os.walk(root, followlinks=False):
+    def fail(err):
+        raise err
+    for directory, dirs, names in os.walk(root, followlinks=False, onerror=fail):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d.casefold() not in BLOCKED
                          and not (Path(directory) / d).is_symlink())
         for name in sorted(names):
@@ -80,7 +82,11 @@ def inventory(root, output):
     rows = []
     for rel in sorted(candidates(root)):
         p = Path(rel)
-        rows.append({"path": rel, "brand": p.parts[0] if len(p.parts)>1 else "Lainnya",
+        try:
+            sha = digest(safe_path(root, rel))
+        except (OSError, ValueError):
+            sha = None
+        rows.append({"path": rel, "sha256": sha, "brand": p.parts[0] if len(p.parts)>1 else "Lainnya",
                      "model": p.parts[1] if len(p.parts)>2 else "",
                      "approved": False})
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -90,7 +96,7 @@ def inventory(root, output):
 
 def command(args, timeout=180):
     return subprocess.run(args, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          timeout=timeout).stdout.decode("utf-8", errors="replace")
+                          timeout=timeout, env={**os.environ, "LC_ALL": "C"}).stdout.decode("utf-8", errors="replace")
 
 def normalized(s):
     return unicodedata.normalize("NFKC", s).casefold()
@@ -172,7 +178,10 @@ def build(root, approval, db, ocr=False, lang="eng"):
                 f = safe_path(root, rel)
                 before = signature(f.stat())
                 sha = digest(f)
-                if sha in seen:
+                if sha != x.get("sha256"):
+                    raise ValueError("PDF differs from reviewed SHA-256; refresh approval")
+                key = (sha, str(x.get("brand") or "Lainnya"), str(x.get("model") or ""))
+                if key in seen:
                     duplicate += 1
                     continue
                 doc_id = hashlib.sha256(rel.encode("utf-8")).hexdigest()
@@ -197,7 +206,7 @@ def build(root, approval, db, ocr=False, lang="eng"):
                     c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (doc_id,rel,brand,model,title,*before,sha,total,missing,config))
                     c.execute("RELEASE document")
-                    seen.add(sha)
+                    seen.add(key)
                 except Exception:
                     c.execute("ROLLBACK TO document")
                     c.execute("RELEASE document")
@@ -257,7 +266,8 @@ def search(c, q, brand, model=""):
     match, is_code = match_query(q)
     rows = c.execute("""SELECT d.*,p.page,p.body,p.method FROM page_fts p
         JOIN docs d ON d.id=p.doc_id WHERE page_fts MATCH ? AND d.brand=?
-        ORDER BY bm25(page_fts),d.title,CAST(p.page AS INTEGER) LIMIT 500""",(match,brand))
+        AND (? = '' OR instr(lower(d.model || ' ' || d.title),lower(?)) > 0)
+        ORDER BY bm25(page_fts),d.title,CAST(p.page AS INTEGER) LIMIT 30""",(match,brand,model.strip(),model.strip()))
     results=[]
     model = normalized(model).strip()
     for r in rows:

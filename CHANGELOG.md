@@ -1,7 +1,7 @@
 # Changelog
 
 ## [0.3.0] — 2026-12-09
-- Direct read-only recursive manual source with explicit approval inventory, private SQLite FTS5 page index and SHA-256 dedup/reuse.
+- Direct read-only recursive manual source with explicit SHA-256-bound approval inventory, private SQLite FTS5 page index and SHA-256 dedup/reuse.
 - Poppler text extraction, optional Tesseract fallback, evidence search with brand/model filter and page links for error/parameter tabs.
 - Same-origin API, bounded subprocess concurrency and direct approved PDF streaming with range support and changed-file rejection.
 - VPS dependencies, security and validation instructions; Python unit tests. No live VPS connection or corpus accuracy benchmark yet.

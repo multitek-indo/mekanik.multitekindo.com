@@ -24,7 +24,7 @@ export MTK_INDEX_DB="$PWD/private/manuals.sqlite"
 python3 scripts/manual_index.py inventory --output private/manual-review.json
 ```
 
-Review private/manual-review.json. All candidates start approved=false. Set approved=true only on documents actually cleared for publication; optionally correct brand/model/title. Root PDF gets Lainnya; brand-level PDF gets no guessed model; deeper directory metadata is only a candidate label. Software, scripts, links and non-PDF files are excluded. Inventory refuses to overwrite prior approvals. For new files generate another inventory and merge reviewed entries into the approval manifest; do not auto-approve unknown files.
+Review private/manual-review.json. All candidates start approved=false. Set approved=true only on documents actually cleared for publication, with the recorded SHA-256 intact; optionally correct brand/model/title. Root PDF gets Lainnya; brand-level PDF gets no guessed model; deeper directory metadata is only a candidate label. Software, scripts, links and non-PDF files are excluded. Inventory refuses to overwrite prior approvals. For new or changed files generate another inventory and merge newly reviewed entries into the approval manifest; do not auto-approve unknown files. A changed hash or absent hash is rejected on indexing until reviewed again. Duplicate files within the same brand/model are collapsed; identical PDFs under different brand/model labels remain searchable.
 
 ```bash
 # initial fast pass (digital PDFs)
@@ -36,14 +36,14 @@ npm run test:index
 npm start
 ```
 
-Index command outputs counts, missing/partial pages and private failure details. SHA-256 dedup, per-page extraction, atomic index swap; unchanged complete documents are reused on matching extraction configuration. Changed source files are rejected on PDF download until reindex. Build reads source files without changing them; PDF is streamed from its original location (no duplicate snapshot needed). Never expose private/ or the source filesystem in reverse proxy or Live Server. The old static library fallback is only for previously approved local trial data.
+Index command outputs counts, missing/partial pages and private failure details. SHA-256 dedup, per-page extraction, atomic index swap; unchanged complete documents are reused on matching extraction configuration. Changed source files are rejected on PDF download until re-reviewed and reindexed. Indexing produces a new snapshot of successfully validated approved files, even if some entries fail; inspect the failure report before exposing it. Build reads source files without changing them; PDF is streamed from its original location (no duplicate snapshot needed). Never expose private/ or the source filesystem in reverse proxy or Live Server. The old static library fallback is only for previously approved local trial data.
 
 For local browser on another PC use SSH tunnel (replace host/user with authorized VPS SSH details):
 ```bash
 ssh -N -L 8081:127.0.0.1:8080 USER@VPS_HOST
 ```
 
-Then open http://localhost:8081. Live Server alone cannot execute the API. Keep API and frontend same origin. For production use existing Cloudflare Tunnel/reverse proxy to 127.0.0.1:8080, with request limits, monitoring and a dedicated service account. Do not expose SSH or index DB publicly.
+Then open http://localhost:8081. Live Server alone cannot execute the API; do not run it against a VPS repository containing private data. Keep API and frontend same origin. For production use existing Cloudflare Tunnel/reverse proxy to 127.0.0.1:8080, with request limits, monitoring and a dedicated service account. Do not expose SSH or index DB publicly.
 
 ## Accuracy
 Error and Parameter tabs both search candidate pages, not authoritative structured tables. Brand required; model filter matches title/folder metadata. Code lookup normalizes letter + optional hyphen/space + digits (E-07 = E07, not E007). Other queries use FTS AND tokens. Page is physical PDF page, not printed page number. OCR is a sparse-text heuristic: mixed image tables and low-quality scans may be missed; numeric-only codes and ambiguous rows can return unrelated contexts. No model/firmware inference or automatic setting recommendations. Review exact page.
