@@ -1,6 +1,6 @@
 {
   "name": "multitek-mechanic-hub",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "engines": {
     "node": ">=22"
@@ -9,6 +9,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "test": "node --test tests/*.test.js",
-    "library:publish": "node scripts/publish-manuals.js"
+    "library:publish": "node scripts/publish-manuals.js",
+    "test:index": "python3 -m unittest discover -s tests -p 'test_*.py'"
   }
 }

@@ -1,11 +1,15 @@
-# Multitek Mechanic Hub — v0.2.0
+# Multitek Mechanic Hub — v0.3.0
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
 ## Preview
 Node.js 22+. `git pull`, lalu `npm start` (localhost:8080). Atau VS Code Live Server seperti sebelumnya (port 2222). Gunakan HTTP lokal, bukan file://. `npm test` untuk pengujian.
 
-## Manual dari server sendiri
+## VPS / pencarian isi PDF (v0.3.0)
+
+Lihat [VPS installation](docs/VPS-INSTALL.md). Mode utama membaca folder MANUAL BOOK secara rekursif melalui approval manifest, mengindeks isi per halaman dengan Poppler/Tesseract dan SQLite FTS5, serta menyediakan API katalog, pencarian dan PDF. Gunakan npm start, bukan Live Server, untuk API. Mode snapshot sebelumnya tetap tersedia untuk trial lokal saja.
+
+## Manual dari server sendiri (fallback snapshot v0.2.0)
 Tidak ada redirect ke produsen untuk manual. Portal membaca library/catalog.json dan PDF dari folder library/pdfs. Katalog belum berisi dokumen aktual karena akses file Nextcloud belum tersedia.
 
 1. Buat folder terpisah **manual-public-approved** di luar repository. Hanya salin/sinkronkan manual yang sudah diperiksa dan boleh dibagikan. JANGAN arahkan ke root Nextcloud atau folder software.
@@ -25,7 +29,7 @@ Tidak ada redirect ke produsen untuk manual. Portal membaca library/catalog.json
 Nama awal dari screenshot: PM-1, JUKI Smart App, SM-300BD, YANO2017-7-11. Nama folder lain ditampilkan sebagai kategori, bukan diklaim sebagai nama aplikasi. Visual referensi resmi JUKI bersumber dari halaman produk/solusi dan masih perlu uji browser serta izin penggunaan sebelum peluncuran. Preview eksternal memiliki fallback. Screenshot SM-300BD dan YANO2017 belum terverifikasi; gunakan screenshot asli yang boleh dibagikan nanti. Katalog metadata saja; tidak ada URL file software. JUKI Smart App adalah aplikasi gratis produsen; dukungan teknis merupakan layanan terpisah. Jangan menawarkan distribusi tanpa hak atau menyiratkan afiliasi resmi.
 
 ## Versioning
-SemVer. Update package.json, label versi, CHANGELOG dan tests pada perubahan. Tag setelah QA: `git tag -a v0.2.0 -m "Local manual library and software request"` lalu `git push origin v0.2.0`. Rollback via git revert; snapshot library berada di luar Git.
+SemVer. Update package.json, label versi, CHANGELOG dan tests pada perubahan. Tag setelah QA: `git tag -a v0.3.0 -m "Indexed manual search"` lalu `git push origin v0.3.0`. Rollback via git revert; snapshot library berada di luar Git.
 
 ## Berikutnya
 - Impor koleksi manual aktual dan QA di VS Code, mobile dan desktop.
