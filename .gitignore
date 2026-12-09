@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.*
+private/
+*.sqlite*
+*.zip
+.DS_Store

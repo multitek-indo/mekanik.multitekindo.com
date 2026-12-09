@@ -1,0 +1,14 @@
+"use strict";
+const $=id=>document.getElementById(id),catalog=globalThis.MTK_CATALOG||[];
+const labels={manual:"Manual book",error:"Error code",parameter:"Parameter"};
+function el(tag,text="",cls=""){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;}
+for(const b of [...new Set(catalog.map(x=>x.brand))].sort()){const o=el("option",b);o.value=b;$("brand").append(o);}
+function render(){const rows=MTK.filter(catalog,$("search").value,$("brand").value,$("kind").value);$("count").textContent=rows.length+" referensi";$("results").replaceChildren();if(!rows.length){$("results").append(el("div","Belum ada referensi yang cocok. Coba kata kunci lain atau hubungi Multitek.","empty"));return;}for(const x of rows){const card=el("article","","card");card.append(el("div",x.brand+" / "+(labels[x.kind]||"Referensi"),"eyebrow red"),el("h3",x.title),el("p",x.description),el("p",x.status==="official-link"?"Tautan produsen · bukan unduhan manual":"Sumber: "+x.source,"fine"));const url=MTK.publicUrl(x.url);if(url){const a=el("a",x.status==="official-link"?"Buka situs produsen ↗":"Buka referensi ↗","btn secondary");a.href=url;a.target="_blank";a.rel="noopener noreferrer";card.append(a);}$("results").append(card);}}
+$("search").addEventListener("input",render);$("brand").addEventListener("change",render);$("kind").addEventListener("change",render);
+document.querySelectorAll("[data-kind]").forEach(a=>a.addEventListener("click",()=>{$("kind").value=a.dataset.kind;$("search").value="";$("brand").value="";render();}));render();
+function bind(id,out,calc){$(id).addEventListener("submit",e=>{e.preventDefault();try{$(out).textContent=calc(Object.fromEntries(new FormData(e.currentTarget)));}catch(err){$(out).textContent=err.message;}});}
+bind("ohm","ohm-out",d=>{const x=MTK.ohm(d);return MTK.fmt(x.v)+" V · "+MTK.fmt(x.i)+" A · "+MTK.fmt(x.r)+" Ω · "+MTK.fmt(x.p)+" W";});
+bind("smd","smd-out",d=>{const n=MTK.smd(d.mark);return MTK.fmt(n)+" Ω"+(n>=1000?" · "+MTK.fmt(n/1000)+" kΩ":"");});
+bind("cap","cap-out",d=>{const x=MTK.cap(d.value,d.unit);return MTK.fmt(x.pf)+" pF · "+MTK.fmt(x.nf)+" nF · "+MTK.fmt(x.uf)+" µF";});
+$("service").addEventListener("submit",e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget));const a=$("wa-link");if(!d.machine.trim()||!d.symptom.trim()){a.hidden=true;a.removeAttribute("href");$("service-out").textContent="Lengkapi merek/model dan gejala.";return;}a.href="https://wa.me/62818292047?text="+encodeURIComponent(MTK.repairMessage(d));a.hidden=false;$("service-out").textContent="Pesan siap. Buka WhatsApp lalu tekan Kirim."});
+$("service").addEventListener("input",()=>{$("wa-link").hidden=true;$("wa-link").removeAttribute("href");$("service-out").textContent="Siapkan ulang pesan setelah mengubah data.";});
