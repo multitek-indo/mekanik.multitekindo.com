@@ -1,42 +1,33 @@
-# Multitek Mechanic Hub — v0.1.0
+# Multitek Mechanic Hub — v0.2.0
 
-Portal referensi teknis gratis untuk mekanik garment. Fondasi MVP, bukan production release. HTML, CSS, JavaScript dan Node.js 22+, tanpa dependency npm. Pola lokal dan palet merah/gelap mengikuti identitas website Multitek. Logo sementara berupa wordmark teks.
+Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
-## Preview lokal (VS Code)
+## Preview
+Node.js 22+. `git pull`, lalu `npm start` (localhost:8080). Atau VS Code Live Server seperti sebelumnya (port 2222). Gunakan HTTP lokal, bukan file://. `npm test` untuk pengujian.
 
-```bash
-git clone https://github.com/multitek-indo/mekanik.multitekindo.com.git
-cd mekanik.multitekindo.com
-npm start
-```
+## Manual dari server sendiri
+Tidak ada redirect ke produsen untuk manual. Portal membaca library/catalog.json dan PDF dari folder library/pdfs. Katalog belum berisi dokumen aktual karena akses file Nextcloud belum tersedia.
 
-Buka http://localhost:8080. Tidak perlu npm install. Jika port bentrok, PowerShell: `$env:PORT=8081; npm start`. Bisa juga buka index.html dengan Live Server.
+1. Buat folder terpisah **manual-public-approved** di luar repository. Hanya salin/sinkronkan manual yang sudah diperiksa dan boleh dibagikan. JANGAN arahkan ke root Nextcloud atau folder software.
+2. Struktur: manual-public-approved/JUKI/DDL-9000C/Instruction Manual.pdf (contoh struktur, bukan inventaris aktual).
+3. Nextcloud Desktop atau rclone dapat menyinkronkan folder publik tersebut ke folder staging lokal. Gunakan akun khusus read-only yang hanya diberi akses ke folder publik. Jangan simpan app password di repository.
+4. Dari terminal project:
+   
+   ```powershell
+   npm run library:publish -- --approved "D:\manual-public-approved"
+   ```
+   
+   Di Linux gunakan path absolut folder staging. Generator membaca PDF di tingkat merek/model, cek header PDF, hash dan duplikasi, lalu membuat snapshot library/catalog.json dan library/pdfs. Tidak menyalin EXE/APK/ZIP atau folder software/firmware; tidak mengikuti symlink. Header PDF bukan pemindaian malware: administrator wajib memeriksa isi, keamanan, dan hak publikasi sebelumnya. Generator menolak snapshot kosong dan mempertahankan snapshot lama saat validasi gagal. Untuk pencabutan seluruh koleksi, hapus/pindahkan folder library yang dihasilkan secara manual dan pastikan deployment menghapus file lama.
+5. Refresh browser. Baca PDF di portal atau unduh langsung. Mobile yang tidak mendukung iframe PDF bisa memakai Buka PDF di tab baru.
+6. Ulangi export setelah koleksi diperbarui. Folder library diabaikan Git; jangan commit PDF atau rahasia. Untuk hosting publik, deploy hanya aset publik (index, css, js, data, assets dan library hasil export), bukan repository utuh. Server Node ini untuk localhost, bukan produksi. Publikasikan snapshot ke hosting independen bila jaringan kantor tidak stabil.
 
-```bash
-npm test
-```
-
-## Katalog dan keamanan
-
-- data/catalog.js adalah allowlist publik yang dipelihara manual. Data awal berupa tautan produsen, bukan file manual. Akses tautan eksternal perlu diverifikasi sebelum peluncuran.
-- Tambahkan entri id, brand, model, kind (manual/error/parameter), title, description, url, source, status, dan code jika relevan. Pastikan sumber resmi, model/control box/revisi yang benar, halaman referensi dan hak redistribusi. Jangan mengarang kode error.
-- Pisahkan Nextcloud Public Library dari folder engineering dan software komersial. Jangan commit credential, software, data customer, token, atau link privat ke repo publik. Integrasi WebDAV memakai proses export allowlist di luar browser.
-- Pengajuan servis menyiapkan link WhatsApp menggunakan kontak perusahaan dari website referensi. Tidak ada submit ke backend, database customer, analytics atau TosBot pada versi ini.
-- Server Node hanya untuk preview loopback; jangan expose sebagai server produksi.
+## Software Request
+Nama awal dari screenshot: PM-1, JUKI Smart App, SM-300BD, YANO2017-7-11. Nama folder lain ditampilkan sebagai kategori, bukan diklaim sebagai nama aplikasi. Visual referensi resmi JUKI bersumber dari halaman produk/solusi dan masih perlu uji browser serta izin penggunaan sebelum peluncuran. Preview eksternal memiliki fallback. Screenshot SM-300BD dan YANO2017 belum terverifikasi; gunakan screenshot asli yang boleh dibagikan nanti. Katalog metadata saja; tidak ada URL file software. JUKI Smart App adalah aplikasi gratis produsen; dukungan teknis merupakan layanan terpisah. Jangan menawarkan distribusi tanpa hak atau menyiratkan afiliasi resmi.
 
 ## Versioning
+SemVer. Update package.json, label versi, CHANGELOG dan tests pada perubahan. Tag setelah QA: `git tag -a v0.2.0 -m "Local manual library and software request"` lalu `git push origin v0.2.0`. Rollback via git revert; snapshot library berada di luar Git.
 
-SemVer, main stabil, feature branch untuk pengembangan, review sebelum merge. Perbarui package.json, label versi di index.html dan CHANGELOG.md pada setiap release. Buat tag Git setelah review: `git tag -a v0.1.0 -m "Mechanic Hub local preview"`, lalu `git push origin v0.1.0`. Jangan force-push. Gunakan git revert untuk rollback.
-
-## Roadmap
-
-- v0.1.x: QA browser/mobile, periksa link dan brand, isi katalog awal.
-- v0.2.0: Manual Book Library berdasarkan file publik berizin; halaman model dan PDF.
-- v0.3.0: Error Code Finder berdasarkan manual terverifikasi.
-- v0.4.0: Parameter mesin dan referensi setting.
-- v0.5.0: pipeline export Nextcloud ke hosting publik independen.
-- v0.6.0: engineering tools tambahan.
-- v0.7.0: integrasi TosBot via API berotorisasi dan antrean lead.
-- v0.8.0: katalog layanan software berlisensi.
-- v0.9.0: partner mekanik dan analytics minimal.
-- v1.0.0: rilis produksi setelah pengujian, keamanan dan hak publikasi disetujui.
+## Berikutnya
+- Impor koleksi manual aktual dan QA di VS Code, mobile dan desktop.
+- v0.2.x: review metadata dan gambar, sinkronisasi folder publik Nextcloud.
+- v0.3.0: error code terverifikasi; v0.4.0 parameter; v0.7.0 TosBot.

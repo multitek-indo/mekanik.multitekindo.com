@@ -1,12 +1,12 @@
-# Testing v0.1.0
+# QA v0.2.0
 
-Run `npm test` on Node.js 22+. Tests cover Ohm, marking SMD, capacitor, filter, HTTPS URL, repair message and HTTP allowlist.
+Jalankan npm test (unit tests kalkulator, pencarian, URL, HTTP, import PDF). Belum ada hasil eksekusi CI untuk commit ini.
 
-Manual QA (not yet verified):
-- Desktop and 390px mobile: no horizontal scrolling, navigation and labels readable.
-- Search JUKI, filter brand and type; unknown search shows empty state.
-- Ohm 24 V / 0.5 A -> 48 Ω / 12 W.
-- SMD 103 -> 10 kΩ; 4R7 -> 4.7 Ω.
-- 100 nF -> 100000 pF / 0.1 µF.
-- Repair form: fill model and symptom, generate WhatsApp link; changing data invalidates old link. Do not send test messages to production contact.
-- Verify official links, public document rights and approved contact before launch.
+Manual QA:
+1. npm start / Live Server, lihat logo, menu dan mobile 390px.
+2. Tanpa library, katalog menampilkan status kosong/tidak tersedia dan request manual, bukan link produsen.
+3. Salin PDF yang berizin ke staging manual-public-approved/Merek/Model; npm run library:publish -- --approved <folder>.
+4. Refresh, cari merek/model/judul, Baca PDF, Unduh, cek fallback tab baru.
+5. Pastikan software hanya metadata, tombol request membuka WhatsApp tanpa mengirim otomatis, tidak ada link ke APK/ZIP/private storage.
+6. Cek visual JUKI, fallback saat gambar tidak dapat diakses, dan jangan gunakan screenshot yang tidak terverifikasi.
+7. Cek kalkulator, form konsultasi, navigasi keyboard dan layout tanpa overflow.

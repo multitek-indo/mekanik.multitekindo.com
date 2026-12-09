@@ -5,3 +5,6 @@ private/
 *.sqlite*
 *.zip
 .DS_Store
+/library/
+/library.previous/
+/.library-build-*/
