@@ -106,7 +106,7 @@ Bisa menggunakan rsync -aHAX --numeric-ids --dry-run untuk memeriksa transfer be
 
 ## 4. Persiapkan target offline
 
-Pasang dependency dan mount sesuai [VPS-INSTALL](VPS-INSTALL.md), path sama. Jangan menjalankan bab fresh inventory/OCR atau bootstrap password baru pada migrasi. Samakan UID/GID jika tersedia dan tidak bentrok akun; jangan ubah UID user lain untuk memaksa. Clone commit tepat dari commit.txt menggunakan akun mekanik; buat branch deployment lokal. Jalankan regression test. Pastikan semua unit/timer target belum aktif, target belum diroute publik.
+Pasang dependency dan mount sesuai [VPS-INSTALL](VPS-INSTALL.md) Bab 1–2, path sama. Pada Bab 2 hanya siapkan mount dan user; tunda pembuatan DATA/MANUAL sampai archive dipulihkan. Jangan menjalankan bab fresh inventory/OCR, unit/env fresh, atau bootstrap password baru pada migrasi. Samakan UID/GID jika tersedia dan tidak bentrok akun; jangan ubah UID user lain untuk memaksa. Clone commit tepat dari commit.txt menggunakan akun mekanik; buat branch deployment lokal. Jalankan regression test. Pastikan semua unit/timer target belum aktif, target belum diroute publik.
 
 ~~~bash
 # root di VPS baru, variabel berikut sesuai lokasi salinan backup target
@@ -132,6 +132,68 @@ fi
 Apabila persiapan sudah membuat direktori kosong, jangan menghapusnya sembarangan; periksa kosong dan gunakan staging untuk restore. Samakan ownership hanya untuk data aplikasi yang dipindahkan, dengan audit UID/GID/ACL. Jangan chown -R seluruh mount atau PDF asli. Jika UID/GID berbeda, remap hanya ownership dan ACL milik akun lama yang memang bagian layanan; pastikan hak pemilik storage tidak berubah. Recreate DATA/cache jika kosong dan set owner mekanik mode 0700. Simpan hash admin dan akun lama; jangan reset password hanya karena pindah server.
 
 Ekstrak config.tar ke staging root-only, bukan langsung ke /. Bandingkan setiap unit, env, drop-in dan file state dengan target. Pulihkan file Multitek secara selektif dengan owner/mode asli yang sesuai target. Root:root 0644 unit dan 0755 drop-in dir, env hub root:mekanik 0640, admin root:root 0600. Admin state/analytics mekanik mode 0700 dir dan file privat 0600. Pastikan path binary Node/Python cocok. Instal helper dari Git blob pin sesuai [VPS-INSTALL](VPS-INSTALL.md), bukan menjalankan source mutable sebagai root. Jika UID/GID berubah, konfigurasi snapshots lama memiliki group numerik lama; jangan restore file lama secara buta. Ambil snapshot baru setelah konfigurasi target benar. Jangan menyalin fstab/SSH/firewall/cloudflared seluruhnya ke target.
+
+### Contoh restore konfigurasi selektif (root di target kosong)
+
+Ekstrak hanya archive milik sendiri yang checksum-nya telah diverifikasi, ke staging baru. Jangan restore seluruh archive langsung ke /. Tinjau daftar nama, tipe, ownership, mode, isi env dan unit secara privat sebelum install. Jika target sudah mempunyai konfigurasi, backup dan bandingkan terlebih dahulu.
+
+~~~bash
+C=$(mktemp -d /root/mtk-config-stage.XXXXXX)
+chmod 0700 "$C"
+tar --acls --xattrs --numeric-owner -xpf "$B/config.tar" -C "$C"
+# Daftar nama/mode saja, jangan cat environment berisi rahasia.
+find "$C/etc" "$C/var/lib" -type f -printf '%m %u:%g %p\n'
+# Konfirmasi unit/ExecStart, path, ACL, secret dan port sebelum lanjut.
+~~~
+
+Setelah review, target benar-benar offline, dan destination belum ada, salin unit dan env yang sesuai. Script ini hanya untuk fresh destination; jika file sudah ada, berhenti dan lakukan merge konfigurasi manual. C harus menunjuk direktori staging di atas.
+
+~~~bash
+(
+set -euo pipefail
+test "$(id -u)" = 0
+test -d "$C/etc/systemd/system"
+for n in hub.service admin.service incremental.service incremental.timer scan.service scan.timer backup.service backup.timer; do
+ S="$C/etc/systemd/system/multitek-mechanic-$n"
+ D="/etc/systemd/system/multitek-mechanic-$n"
+ test -f "$S" && test ! -L "$S"
+ test ! -e "$D" && test ! -L "$D"
+done
+for name in hub admin; do
+ S="$C/etc/multitek-mechanic-$name.env"
+ D="/etc/multitek-mechanic-$name.env"
+ test -f "$S" && test ! -L "$S"
+ test ! -e "$D" && test ! -L "$D"
+done
+for n in hub.service admin.service incremental.service incremental.timer scan.service scan.timer backup.service backup.timer; do
+ S="$C/etc/systemd/system/multitek-mechanic-$n"
+ D="/etc/systemd/system/multitek-mechanic-$n"
+ # Pastikan seluruh file/drop-in telah direview sebelum menyalin.
+ install -o root -g root -m 0644 "$S" "$D"
+ if [ -d "$S.d" ]; then
+  test ! -L "$S.d"
+  test ! -e "$D.d" && test ! -L "$D.d"
+  install -d -o root -g root -m 0755 "$D.d"
+  for f in "$S.d/"*.conf; do
+   [ -e "$f" ] || continue
+   test -f "$f" && test ! -L "$f"
+   install -o root -g root -m 0644 "$f" "$D.d/"
+  done
+ fi
+done
+install -o root -g mekanik -m 0640 "$C/etc/multitek-mechanic-hub.env" /etc/multitek-mechanic-hub.env
+install -o root -g root -m 0600 "$C/etc/multitek-mechanic-admin.env" /etc/multitek-mechanic-admin.env
+P="$C/var/lib/multitek-mechanic-admin/password.json"
+test -f "$P" && test ! -L "$P"
+test ! -e /var/lib/multitek-mechanic-admin/password.json
+install -d -o mekanik -g mekanik -m 0700 /var/lib/multitek-mechanic-admin
+install -o mekanik -g mekanik -m 0600 "$P" /var/lib/multitek-mechanic-admin/password.json
+systemctl daemon-reload
+systemd-analyze verify /etc/systemd/system/multitek-mechanic-*.service /etc/systemd/system/multitek-mechanic-*.timer
+)
+~~~
+
+Jika backup belum mempunyai hash admin, jangan menganggap password lama masih tersedia: pulihkan dari backup sah atau jalankan prosedur recovery Basic admin setelah target offline siap. Jangan restore analytics SQLite mentah bila terdapat sidecar: buat snapshot bersih terverifikasi terlebih dahulu. Untuk analytics bersih dan target kosong, install dir 0700 dan events.sqlite 0600 milik mekanik, periksa quick_check. Root helper dipasang dari commit terpin sesuai bab instalasi. Simpan config snapshot lama sebagai archive privat; buat snapshot baru di target setelah UID/GID, env dan permission benar. Jangan start layanan sampai database live dan full stage lolos langkah berikut.
 
 ## 5. Rebind signature PDF — langkah penting
 
