@@ -2,7 +2,6 @@
 from contextlib import closing
 import hashlib
 import json
-from pathlib import Path
 
 import incremental as inc
 import restricted_access as access
@@ -23,6 +22,17 @@ def policy_settings(live):
 def settings(live):
     with access.LOCK:
         return policy_settings(live)
+
+def pending_candidates():
+    """Hide already published paths from a possibly stale scheduled scan."""
+    candidates=inc.list_candidates()
+    if not candidates:
+        return []
+    with closing(inc.a.read_db(inc.a.LIVE)) as c:
+        done={row[0] for row in c.execute("SELECT rel FROM docs")}
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='incremental_done'").fetchone():
+            done.update(row[0] for row in c.execute("SELECT rel FROM incremental_done"))
+    return [row for row in candidates if row["path"] not in done]
 
 def publish_saved(payload):
     """Queue one explicitly approved ready batch after classification with saved rules.
