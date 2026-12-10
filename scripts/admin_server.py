@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Private loopback-only admin service. No arbitrary paths or shell commands."""
+import base64
+from contextlib import closing
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import threading
+from urllib.parse import urlsplit
+
+import manual_index as m
+import bulk_index as bulk
+
+MOUNT = Path("/home/office.multititekindo.com")
+DATA = Path(os.environ.get("MTK_DATA_ROOT",str(MOUNT/"mechanic-hub-data")))
+LIVE = Path(os.environ.get("MTK_INDEX_DB",str(DATA/"database/manuals.sqlite")))
+STAGE = DATA/"database/full-ocr-stage.sqlite"
+WORK = STAGE.with_name(STAGE.name+".work.sqlite")
+MANIFEST = DATA/"inventory/full-approved.json"
+REPORT = DATA/"logs/full-index.json"
+HTML = Path(__file__).resolve().parent.parent/"admin/index.html"
+PORT = 8081
+ACTION = threading.Lock()
+
+def read_db(path):
+    return sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=.5)
+
+def totals(c):
+    docs,pages,missing=c.execute("SELECT count(*),coalesce(sum(pages),0),coalesce(sum(missing),0) FROM docs").fetchone()
+    return {"documents":docs,"pages":pages,"missing":missing}
+
+def db_status(path):
+    if not path.is_file():
+        return {"exists":False}
+    try:
+        with closing(read_db(path)) as c:
+            out=totals(c)
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name='bulk_done'").fetchone():
+                out["completed"]=c.execute("SELECT count(*) FROM bulk_done").fetchone()[0]
+                out["duplicates"]=c.execute("SELECT count(*) FROM bulk_done WHERE status='duplicate'").fetchone()[0]
+            return {"exists":True,"bytes":path.stat().st_size,**out}
+    except (OSError,sqlite3.Error):
+        return {"exists":True,"busy":True}
+
+def manifest_info(path):
+    raw=path.read_bytes()
+    data=json.loads(raw)
+    if data.get("schema")!=1 or not isinstance(data.get("documents"),list):
+        raise ValueError("Invalid approval manifest")
+    rows=[x for x in data["documents"] if x.get("approved") is True]
+    if not rows or len({x["path"] for x in rows})!=len(rows):
+        raise ValueError("Empty or duplicate approval manifest")
+    return rows,hashlib.sha256(raw).hexdigest()
+
+def ready_report():
+    try:
+        d=json.loads(REPORT.read_text())
+        return bool(d.get("ready") is True and d.get("failures")==[]),d
+    except (OSError,ValueError):
+        return False,{}
+
+def storage_guard():
+    if not MOUNT.is_mount():
+        raise ValueError("Storage not mounted")
+    if not DATA.resolve().is_relative_to(MOUNT.resolve()) or LIVE.resolve()!= (DATA/"database/manuals.sqlite").resolve():
+        raise ValueError("Unexpected data configuration")
+    for p in (DATA/"database",DATA/"backup"):
+        if not p.is_dir() or p.resolve().parent!=DATA.resolve() or p.stat().st_dev!=MOUNT.stat().st_dev:
+            raise ValueError("Invalid storage directory")
+
+def status():
+    mounted=MOUNT.is_mount()
+    ram={}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        key,_,value=line.partition(":")
+        if key in ("MemTotal","MemAvailable","SwapTotal","SwapFree"):
+            ram[key]=int(value.split()[0])*1024
+    cpu=os.getloadavg()
+    try:
+        service=subprocess.run(["systemctl","is-active","multitek-mechanic-hub"],capture_output=True,text=True,timeout=2).stdout.strip()
+    except (OSError,subprocess.SubprocessError):
+        service="unknown"
+    out={"mounted":mounted,"cpu_count":os.cpu_count(),"load":cpu,"ram":ram,"service":service,
+         "live":{},"stage":{},"work":{},"target":None,"report_ready":False,"backups":[],"action_busy":ACTION.locked()}
+    if not mounted:
+        return out
+    disk=shutil.disk_usage(MOUNT)
+    out["disk"]={"total":disk.total,"used":disk.used,"free":disk.free}
+    out.update(live=db_status(LIVE),stage=db_status(STAGE),work=db_status(WORK))
+    try:
+        rows,_=manifest_info(MANIFEST)
+        out["target"]=len(rows)
+    except (OSError,ValueError,KeyError,TypeError):
+        pass
+    out["report_ready"]=ready_report()[0]
+    out["backups"]=sorted(({"name":p.name,"bytes":p.stat().st_size} for p in (DATA/"backup").glob("manuals-*.sqlite") if p.is_file() and not p.is_symlink()),key=lambda x:x["name"],reverse=True)[:10]
+    return out
+
+def copy_snapshot(source,destination):
+    """Create consistent SQLite snapshot and verify before returning."""
+    fd,name=tempfile.mkstemp(prefix=".admin-",suffix=".sqlite",dir=destination.parent)
+    os.close(fd)
+    tmp=Path(name)
+    try:
+        with closing(read_db(source)) as src, closing(sqlite3.connect(tmp)) as dst:
+            src.backup(dst)
+            if dst.execute("PRAGMA quick_check").fetchone()[0]!="ok":
+                raise ValueError("Snapshot integrity check failed")
+            dst.commit()
+        tmp.chmod(0o600)
+        with tmp.open("rb") as stream:
+            os.fsync(stream.fileno())
+        os.replace(tmp,destination)
+        fd=os.open(destination.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+def backup_live():
+    storage_guard()
+    if not LIVE.is_file():
+        raise ValueError("Production database unavailable")
+    stamp=datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+    backup=DATA/"backup"/("manuals-"+stamp+".sqlite")
+    copy_snapshot(LIVE,backup)
+    return backup.name
+
+def validate_stage():
+    storage_guard()
+    if WORK.exists() or not STAGE.is_file():
+        raise ValueError("Indexing not finished")
+    ok,report=ready_report()
+    if not ok:
+        raise ValueError("Successful indexing report required")
+    rows,fingerprint=manifest_info(MANIFEST)
+    approved={x["path"]:x for x in rows}
+    root=m.root_path(os.environ.get("MTK_MANUAL_ROOT"))
+    with closing(read_db(STAGE)) as c:
+        meta=dict(c.execute("SELECT key,value FROM bulk_meta"))
+        if meta.get("manifest_sha256")!=fingerprint or meta.get("root")!=str(root):
+            raise ValueError("Stage does not match approval or source root")
+        done=bulk.checked_done(c,root)
+        if set(done)!=set(approved) or report.get("completed")!=len(approved) or report.get("approved")!=len(approved):
+            raise ValueError("Approval coverage mismatch")
+        counts=totals(c)
+        if not counts["documents"] or any(counts[k]!=report.get(r) for k,r in (("documents","documents"),("pages","pages"),("missing","missing_or_partial_pages"))):
+            raise ValueError("Stage counts do not match report")
+        for rel,sha in c.execute("SELECT rel,sha FROM docs"):
+            if rel not in approved or sha!=approved[rel].get("sha256"):
+                raise ValueError("Stage contains unapproved source")
+        if c.execute("PRAGMA quick_check").fetchone()[0]!="ok":
+            raise ValueError("Stage integrity check failed")
+        if LIVE.exists():
+            with closing(read_db(LIVE)) as live:
+                old=set(live.execute("SELECT id,sha FROM docs"))
+            new=set(c.execute("SELECT id,sha FROM docs"))
+            if not old.issubset(new):
+                raise ValueError("Stage would remove or replace existing public documents")
+    return counts
+
+def perform(action):
+    if not ACTION.acquire(blocking=False):
+        raise ValueError("Another admin action is running")
+    try:
+        storage_guard()
+        with (DATA/"database/.bulk-index.lock").open("a+b") as lock:
+            try:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("Bulk indexer is running; retry after completion")
+            if action=="backup":
+                return {"backup":backup_live()}
+            if action=="publish":
+                counts=validate_stage()
+                backup=backup_live()
+                # Production is immutable to the public server. Do not replace
+                # a database that has external journal/WAL files.
+                if any(Path(str(LIVE)+s).exists() for s in ("-wal","-shm","-journal")):
+                    raise ValueError("Production has active SQLite sidecars")
+                copy_snapshot(STAGE,LIVE)
+                return {"backup":backup,**counts}
+            raise ValueError("Unknown action")
+    finally:
+        ACTION.release()
+
+class Handler(BaseHTTPRequestHandler):
+    server_version="MultitekAdmin"
+    def log_message(self,fmt,*args):
+        # Only request path/status; never Authorization or body.
+        super().log_message(fmt,*args)
+    def send(self,status,body,kind="application/json; charset=utf-8",challenge=False):
+        self.send_response(status)
+        self.send_header("Content-Type",kind)
+        self.send_header("Content-Length",str(len(body)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if challenge:
+            self.send_header("WWW-Authenticate",'Basic realm="Multitek Admin", charset="UTF-8"')
+        self.end_headers()
+        if self.command!="HEAD":
+            self.wfile.write(body)
+    def send_json(self,status,obj,challenge=False):
+        self.send(status,json.dumps(obj,ensure_ascii=False).encode(),challenge=challenge)
+    def authorized(self):
+        if self.headers.get("Host") not in (f"localhost:{PORT}",f"127.0.0.1:{PORT}"):
+            self.send_json(403,{"error":"Local SSH access only"})
+            return False
+        auth=self.headers.get("Authorization","")
+        expected="Basic "+base64.b64encode(("admin:"+self.server.password).encode()).decode()
+        if not hmac.compare_digest(auth.encode(),expected.encode()):
+            self.send_json(401,{"error":"Authentication required"},True)
+            return False
+        return True
+    def do_GET(self):
+        if not self.authorized():
+            return
+        try:
+            if self.path=="/":
+                self.send(200,HTML.read_bytes(),"text/html; charset=utf-8")
+            elif self.path=="/api/status":
+                self.send_json(200,status())
+            else:
+                self.send_json(404,{"error":"Not found"})
+        except (OSError,ValueError,sqlite3.Error):
+            self.send_json(503,{"error":"Monitoring unavailable"})
+    def do_POST(self):
+        if not self.authorized():
+            return
+        if self.headers.get("Origin")!="http://"+self.headers.get("Host","") or self.headers.get("X-MTK-Admin")!="1" or self.headers.get("Content-Type")!="application/json":
+            self.send_json(403,{"error":"Invalid request origin"})
+            return
+        action={"/api/backup":"backup","/api/publish":"publish"}.get(self.path)
+        if not action:
+            self.send_json(404,{"error":"Not found"})
+            return
+        try:
+            n=int(self.headers.get("Content-Length","0"))
+            if not 0<n<=256:
+                raise ValueError("Invalid request size")
+            if json.loads(self.rfile.read(n))!={"confirm":action.upper()}:
+                raise ValueError("Confirmation required")
+            self.send_json(200,perform(action))
+        except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
+            self.send_json(409,{"error":str(e)[:250]})
+
+if __name__=="__main__":
+    os.umask(0o077)
+    password=os.environ.get("MTK_ADMIN_PASSWORD","")
+    if len(password)<32:
+        raise SystemExit("MTK_ADMIN_PASSWORD must be at least 32 characters")
+    server=ThreadingHTTPServer(("127.0.0.1",PORT),Handler)
+    server.password=password
+    print("Multitek Admin: http://127.0.0.1:8081 (SSH only)",flush=True)
+    server.serve_forever()
