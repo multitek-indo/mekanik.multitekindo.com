@@ -111,6 +111,18 @@ class BackupRecoveryTests(unittest.TestCase):
         (day/"manuals.sqlite-wal").touch()
         with self.assertRaises(ValueError):r.select(self.folder,"daily:2026-12-10")
 
+    def test_historical_keywords_read_as_draft_only(self):
+        day=self.folder/"scheduled/2026-12-10";day.mkdir(parents=True)
+        (day/"manifest.json").write_text("{}")
+        a.copy_snapshot(self.source,day/"manuals.sqlite")
+        access.save(day/"document-access.json",{**access.EMPTY,"enabled":True,"keywords":["old rule"]})
+        before=self.live.with_name("document-access.json").read_bytes()
+        self.assertEqual(r.saved_keywords(self.folder,"daily:2026-12-10"),{"keywords":["old rule"],"enabled":True})
+        self.assertEqual(self.live.with_name("document-access.json").read_bytes(),before)
+        (day/"document-access.json").unlink()
+        (day/"document-access.json").symlink_to(self.live.with_name("document-access.json"))
+        with self.assertRaises(ValueError):r.saved_keywords(self.folder,"daily:2026-12-10")
+
 class ConfigRecoveryTests(unittest.TestCase):
     def test_only_fixed_configuration_keys(self):
         self.assertEqual(cfg.resolve_key("hub-env"),Path("/etc/multitek-mechanic-hub.env"))
