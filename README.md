@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.8.2
+# Multitek Mechanic Hub — v0.8.3
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -127,3 +127,6 @@ Recovery import: see [Recovery import workflow](docs/RECOVERY-IMPORT.md). Review
 ## Private render disk cache (v0.8.2)
 
 Enable with a systemd CacheDirectory=multitek-mechanic-render, CacheDirectoryMode=0700 and MTK_RENDER_DISK_CACHE_DIR=/var/cache/multitek-mechanic-render. Default disk cap 10 GiB (range 1–20); no cache if unset. Cache only watermarked images, check sources and access before serving. Increment MTK_RENDER_CACHE_EPOCH after renderer dependency/font changes. See docs/CACHE-IMPORT.md for operations and benchmark. Pre-rendering and admin cache telemetry are not implemented yet.
+
+## Admin monitoring (v0.8.3)
+Private status now separates full and incremental staging; recovery log and file counts, cache occupancy sampled every 20 seconds. No raw files exposed. Counts are not validation or hit rate. See `docs/CACHE-IMPORT.md` for administrator-only copy and reviewed batch workflow. Pre-rendering remains deferred.

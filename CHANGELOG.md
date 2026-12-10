@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.3] — 2026-12-11
+- Private Admin Center distinguishes production, full OCR and incremental staging; direct navigation to incremental publication. Disable full publication button when production count exceeds full snapshot.
+- Read-only bounded recovery and disk-cache inventory, recent JACK model and terminal summary, cached 20 seconds. No public metrics endpoint or automated publication; hit-rate telemetry and pre-rendering remain future work.
+
 ## [0.8.2] — 2026-12-11
 - Optional private bounded disk cache of watermarked pages, SHA-256 integrity, eviction and source/access revalidation. Cache key includes document SHA, page count, source signature and renderer fingerprint; safe reuse across append-only publication and restart. Default disabled. No public cache endpoint.
 - Administrator-only reviewed recovery copy helper; regular importer still performs validation and queueing. No auto-publication.

@@ -97,7 +97,10 @@ def status():
         return out
     disk=shutil.disk_usage(MOUNT)
     out["disk"]={"total":disk.total,"used":disk.used,"free":disk.free}
-    out.update(live=db_status(LIVE),stage=db_status(STAGE),work=db_status(WORK))
+    out.update(live=db_status(LIVE),stage=db_status(STAGE),work=db_status(WORK),
+               incremental_stage=db_status(LIVE.with_name("incremental-stage.sqlite")))
+    import operations_monitor
+    out["operations"]=operations_monitor.snapshot(MOUNT)
     try:
         rows,_=manifest_info(MANIFEST)
         out["target"]=len(rows)
