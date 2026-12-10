@@ -1,5 +1,7 @@
 # Admin Center rev. 2 — navigation, backups and recovery
 
+> Stable v1.0.0: production logs confirm backup retention reduced 7 manual files to 5 after Batch 3 publication; the first root configuration snapshot contains 16 files (76 KiB). Exact pinned install: [VPS installation](VPS-INSTALL.md); permission errors 775/664 and non-root PermissionError: [troubleshooting](TROUBLESHOOTING.md). Actual destructive restore on production was not performed. See [migration](VPS-MIGRATION.md) for independent disaster recovery.
+
 ## Everyday use
 The left menu opens with the menu icon and closes after selecting a page, clicking outside or Escape. Each menu displays only its corresponding view. Existing deep links such as #incremental and #restricted continue to work. The list of manuals scrolls within its own panel. Technical monitoring and sensitive recovery controls are separate from everyday document tasks.
 
