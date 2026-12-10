@@ -5,17 +5,39 @@ const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
 let active=0;
 function query(args,cb,script="manual_index.py"){if(active>=4)return cb(new Error("busy"));active++;execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts",script),...args],{timeout:10000,maxBuffer:8*1024*1024,windowsHide:true},(err,out)=>{active--;if(err)return cb(err);try{cb(null,JSON.parse(out));}catch(e){cb(e);}});}
-let rendering=0;
-function renderPage(req,res,id,page){
- if(rendering>=2){res.setHeader("Retry-After","3");return json(res,503,{error:"Viewer busy; retry"});}
- rendering++;
- execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts/render_page.py"),id,page],{encoding:"buffer",timeout:30000,maxBuffer:16*1024*1024,windowsHide:true},(err,out)=>{
-  rendering--;
+let rendering=0,thumbnailRendering=0,cacheBytes=0;
+const renderCache=new Map(), CACHE_MAX=32*1024*1024;
+function getCached(key){const b=renderCache.get(key);if(b){renderCache.delete(key);renderCache.set(key,b);}return b;}
+function putCached(key,b){
+ if(b.length>CACHE_MAX)return;
+ if(renderCache.has(key))cacheBytes-=renderCache.get(key).length;
+ renderCache.delete(key);renderCache.set(key,b);cacheBytes+=b.length;
+ while(cacheBytes>CACHE_MAX||renderCache.size>100){const k=renderCache.keys().next().value;cacheBytes-=renderCache.get(k).length;renderCache.delete(k);}
+}
+function sendImage(req,res,out){
+ res.writeHead(200,{"Content-Type":"image/png","Content-Length":out.length,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, noimageindex"});
+ res.end(req.method==="HEAD"?undefined:out);
+}
+function renderPage(req,res,id,page,cover=false){
+ // Revalidate approved source on every request, including RAM cache hits.
+ query(["resolve","--id="+id],(err,record)=>{
   if(res.destroyed)return;
-  if(err)return json(res,err.code===2?404:503,{error:"Page unavailable"});
-  if(!Buffer.isBuffer(out)||out.length<8||!out.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return json(res,503,{error:"Render failed"});
-  res.writeHead(200,{"Content-Type":"image/png","Content-Length":out.length,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, noimageindex"});
-  res.end(req.method==="HEAD"?undefined:out);
+  if(err)return json(res,err.code===1?404:503,{error:"Document unavailable"});
+  const key=JSON.stringify([id,page,cover,record.dev,record.ino,record.mtime,record.bytes]);
+  const cached=getCached(key);if(cached)return sendImage(req,res,cached);
+  if(rendering>=2||cover&&thumbnailRendering>=1){res.setHeader("Retry-After","3");return json(res,503,{error:"Viewer busy; retry"});}
+  rendering++;if(cover)thumbnailRendering++;
+  execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts/render_page.py"),id,page,...(cover?["cover"]:[])],{encoding:"buffer",timeout:30000,maxBuffer:16*1024*1024,windowsHide:true},(err,out)=>{
+   rendering--;if(cover)thumbnailRendering--;
+   if(res.destroyed)return;
+   if(err)return json(res,err.code===2?404:503,{error:"Page unavailable"});
+   if(!Buffer.isBuffer(out)||out.length<8||!out.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return json(res,503,{error:"Render failed"});
+   query(["resolve","--id="+id],(e,now)=>{
+    if(res.destroyed)return;
+    if(e||JSON.stringify([id,page,cover,now.dev,now.ino,now.mtime,now.bytes])!==key)return json(res,503,{error:"Document changed; retry"});
+    putCached(key,out);sendImage(req,res,out);
+   });
+  });
  });
 }
 function createServer(){return http.createServer((req,res)=>{
@@ -37,6 +59,8 @@ function createServer(){return http.createServer((req,res)=>{
    try{json(res,200,JSON.parse(out));}catch{json(res,503,{error:"Invalid search response"});}
   });
  }
+ const coverMatch=/^api\/cover\/([a-f0-9]{64})$/.exec(file);
+ if(coverMatch)return renderPage(req,res,coverMatch[1],"1",true);
  const pageMatch=/^api\/page\/([a-f0-9]{64})\/([1-9][0-9]{0,3})$/.exec(file);
  if(pageMatch)return renderPage(req,res,pageMatch[1],pageMatch[2]);
  if(!files.has(file)){res.writeHead(404);return res.end("Not found");}

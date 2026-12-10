@@ -34,3 +34,5 @@ Compact responsive toolbar, optional overlay keyword search and excerpts, fit-pa
 
 ## v0.3.5 catalogue and search
 24 items per catalogue page (client-side), brand/model directory, heuristic category/model labels, sorting, contextual consultation link. Technical search expands a small Indonesian/English synonym dictionary (exact codes remain exact). Visual watermark overlay, not embedded in images; homepage metadata, robots and sitemap. No migration or reindex.
+
+Optional covers render at 360 px only when visible, one request at a time per browser; off by default. Viewer caches rendered PNGs in a 32 MiB / 100-entry RAM LRU. Every cache hit revalidates the approved source; raw PDFs remain unavailable. HTTP images remain no-store. No writable service directory needed.

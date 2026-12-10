@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from manual_index import DEFAULT_DB, connect_read, root_path, resolve, signature, ID
 
-def render(doc_id, page, root, db):
+def render(doc_id, page, root, db, cover=False):
     if not ID.fullmatch(doc_id) or not 1 <= page <= 5000:
         raise ValueError("Invalid page")
     with connect_read(db) as c:
@@ -21,7 +21,7 @@ def render(doc_id, page, root, db):
             raise ValueError("PDF changed")
         # Pass an already verified descriptor, not a user-supplied path.
         result = subprocess.run(
-            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", "2400",
+            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", "360" if cover else "2400",
              "-png", "-singlefile", f"/proc/self/fd/{fd}"],
             pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             check=True, timeout=22)
@@ -35,11 +35,11 @@ def render(doc_id, page, root, db):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 3:
+        if len(sys.argv) not in (3,4) or (len(sys.argv)==4 and sys.argv[3]!="cover"):
             raise ValueError("Expected id and page")
         sys.stdout.buffer.write(render(
             sys.argv[1], int(sys.argv[2]), root_path(os.environ.get("MTK_MANUAL_ROOT")),
-            Path(os.environ.get("MTK_INDEX_DB", str(DEFAULT_DB)))))
+            Path(os.environ.get("MTK_INDEX_DB", str(DEFAULT_DB))), len(sys.argv)==4))
     except (ValueError, FileNotFoundError):
         sys.exit(2)
     except Exception:

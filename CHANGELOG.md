@@ -2,6 +2,7 @@
 
 ## [0.3.5] — 2026-12-10
 - Brand/model directory, 24-item client-side pagination, heuristic classification, filters, sorting and consultation links.
+- Optional lazy cover preview (360 px) and bounded 32 MiB RAM render cache with source revalidation.
 - Bounded synonym expansion for technical search, exact code matching retained; visual watermark overlay and homepage metadata/robots/sitemap. No indexer changes or schema migration.
 
 ## [0.3.4] — 2026-12-10

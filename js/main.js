@@ -24,8 +24,29 @@ function renderDirectories(){
  }
  $("model-directory-note").textContent=items.length>30?"30 model teratas; gunakan filter Model untuk daftar lengkap.":"Model berdasarkan folder atau perkiraan judul.";
 }
+let coverObserver=null,coverQueue=[],coverBusy=false,coverEpoch=0;
+function nextCover(){
+ if(coverBusy)return;
+ const item=coverQueue.shift();if(!item)return;
+ if(item.epoch!==coverEpoch||!item.box.isConnected){nextCover();return;}
+ coverBusy=true;
+ const img=el("img");img.alt="Cover "+item.doc.title;img.decoding="async";img.draggable=false;
+ let finished=false,timer;
+ const finish=ok=>{if(finished)return;finished=true;clearTimeout(timer);img.onload=null;img.onerror=null;coverBusy=false;
+  if(item.box.isConnected&&item.epoch===coverEpoch){if(ok)item.box.replaceChildren(img);else item.box.textContent="PDF";}
+  nextCover();
+ };
+ img.onload=()=>finish(true);img.onerror=()=>finish(false);timer=setTimeout(()=>finish(false),35000);
+ img.src="api/cover/"+item.doc.id;
+}
+function resetCovers(){
+ coverEpoch++;coverQueue=[];if(coverObserver)coverObserver.disconnect();
+ coverObserver=typeof IntersectionObserver==="function"?new IntersectionObserver(entries=>{
+  for(const e of entries)if(e.isIntersecting){coverObserver.unobserve(e.target);const item=e.target.coverItem;if(item&&item.epoch===coverEpoch){coverQueue.push(item);nextCover();}}
+ },{rootMargin:"80px"}):null;
+}
 function renderManuals(){
- const box=$("results");box.replaceChildren();
+ const box=$("results");box.replaceChildren();resetCovers();
  if(libraryState!=="ready"){$("count").textContent=libraryState==="loading"?"Memuat katalog...":"Katalog belum tersedia";$("catalog-pagination").hidden=true;box.append(el("div",libraryState==="loading"?"Memuat koleksi Multitek...":"Koleksi manual belum tersedia. Silakan request referensi.","empty"));return;}
  renderDirectories();
  const rows=MTK.catalogRows(manuals,{q:$("search").value,brand:$("brand").value,model:$("model").value,type:$("doc-type").value,sort:$("catalog-sort").value});
@@ -34,9 +55,9 @@ function renderManuals(){
  if(!rows.length){box.append(el("div","Tidak ada manual yang cocok. Coba pencarian lain.","empty"));return;}
  for(const x of rows.slice(start,end)){
   const d=el("article","","doc"),info=el("div","","doc-info"),act=el("div","","doc-actions"),open=el("button","Baca PDF","primary"),cover=el("span","PDF","doc-icon");
-  open.type="button";open.addEventListener("click",()=>view(x));info.append(el("h3",x.title),el("p",[x.brand,x.displayModel,x.docType,x.pages+" hlm"].join(" · ")));
+  if($("catalog-covers").checked){cover.classList.add("doc-cover");cover.coverItem={box:cover,doc:x,epoch:coverEpoch};}open.type="button";open.addEventListener("click",()=>view(x));info.append(el("h3",x.title),el("p",[x.brand,x.displayModel,x.docType,x.pages+" hlm"].join(" · ")));
   if(x.modelSource==="judul")info.append(el("small","Model perkiraan dari judul","muted"));
-  act.append(open,link("Konsultasi",wa("Halo Multitek, saya memerlukan bantuan teknis untuk "+x.brand+" "+x.displayModel+". Referensi: "+x.title),"secondary button"));d.append(cover,info,act);box.append(d);
+  act.append(open,link("Konsultasi",wa("Halo Multitek, saya memerlukan bantuan teknis untuk "+x.brand+" "+x.displayModel+". Referensi: "+x.title),"secondary button"));d.append(cover,info,act);box.append(d);if(cover.coverItem){if(coverObserver)coverObserver.observe(cover);else{coverQueue.push(cover.coverItem);nextCover();}}
  }
 }
 // Continuous reader: placeholders keep page positions; only nearby images are retained.
@@ -215,7 +236,7 @@ dialog.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCa
 function resetCatalog(){catalogPage=1;renderManuals();}
 $("search").addEventListener("input",resetCatalog);
 $("brand").addEventListener("change",()=>{syncModels();$("model").value="";resetCatalog();});
-for(const id of ["model","doc-type","catalog-sort"])$(id).addEventListener("change",resetCatalog);
+for(const id of ["model","doc-type","catalog-sort","catalog-covers"])$(id).addEventListener("change",resetCatalog);
 function paginate(delta){catalogPage+=delta;renderManuals();$("count").scrollIntoView({block:"start"});}
 $("catalog-prev").onclick=()=>paginate(-1);$("catalog-next").onclick=()=>paginate(1);
 $("catalog-reset").onclick=()=>{$("search").value="";$("brand").value="";syncModels();$("model").value="";$("doc-type").value="";resetCatalog();};

@@ -53,6 +53,10 @@ class ReaderTests(unittest.TestCase):
             image = run("render_page.py",doc["id"],"1")
             self.assertEqual(image.returncode,0,image.stderr)
             self.assertTrue(image.stdout.startswith(b"\x89PNG\r\n\x1a\n"))
+            cover = run("render_page.py",doc["id"],"1","cover")
+            self.assertEqual(cover.returncode,0,cover.stderr)
+            self.assertTrue(cover.stdout.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertLessEqual(max(int.from_bytes(cover.stdout[16:20],"big"),int.from_bytes(cover.stdout[20:24],"big")),360)
             for doc_id,page in [(doc["id"],"2"),(hashlib.sha256(b"private.pdf").hexdigest(),"1")]:
                 self.assertEqual(run("render_page.py",doc_id,page).returncode,2)
             file.write_bytes(file.read_bytes()+b"\nchanged")
