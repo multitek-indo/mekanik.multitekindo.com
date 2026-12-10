@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.0] — 2026-12-10
+- Render Poppler RGB raster directly into the watermark pipeline, avoiding intermediate PNG compression; external watermarked PNG, source checks and access controls unchanged.
+- Bounded settings MTK_RENDER_WORKERS (2–8, default 4), MTK_RENDER_CACHE_MIB (64–512, default 128). Loopback load smoke accepts 1–100 sessions with per-stage timings. No OCR change or persistent disk cache.
+
 ## [0.7.4] — 2026-12-10
 - In-page keyword marking and navigation using protected coordinate endpoint; OCR fallback on selected matching pages only. Simplify admin keyword policy to stop locking unrelated partial OCR documents after explicit save.
 

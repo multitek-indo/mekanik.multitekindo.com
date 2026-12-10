@@ -13,6 +13,8 @@ def watermark(raw, cover=False):
     # composited onto full-size pages. Never modify the original PDF.
     from PIL import Image, ImageDraw, ImageFont
     with Image.open(BytesIO(raw)) as source:
+        if source.width < 16 or source.height < 16 or source.width*source.height > 7000000:
+            raise ValueError("Invalid image dimensions")
         page = source.convert("RGB")
     w, h = page.size
     if w < 16 or h < 16 or w*h > 7000000:
@@ -63,12 +65,13 @@ def render(doc_id, page, root, db, cover=False):
         # Pass an already verified descriptor, not a user-supplied path.
         result = subprocess.run(
             ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", "360" if cover else "2400",
-             "-png", "-singlefile", f"/proc/self/fd/{fd}"],
+             "-singlefile", f"/proc/self/fd/{fd}"],
             pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             check=True, timeout=22)
         if signature(os.fstat(fd)) != expected:
             raise ValueError("PDF changed")
-        if not result.stdout.startswith(b"\x89PNG\r\n\x1a\n") or len(result.stdout) > 15 * 1024 * 1024:
+        # Raw RGB PPM avoids intermediate PNG compression; 2400px bounds RGB bytes.
+        if not result.stdout.startswith(b"P6\n") or len(result.stdout) > 2400*2400*3+4096:
             raise RuntimeError("Invalid render")
         return watermark(result.stdout, cover)
     finally:

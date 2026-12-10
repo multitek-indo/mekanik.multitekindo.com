@@ -13,7 +13,10 @@ function query(args,cb,script="manual_index.py",timeout=10000,publicSearch=false
  queryWork(done=>execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts",script),...args],{timeout,maxBuffer:8*1024*1024,windowsHide:true,env:{...process.env,MTK_PUBLIC_SEARCH:publicSearch?"1":"0"}},(err,out)=>{done();if(err)return cb(err);let data;try{data=JSON.parse(out);}catch(e){return cb(e);}cb(null,data);}),cb);
 }
 let cacheBytes=0;
-const renderCache=new Map(), CACHE_MAX=128*1024*1024, renderWork=workQueue({workers:4,lowWorkers:2,maxPending:128,maxWait:45000});
+// Bounded settings; measure on the target VPS before increasing.
+function boundedEnv(name,fallback,min,max){const n=Number(process.env[name]);return Number.isInteger(n)&&n>=min&&n<=max?n:fallback;}
+const renderWorkers=boundedEnv("MTK_RENDER_WORKERS",4,2,8);
+const renderCache=new Map(), CACHE_MAX=boundedEnv("MTK_RENDER_CACHE_MIB",128,64,512)*1024*1024, renderWork=workQueue({workers:renderWorkers,lowWorkers:2,maxPending:128,maxWait:45000});
 function getCached(key){const b=renderCache.get(key);if(b){renderCache.delete(key);renderCache.set(key,b);}return b;}
 function putCached(key,b){
  if(b.length>CACHE_MAX)return;

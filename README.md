@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.7.4
+# Multitek Mechanic Hub — v0.8.0
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -115,3 +115,7 @@ Saving an empty keyword list with administrator confirmation explicitly suspends
 
 ## v0.7.4 in-page search highlights
 Word positions from Poppler bounding boxes, with on-demand bounded Tesseract fallback for a matched page. Normal PNG rendering and original file protection unchanged. Search arrows navigate word positions and then pages; coordinates may be unavailable on scans. One isolated highlight worker, bounded queue, existing session/document/search limits and access rechecks. Admin keyword saves use keyword/manual restrictions only; incomplete OCR is advisory, not an automatic lock. Legacy strict policy remains until administrator saves again. Unclassified documents stay locked in active mode.
+
+## Performance tuning (v0.8.0)
+
+Run `node scripts/load_smoke.js 10` (then 25, 50, 100) sequentially after tests and restart. Compare page, catalog, grant and session timings. Defaults 4 render workers and 128 MiB cache; optional systemd overrides MTK_RENDER_WORKERS=6 and MTK_RENDER_CACHE_MIB=256 after baseline. Keep access controls and no-store unchanged. No OCR reindex. Roll back overrides if failures or resource pressure occur. Loopback smoke is not a sustained internet capacity test.

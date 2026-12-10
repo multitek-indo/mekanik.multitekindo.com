@@ -17,3 +17,12 @@ class WatermarkTest(unittest.TestCase):
             self.assertNotEqual(out.crop((0,0,800,1000)).getextrema(),((255,255),(255,255),(255,255)))
         with Image.open(BytesIO(watermark(raw.getvalue(),True))) as cover:
             self.assertGreater(cover.height,1000)
+
+    def test_raw_ppm_and_png_produce_identical_watermark(self):
+        from PIL import Image
+        im=Image.new("RGB",(360,240),(217,218,219))
+        for cover in (False,True):
+            ppm,png=BytesIO(),BytesIO()
+            im.save(ppm,format="PPM")
+            im.save(png,format="PNG")
+            self.assertEqual(watermark(ppm.getvalue(),cover),watermark(png.getvalue(),cover))
