@@ -7,6 +7,8 @@ const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","da
 const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp",".webmanifest":"application/manifest+json; charset=utf-8"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
 const queryWork=workQueue({workers:6,maxPending:160,maxWait:25000});
+// OCR word geometry is isolated from normal readers and search workers.
+const highlightWork=workQueue({workers:1,maxPending:24,maxWait:12000});
 function query(args,cb,script="manual_index.py",timeout=10000,publicSearch=false){
  queryWork(done=>execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts",script),...args],{timeout,maxBuffer:8*1024*1024,windowsHide:true,env:{...process.env,MTK_PUBLIC_SEARCH:publicSearch?"1":"0"}},(err,out)=>{done();if(err)return cb(err);let data;try{data=JSON.parse(out);}catch(e){return cb(e);}cb(null,data);}),cb);
 }
@@ -143,6 +145,26 @@ function createServer({access=createAccess()}={}){
  if(!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter brand and code/keyword"});
  if(blocked(req,res,"search"))return;
  const start=access.indexRevision();return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Search unavailable"});return protectedResult(req,res,start,data,filtered=>{if(req.method==="GET")analytics.search("reference",q,filtered);json(res,200,filtered);});},"search_technical.py",10000,!access.member(req));}
+ const markMatch=/^api\/document\/([a-f0-9]{64})\/highlight$/.exec(file);
+ if(markMatch){
+  const id=markMatch[1],q=url.searchParams.get("q")||"",page=url.searchParams.get("page")||"";
+  if(req.method!=="GET"||!q.trim()||q.length>100||!/[\p{L}\p{N}]/u.test(q)||!(/^[1-9][0-9]{0,3}$/).test(page)||Number(page)>5000)return json(res,400,{error:"Invalid highlight request"});
+  if(blocked(req,res,"search",id)||accessDenied(req,res,id))return;
+  const start=access.indexRevision();
+  return highlightWork(done=>{
+   if(res.destroyed){done();return;}
+   if(!start||access.indexRevision()!==start){done();return json(res,503,{error:"Index changed; retry"});}
+   if(accessDenied(req,res,id)){done();return;}
+   execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts/page_highlight.py"),id,page,q],{timeout:30000,maxBuffer:256*1024,windowsHide:true,env:{...process.env,OMP_THREAD_LIMIT:"1"}},(err,out)=>{
+    done();if(res.destroyed)return;
+    if(err)return json(res,err.code===2?404:503,{error:"Highlight unavailable"});
+    if(access.indexRevision()!==start)return json(res,503,{error:"Index changed; retry"});
+    if(accessDenied(req,res,id))return;
+    let data;try{data=JSON.parse(out);}catch{return json(res,503,{error:"Highlight unavailable"});}
+    json(res,200,data);
+   });
+  },()=>{if(!res.destroyed){res.setHeader("Retry-After","3");json(res,503,{error:"Highlight busy; retry"});}});
+ }
  const docSearch=/^api\/document\/([a-f0-9]{64})\/search$/.exec(file);
  if(docSearch){
   const q=url.searchParams.get("q")||"";

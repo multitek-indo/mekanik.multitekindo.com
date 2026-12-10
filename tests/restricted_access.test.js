@@ -37,6 +37,7 @@ test("HTTP restrictions enforce login, safe cover, direct page and search denial
   const grant=await call("/api/view/"+id);assert.equal(grant.status,403);assert.equal((await grant.json()).error,"member_required");
   assert.equal((await call("/api/page/"+id+"/1")).status,403);
   assert.equal((await call("/api/document/"+id+"/search?q=resistor")).status,403);
+  assert.equal((await call("/api/document/"+id+"/highlight?page=1&q=resistor")).status,403);
   const body=JSON.stringify({username:"tech01",password:"long-password-123"}),headers={cookie:read,"content-type":"application/json"};
   assert.equal((await fetch(base+"/api/member/login",{method:"POST",headers,body})).status,403);
   const login=await fetch(base+"/api/member/login",{method:"POST",headers:{...headers,origin:"https://mekanik.multitekindo.com"},body});assert.equal(login.status,200);
@@ -46,6 +47,7 @@ test("HTTP restrictions enforce login, safe cover, direct page and search denial
   users.tech01.active=false;save("member-accounts.json",{schema:1,users});
   assert.equal((await call("/api/page/"+id+"/1",member)).status,403);
   assert.equal((await call("/api/document/"+id+"/search?q=resistor",member)).status,403);
+  assert.equal((await call("/api/document/"+id+"/highlight?page=1&q=resistor",member)).status,403);
   assert.equal((await (await call("/api/member/status",member)).json()).username,null);
  }finally{await new Promise(resolve=>server.close(resolve));fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.7.4] — 2026-12-10
+- In-page keyword marking and navigation using protected coordinate endpoint; OCR fallback on selected matching pages only. Simplify admin keyword policy to stop locking unrelated partial OCR documents after explicit save.
+
 ## [0.7.3] — 2026-12-10
 - Saving empty keywords explicitly suspends all document sensitivity restrictions; retain manual lock records for reactivation. Apply the same mode to catalog, cover, reader and public OCR search. Preserve anti-scraping and raw-file protection.
 
