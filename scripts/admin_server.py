@@ -346,6 +346,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=="/api/access/list" and data=={"settings_only":True}:
                     import admin_workflow
                     self.send_json(200,admin_workflow.settings(LIVE))
+                elif self.path=="/api/access/list" and isinstance(data,dict) and set(data)=={"backup_keywords"}:
+                    import backup_recovery
+                    self.send_json(200,backup_recovery.saved_keywords(DATA/"backup",data["backup_keywords"]))
                 else:
                     self.send_json(200,restricted_access.handle(LIVE,STAGE,WORK,self.path.rsplit("/",1)[1],data))
             except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
