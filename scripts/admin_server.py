@@ -15,7 +15,6 @@ import sqlite3
 import subprocess
 import tempfile
 import threading
-from urllib.parse import urlsplit
 
 import manual_index as m
 import bulk_index as bulk
@@ -197,6 +196,7 @@ def perform(action):
 
 class Handler(BaseHTTPRequestHandler):
     server_version="MultitekAdmin"
+    timeout=30
     def log_message(self,fmt,*args):
         # Only request path/status; never Authorization or body.
         super().log_message(fmt,*args)

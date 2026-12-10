@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.3] — 2026-12-10
+- Separate loopback-only authenticated admin dashboard; monitoring of server, checkpoint, OCR and snapshots; guarded backup and full-index publication with explicit confirmation. Private SSH tunnel deployment and regression tests. Public server does not serve admin files. No indexer changes.
+
 ## [0.4.2] — 2026-12-10
 - Recover wrapped descriptions in fallback table rows by column alignment, preserve continuation lines, stop at the next numbered row, and warn about potentially shared action cells. Regression fixtures for JACK E-013 and parameter 40. No indexer changes.
 

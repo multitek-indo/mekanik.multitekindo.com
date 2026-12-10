@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.2
+# Multitek Mechanic Hub — v0.4.3
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -45,3 +45,6 @@ Recognize additional fault/parameter header aliases and repeated E-code rows or 
 
 ## v0.4.2 multiline candidates
 Recover immediately following description fragments by conservative column alignment for fallback error and parameter rows; preserve source context, do not assign shared troubleshooting cells or infer default values. Tests use the layout from JACK log excerpts. No database changes.
+
+## v0.4.3 private admin center
+Separate Python standard-library service on 127.0.0.1:8081, Basic authentication, SSH forwarding only, no public route. Monitoring of CPU load, RAM, mounted storage, web service, checkpoint, OCR missing pages, databases and backup list. Confirmed backup/publication of the full OCR snapshot, with mount, manifest fingerprint, source signatures, successful report, integrity and live-document preservation checks. See `docs/ADMIN.md`. No indexer changes. No remote Cloudflare Access configuration, approval editor, automatic indexing, rollback UI or visitor analytics in this release.

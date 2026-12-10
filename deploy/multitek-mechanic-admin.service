@@ -1,0 +1,28 @@
+[Unit]
+Description=Multitek Mechanic Hub Private Admin
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/home/office.multititekindo.com
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=mekanik
+Group=mekanik
+WorkingDirectory=/home/mekanik/mekanik.multitekindo.com
+EnvironmentFile=/etc/multitek-mechanic-hub.env
+EnvironmentFile=/etc/multitek-mechanic-admin.env
+ExecStartPre=/usr/bin/mountpoint -q /home/office.multititekindo.com
+ExecStart=/usr/bin/python3 /home/mekanik/mekanik.multitekindo.com/scripts/admin_server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/office.multititekindo.com/mechanic-hub-data/database /home/office.multititekindo.com/mechanic-hub-data/backup
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
