@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.8.3
+# Multitek Mechanic Hub — v0.8.4
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -130,3 +130,6 @@ Enable with a systemd CacheDirectory=multitek-mechanic-render, CacheDirectoryMod
 
 ## Admin monitoring (v0.8.3)
 Private status now separates full and incremental staging; recovery log and file counts, cache occupancy sampled every 20 seconds. No raw files exposed. Counts are not validation or hit rate. See `docs/CACHE-IMPORT.md` for administrator-only copy and reviewed batch workflow. Pre-rendering remains deferred.
+
+## v0.8.4 opt-in pre-rendering pilot
+A single low-priority in-process warmer for public covers and page 1, guarded by resource and OCR checks, with a non-evicting background cache budget and private monitoring. Disabled by default. See [Pre-rendering pilot](docs/PRERENDER.md) for current scope, review and rollback. Popularity ordering, admin control buttons and durable cursor remain deferred.

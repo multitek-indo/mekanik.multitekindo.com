@@ -1,6 +1,7 @@
 "use strict";
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFile}=require("node:child_process");
 const {gateway}=require("./js/admin_gateway");
+const {createPrerender,pauseReason}=require("./js/prerender");
 const crypto=require("node:crypto"),{createDiskCache}=require("./js/render_disk_cache");
 const {createAnalytics}=require("./js/analytics"),seo=require("./js/seo"),{catalogCache,revision}=require("./js/catalog_cache");
 const {createGuard}=require("./js/content_guard"),{workQueue}=require("./js/work_queue"),{createAccess}=require("./js/restricted_access");
@@ -33,6 +34,37 @@ function sendImage(req,res,out){
  res.end(req.method==="HEAD"?undefined:out);
 }
 const renderPending=new Map();
+const PNG_HEADER=Buffer.from([137,80,78,71,13,10,26,10]);
+function resolveRecord(id){return new Promise((resolve,reject)=>query(["resolve","--id="+id],(err,data)=>err?reject(err):resolve(data)));}
+function warmPage(id,cover,valid){
+ const rev=revision(process.env.MTK_INDEX_DB),page="1";
+ const current=()=>!!rev&&revision(process.env.MTK_INDEX_DB)===rev&&valid();
+ return (async()=>{
+  if(!current())return "deferred";
+  const rec=await resolveRecord(id);
+  if(!current())return "deferred";
+  if(!Number.isInteger(rec.pages)||rec.pages<1||!/^[a-f0-9]{64}$/.test(rec.sha))return "error";
+  const key=cacheKey(id,page,cover,rec);
+  const existing=await diskCache.get(key,{background:true});
+  if(!current())return "deferred";
+  if(!diskCache.stats().ready)return "deferred";
+  if(existing)return "cached";
+  return new Promise(resolve=>renderWork(done=>{
+   if(!current()){done();return resolve("deferred");}
+   execFile("nice",["-n","19","ionice","-c","3",process.env.MTK_PYTHON||"python3",path.join(__dirname,"scripts/render_page.py"),id,page,...(cover?["cover"]:[])],{encoding:"buffer",timeout:30000,maxBuffer:16*1024*1024,windowsHide:true},async(err,out)=>{
+    done();
+    if(!current())return resolve("deferred");
+    if(err||!Buffer.isBuffer(out)||!out.subarray(0,8).equals(PNG_HEADER))return resolve("error");
+    try{
+     const now=await resolveRecord(id);
+     if(!current()||cacheKey(id,page,cover,now)!==key)return resolve("deferred");
+     const ok=await diskCache.put(key,out,{background:true,budget:7*1024**3,entryBudget:16000,allowed:current});
+     resolve(ok?"written":current()?"error":"deferred");
+    }catch{resolve("error");}
+   });
+  },()=>resolve("deferred"),true));
+ })().catch(()=> "error");
+}
 function renderPage(req,res,id,page,cover=false,allowed=()=>true){
  // Every request group validates the source, and every new render is checked again.
  const rev=revision(process.env.MTK_INDEX_DB),jobKey=JSON.stringify([rev,id,page,cover]);
@@ -88,11 +120,33 @@ function createServer({access=createAccess()}={}){
  function accessDenied(req,res,id){if(access.canRead(req,id))return false;const d=access.classification(id);json(res,d.exists?403:404,{error:d.exists?"member_required":"Document unavailable"});return true;}
  function protectedResult(req,res,start,result,callback){if(!start||access.indexRevision()!==start)return json(res,503,{error:"Index changed; retry"});const filtered=access.filter(req,result);callback(filtered);}
  const readCatalog=catalogCache(()=>process.env.MTK_INDEX_DB,cb=>query(["catalog"],cb));
- let lastCatalog=null;
+ let lastCatalog=null,lastVisitor=Date.now(),lastReport=0,lastReason="";
+ const cacheDir=process.env.MTK_RENDER_DISK_CACHE_DIR;
+ const pre=createPrerender({
+  enabled:process.env.MTK_PRERENDER_ENABLED==="1",
+  revision:()=>revision(process.env.MTK_INDEX_DB),
+  readCatalog:()=>new Promise((resolve,reject)=>readCatalog((e,d)=>e?reject(e):resolve(d))),
+  allowed:id=>{const d=access.classification(id);return d.exists&&!d.locked;},
+  guard:()=>pauseReason({index:process.env.MTK_INDEX_DB,cacheDir,stats:diskCache.stats(),busy:renderPending.size>0||Date.now()-lastVisitor<2000}),
+  warm:warmPage,
+  report:s=>{
+   const key=s.state+":"+s.reason,now=Date.now();
+   if(key!==lastReason||now-lastReport>=20000){
+    if(key!==lastReason)console.log("Multitek prerender",key);
+    lastReason=key;lastReport=now;
+    if(cacheDir&&diskCache.stats().ready){
+     const tmp=path.join(cacheDir,".prerender-"+crypto.randomBytes(16).toString("hex"));
+     try{fs.writeFileSync(tmp,JSON.stringify({...s,updated_at:Math.floor(now/1000)}),{flag:"wx",mode:0o600});fs.renameSync(tmp,path.join(cacheDir,"prerender-status.json"));}
+     catch{}finally{try{fs.unlinkSync(tmp);}catch{}}
+    }
+   }
+  }
+ });
  function remember(data){if(data===lastCatalog)return;lastCatalog=data;catalogMeta.clear();for(const doc of data.documents||[])if(/^[a-f0-9]{64}$/.test(doc.id))catalogMeta.set(doc.id,doc);}
  function sendText(req,res,body,type){res.writeHead(200,{"Content-Type":type,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"});res.end(req.method==="HEAD"?undefined:body);}
  const server=http.createServer((req,res)=>{
  let url,file;try{url=new URL(req.url,"http://localhost");file=decodeURIComponent(url.pathname).replace(/^\//,"")||"index.html";}catch{res.writeHead(400);return res.end("Bad request");}
+ if(file!=="admin"&&!file.startsWith("admin/"))lastVisitor=Date.now();
  if(file==="admin"||file.startsWith("admin/")){gateway(req,res).catch(()=>{if(!res.headersSent)json(res,503,{error:"Admin unavailable"});else res.destroy();});return;}
  if(file==="api/session"&&req.method==="GET"&&!url.search){const d=guard.issue(req,res);if(d){if(d.retry)res.setHeader("Retry-After",String(d.retry));return json(res,d.status,{error:d.reason});}res.writeHead(204,{"Cache-Control":"no-store"});return res.end();}
  const account=/^api\/member\/(login|logout|status)$/.exec(file);
@@ -200,5 +254,5 @@ function createServer({access=createAccess()}={}){
  if(pageMatch){const id=pageMatch[1];if(blocked(req,res,"page",id)||accessDenied(req,res,id))return;return renderPage(req,res,id,pageMatch[2],false,()=>access.canRead(req,id));}
  if(!files.has(file)){res.writeHead(404);return res.end("Not found");}
  const full=path.join(__dirname,file);try{const real=fs.realpathSync(full),stat=fs.statSync(real);if(real!==full||!stat.isFile())throw Error("invalid file");res.writeHead(200,{"Content-Type":mime[path.extname(file)],"Content-Length":stat.size,"X-Content-Type-Options":"nosniff","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});if(req.method==="HEAD")return res.end();if(file==="index.html")analytics.record("page","portal");const stream=fs.createReadStream(real);stream.on("error",()=>res.destroy());res.on("close",()=>stream.destroy());stream.pipe(res);}catch{res.writeHead(404);res.end("Not found");}
- });server.on("close",()=>analytics.close());return server;}
+ });server.on("listening",()=>pre.start());server.on("close",()=>{pre.stop();analytics.close();});return server;}
 if(require.main===module){const port=Number(process.env.PORT||8080);createServer().listen(port,"127.0.0.1",()=>console.log("Mechanic Hub: http://localhost:"+port));}module.exports={createServer};

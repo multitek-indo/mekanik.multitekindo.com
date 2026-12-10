@@ -48,37 +48,40 @@ function createDiskCache({dir,maxBytes=10*1024**3,maxEntries=20000,maxPending=64
    await trim();ready=true;
   }catch(e){failed=true;stats.errors++;console.error("Multitek disk cache disabled:",e.code||e.message);}
  }
- function get(key){
+ function get(key,{background=false}={}){
   return run(async()=>{
    await init();if(failed)return null;
    const n=filename(key),e=entries.get(n);
-   if(!e){stats.misses++;return null;}
+   if(!e){if(!background)stats.misses++;return null;}
    let fd;
    try{
     fd=await fsp.open(path.join(dir,n),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
     const s=await fd.stat();if(!s.isFile()||s.size!==e.size||s.size>MAX+32)throw Error("Invalid cache entry");
     const data=await fd.readFile(),png=data.subarray(32);
     if(data.length!==s.size||!png.subarray(0,8).equals(PNG)||!hash(png).equals(data.subarray(0,32)))throw Error("Invalid cache checksum");
-    entries.delete(n);entries.set(n,e);stats.hits++;
+    if(!background){entries.delete(n);entries.set(n,e);stats.hits++;}
     // Persist recency across restarts. A touch failure does not affect the image.
-    await fd.utimes(new Date(),new Date()).catch(()=>{});
+    if(!background)await fd.utimes(new Date(),new Date()).catch(()=>{});
     return png;
    }catch(err){
-    stats.errors++;stats.misses++;await remove(n).catch(()=>{});return null;
+    stats.errors++;if(!background)stats.misses++;await remove(n).catch(()=>{});return null;
    }finally{if(fd)await fd.close().catch(()=>{});}
   },null);
  }
- function put(key,png){
+ function put(key,png,{background=false,budget=maxBytes,entryBudget=maxEntries,allowed=()=>true}={}){
   if(!Buffer.isBuffer(png)||png.length<8||png.length>MAX||!png.subarray(0,8).equals(PNG)||png.length+32>maxBytes)return Promise.resolve(false);
   return run(async()=>{
    await init();if(failed)return false;
    const n=filename(key);if(entries.has(n))return true;
    const size=png.length+32;
-   await trim(size,1);
+   if(background){
+    if(!allowed()||bytes+size>Math.min(budget,maxBytes)||entries.size>=Math.min(entryBudget,maxEntries))return false;
+   }else await trim(size,1);
    if(bytes+size>maxBytes||entries.size>=maxEntries)return false;
    const tmp=path.join(dir,".tmp-"+crypto.randomBytes(16).toString("hex"));
    try{
     await fsp.writeFile(tmp,Buffer.concat([hash(png),png]),{flag:"wx",mode:0o600});
+    if(background&&!allowed())return false;
     await fsp.rename(tmp,path.join(dir,n));
     entries.set(n,{size,mtime:Date.now()});bytes+=size;stats.writes++;return true;
    }finally{await fsp.unlink(tmp).catch(()=>{});}

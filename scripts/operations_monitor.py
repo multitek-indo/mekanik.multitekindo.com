@@ -70,12 +70,37 @@ def jack_status(base):
         out["state"]="recent_log" if time.time()-out["log_updated"]<120 else "stale_log"
     return out
 
+def prerender_status(cache):
+    p=cache/"prerender-status.json"
+    if p.is_symlink() or not p.is_file():
+        return {"available":False}
+    with p.open("rb") as f:
+        raw=f.read(4097)
+    if len(raw)>4096:
+        return {"available":False}
+    d=json.loads(raw)
+    if not isinstance(d,dict) or d.get("state") not in ("standby","disabled","running","paused","complete","stopped"):
+        return {"available":False}
+    stamp=d.get("updated_at")
+    if type(stamp) is not int or not 0<=time.time()-stamp<=90:
+        return {"available":False,"stale":True}
+    out={"available":True,"state":d["state"],"updated_at":stamp}
+    reason=d.get("reason")
+    if isinstance(reason,str) and re.fullmatch(r"[a-z_]{1,60}",reason):
+        out["reason"]=reason
+    for k in ("processed","total","written","cached","skipped","errors"):
+        v=d.get(k)
+        if type(v) is int and 0<=v<=1000000:
+            out[k]=v
+    return out
+
 def collect(mount,cache=CACHE):
     base=mount/"httrack-recovery"
     out={}
     for key,fn in (("jack",lambda:jack_status(base/"JACK-api")),
                    ("juki",lambda:count_files(base/"JUKI-httrack","pdf")),
-                   ("cache",lambda:count_files(cache,"cache"))):
+                   ("cache",lambda:count_files(cache,"cache")),
+                   ("prerender",lambda:prerender_status(cache))):
         try:out[key]=fn()
         except (OSError,ValueError):out[key]={"available":False}
     out["sampled_at"]=int(time.time())
