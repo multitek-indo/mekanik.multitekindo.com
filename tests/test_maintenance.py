@@ -47,3 +47,21 @@ class MaintenanceTests(unittest.TestCase):
                 dest=base/"scheduled"/result["date"]
                 self.assertEqual(set(p.name for p in dest.iterdir()),{"manuals.sqlite","technical-reviews.sqlite","manifest.json"})
                 self.assertEqual(t.backup(live,review,base/"scheduled")["status"],"already_exists")
+
+    def test_incremental_ledger_prevents_reapproval(self):
+        import incremental as i
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d);root=base/"manuals";root.mkdir()
+            old=root/"old.pdf";old.write_bytes(b"%PDF-1.4\nold")
+            new=root/"new.pdf";new.write_bytes(b"%PDF-1.4\nnew")
+            manifest=base/"approved.json"
+            manifest.write_text(json.dumps({"schema":1,"documents":[{"path":"old.pdf","sha256":m.digest(old),"approved":True}]}))
+            live=base/"manuals.sqlite"
+            with closing(sqlite3.connect(live)) as c:
+                c.executescript(m.SCHEMA)
+                c.execute(i.LEDGER)
+                c.execute("INSERT INTO incremental_done VALUES(?,?,?,?,?,?,?,?)",("new.pdf",m.digest(new),*m.signature(new.stat()),"duplicate","batch"))
+                c.commit()
+            result=t.scan(root,manifest,live,base/"stage",base/"work",base/"scan.json")
+            self.assertEqual(result["counts"]["new"],0)
+            self.assertEqual(result["pending_baseline"],1)

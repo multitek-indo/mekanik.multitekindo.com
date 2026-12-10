@@ -12,6 +12,7 @@ select,textarea{font:inherit;max-width:100%;width:100%;padding:8px;border:1px so
 <section class="grid"><div class="card"><h2>Database produksi</h2><div class="big" id="live-docs">—</div><p id="live-meta" class="muted"></p></div><div class="card"><h2>Database staging</h2><div class="big" id="stage-docs">—</div><p id="stage-meta" class="muted"></p></div></section>
 <section class="card"><h2>Backup dan publikasi</h2><p class="muted">Publikasi memerlukan indeks lengkap, manifest cocok, integritas SQLite, sumber tidak berubah, dan semua dokumen produksi lama tetap tersedia. Backup otomatis dibuat sebelum penggantian atomik.</p><div id="actions"><button id="backup" disabled>Backup database</button><button id="publish" disabled>Publikasikan full OCR</button></div><p id="message" role="status"></p><h3>Backup terbaru</h3><table><thead><tr><th>Nama</th><th>Ukuran</th></tr></thead><tbody id="backups"></tbody></table><p class="muted">Backup lokal berada pada disk yang sama; bukan disaster recovery. Tidak ada akses PDF asli di dashboard.</p></section>
 <section class="card"><h2>Pemeliharaan otomatis</h2><p id="scan-state" class="muted">Belum ada laporan scan.</p><div class="grid"><div><h3>Manual baru</h3><div class="big" id="scan-new">—</div></div><div><h3>Berubah</h3><div class="big" id="scan-changed">—</div></div><div><h3>Hilang</h3><div class="big" id="scan-missing">—</div></div><div><h3>Gagal dibaca</h3><div class="big" id="scan-invalid">—</div></div></div><details><summary>Contoh kandidat (maks. 20)</summary><pre id="scan-sample"></pre></details><p id="scan-pending" class="muted"></p><p class="muted">Scan tiap jam; hasil hanya untuk review. Tidak ada approval atau publikasi otomatis.</p><h3>Backup terjadwal</h3><p id="scheduled-backups">—</p><p class="muted">Backup produksi dan verifikasi harian, maksimal 7 set lokal; bukan backup off-site.</p></section>
+<section class="card" id="incremental"><h2>Persetujuan dokumen &amp; incremental indexing</h2><p class="muted">Tambahkan hanya PDF baru. Full OCR harus selesai dan dipublikasikan terlebih dahulu. Dokumen berubah/hilang memerlukan pemeriksaan terpisah. Maksimal 20 PDF per batch.</p><p id="inc-state">Belum ada batch</p><progress id="inc-progress" max="100" value="0"></progress><p class="muted" id="inc-meta"></p><details><summary>Dokumen dalam batch</summary><pre id="inc-batch"></pre></details><p id="inc-error" role="status"></p><form id="inc-form"><h3>Kandidat PDF baru (maks. 50 dari scan terakhir)</h3><div id="inc-list"></div><p><label><input type="checkbox" id="inc-confirm" required> Saya berhak mempublikasikan dokumen yang dipilih dan menyetujui proses OCR.</label></p><button id="inc-approve" type="submit" disabled>Setujui &amp; antrekan OCR</button></form><p><button id="inc-publish" disabled>Publikasikan batch siap</button> <button id="inc-discard" class="secondary" disabled>Batalkan batch</button></p><p class="muted">Worker mengecek antrean setiap 2 menit jika timer aktif. Publikasi harus dikonfirmasi lagi; backup dibuat sebelum penggantian database.</p></section>
 <section class="card" id="review"><h2>Verifikasi data teknis</h2><p class="muted">Cari pada indeks produksi. Periksa gambar halaman PDF asli sebelum mengisi data; kolom yang tidak pasti harus dikosongkan. Data yang disimpan muncul pada hasil publik dengan label ditinjau administrator, bukan sertifikasi pabrikan.</p>
 <form id="review-search"><div class="grid"><label>Jenis<br><select id="review-mode"><option value="errors">Error code</option><option value="parameters">Parameter</option></select></label><label>Merek (sesuai katalog)<br><input id="review-brand" required maxlength="100" placeholder="JACK"></label><label>Model<br><input id="review-model" maxlength="160" placeholder="1790G"></label><label>Kode / kata kunci<br><input id="review-query" required maxlength="100" placeholder="E-013"></label></div><p><button type="submit">Cari kandidat &amp; data ditinjau</button></p></form><p id="review-message" role="status"></p><div id="review-results"></div>
 <form id="review-edit" hidden><h3 id="review-source"></h3><p><a id="review-page" target="_blank" rel="noopener noreferrer">Buka halaman sumber</a></p><div id="review-fields" class="grid"></div><p><label><input type="checkbox" id="review-confirm" required> Saya sudah mencocokkan setiap kolom dengan halaman asli dan model/revisi mesin yang sesuai.</label></p><button type="submit">Simpan hasil verifikasi</button> <button type="button" id="review-cancel" class="secondary">Batal</button></form>
@@ -32,7 +33,7 @@ function draw(s){
  set("pct",percent===null?"—":percent.toFixed(2)+"%");$("progress").value=percent||0;
  set("index-state",s.stage?.exists&&s.report_ready?"Staging selesai; siap diperiksa":s.work?.exists?"Checkpoint tersedia — proses berjalan atau terhenti":"Belum ada checkpoint");
  set("index-count",done===undefined?"—":fmt(done)+" / "+fmt(s.target)+" kandidat · "+fmt(d.documents)+" dokumen unik menurut metadata · "+fmt(d.duplicates||0)+" duplikat");
- showDb("live",s.live);showDb("stage",d);
+ showDb("live",s.live);showDb("stage",d);drawIncremental(s);
  const scan=s.maintenance_scan;set("scan-state",scan?"Scan terakhir: "+new Date(scan.scanned_at).toLocaleString("id-ID"):"Belum ada laporan scan");for(const k of ["new","changed","missing","invalid"])set("scan-"+k,scan?fmt(scan.counts[k]):"—");set("scan-pending",scan?fmt(scan.pending_baseline)+" kandidat belum memiliki baseline checkpoint; perubahan belum bisa dinilai.":"");set("scan-sample",scan?(scan.sample||[]).map(x=>x.status+" · "+x.path).join("\n"):"");set("scheduled-backups",(s.scheduled_backups||[]).join(" · ")||"Belum ada backup terjadwal");
  $("backup").disabled=busy||s.action_busy||!s.mounted||!s.live?.documents||!!s.work?.exists;
  $("publish").disabled=busy||s.action_busy||!s.mounted||!s.stage?.documents||!s.report_ready||!!s.work?.exists;
@@ -102,5 +103,35 @@ $("review-edit").onsubmit=async e=>{
  try{const fields=Object.fromEntries(new FormData(e.target));await reviewCall("save",{...selectedReview,fields,confirmed:$("review-confirm").checked});$("review-edit").hidden=true;selectedReview=null;set("review-message","Tersimpan. Cari kembali untuk melihat hasil verifikasi.");}catch(e){set("review-message","Gagal: "+e.message)}finally{reviewBusy=false}
 };
 $("review-cancel").onclick=()=>{$("review-edit").hidden=true;selectedReview=null};
+let incBusy=false,incSignature="",incCandidates=[];
+function drawIncremental(s){
+ const job=s.incremental||{status:"idle"}, candidates=s.incremental_candidates||[];
+ set("inc-state","Status batch: "+job.status);
+ set("inc-meta",(job.completed||0)+" / "+(job.documents||[]).length+" kandidat"+(job.added!==undefined?" · "+job.added+" baru · "+job.duplicates+" duplikat · "+job.pages+" halaman · "+job.missing+" kosong/parsial":""));
+ $("inc-progress").value=pct(job.completed||0,(job.documents||[]).length);
+ set("inc-batch",(job.documents||[]).map(x=>x.path).join("\n"));
+ if(job.error&&!incBusy)set("inc-error",job.error);
+ const sig=JSON.stringify(candidates.map(x=>[x.path,x.sha256]));
+ if(sig!==incSignature){incSignature=sig;incCandidates=candidates;$("inc-list").replaceChildren();
+  if(!candidates.length)$("inc-list").append(node("p","Tidak ada PDF baru pada scan terakhir."));
+  for(const [i,x] of candidates.entries()){const label=node("label",""),check=document.createElement("input");check.type="checkbox";check.value=String(i);check.name="candidate";label.append(check,document.createTextNode(" "+x.path));const div=node("div","");div.append(label);$("inc-list").append(div);}
+ }
+ const allowed=["idle","published","failed","discarded"].includes(job.status)&&!s.work?.exists&&s.stage?.exists&&s.report_ready;
+ $("inc-approve").disabled=incBusy||busy||!allowed||!candidates.length;
+ $("inc-publish").disabled=incBusy||busy||job.status!=="ready";
+ $("inc-discard").disabled=incBusy||busy||!["queued","ready","failed"].includes(job.status);
+}
+async function incCall(action,data){
+ if(incBusy||busy)return;incBusy=true;if(last)drawIncremental(last);set("inc-error","Memproses...");
+ try{
+  const r=await fetch("api/incremental/"+action,{method:"POST",headers:{"Content-Type":"application/json","X-MTK-Admin":"1"},body:JSON.stringify(data)});
+  const result=await r.json();if(!r.ok)throw Error(result.error||"HTTP "+r.status);
+  set("inc-error","Permintaan diterima: "+result.status);$("inc-confirm").checked=false;
+  for(const check of $("inc-list").querySelectorAll("input"))check.checked=false;
+ }catch(e){set("inc-error","Gagal: "+e.message)}finally{incBusy=false;refresh()}
+}
+$("inc-form").onsubmit=e=>{e.preventDefault();const picked=[...$("inc-list").querySelectorAll("input:checked")].map(x=>incCandidates[Number(x.value)]);if(!picked.length||picked.length>20){set("inc-error","Pilih 1–20 PDF.");return;}incCall("approve",{documents:picked.map(x=>({path:x.path,sha256:x.sha256})),confirmed:$("inc-confirm").checked});};
+$("inc-publish").onclick=()=>{const batch=last?.incremental?.batch;if(batch&&prompt("Ketik PUBLISH untuk mempublikasikan batch:")==="PUBLISH")incCall("publish",{batch,confirmed:true});};
+$("inc-discard").onclick=()=>{const batch=last?.incremental?.batch;if(batch&&confirm("Batalkan batch ini? Database produksi tidak diubah."))incCall("discard",{batch,confirmed:true});};
 $("backup").onclick=()=>action("backup");$("publish").onclick=()=>action("publish");refresh();setInterval(refresh,5000);
 </script></html>

@@ -36,6 +36,11 @@ def baseline(live,stage,work,fingerprint,approved):
             for rel,sha,size,mtime,dev,ino in c.execute("SELECT rel,sha,bytes,mtime,dev,ino FROM docs"):
                 if approved.get(rel)==sha:
                     known[rel]=(size,mtime,dev,ino)
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name='incremental_done'").fetchone():
+                for rel,sha,size,mtime,dev,ino in c.execute("SELECT rel,sha,bytes,mtime,dev,ino FROM incremental_done"):
+                    if rel not in approved:
+                        approved[rel]=sha
+                        known[rel]=(size,mtime,dev,ino)
     # The bulk checkpoint also covers duplicate paths.
     for path in (work,stage):
         if not path.is_file():

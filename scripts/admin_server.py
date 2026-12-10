@@ -105,6 +105,13 @@ def status():
         pass
     out["report_ready"]=ready_report()[0]
     try:
+        import incremental
+        out["incremental"]=incremental.state()
+        out["incremental_candidates"]=incremental.list_candidates()[:50]
+    except (OSError,ValueError,TypeError,KeyError):
+        out["incremental"]={"status":"unavailable"}
+        out["incremental_candidates"]=[]
+    try:
         scan=json.loads((DATA/"inventory/maintenance-scan.json").read_text())
         out["maintenance_scan"]={k:scan[k] for k in ("scanned_at","candidates","pending_baseline","counts")}
         out["maintenance_scan"]["sample"]=scan.get("documents",[])[:20]
@@ -260,6 +267,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("Origin")!="http://"+self.headers.get("Host","") or self.headers.get("X-MTK-Admin")!="1" or self.headers.get("Content-Type")!="application/json":
             self.send_json(403,{"error":"Invalid request origin"})
+            return
+        if self.path in ("/api/incremental/approve","/api/incremental/publish","/api/incremental/discard"):
+            try:
+                import incremental
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=65536:
+                    raise ValueError("Invalid request size")
+                data=json.loads(self.rfile.read(n))
+                storage_guard()
+                action=self.path.rsplit("/",1)[1]
+                result=incremental.approve(data) if action=="approve" else incremental.request(action,data)
+                self.send_json(200,result)
+            except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
+                self.send_json(409,{"error":str(e)[:250]})
             return
         if self.path in ("/api/review/search","/api/review/save","/api/review/revoke"):
             try:
