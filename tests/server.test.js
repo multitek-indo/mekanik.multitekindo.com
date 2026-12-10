@@ -6,3 +6,17 @@ test("Portal footer has no duplicated external channels",async()=>{
  const footer=html.match(/<footer\b[^>]*>[\s\S]*?<\/footer>/)[0];assert.doesNotMatch(footer,/wa\.me|youtube\.com|channel-wa|channel-site|channel-yt/);
  assert.match(html,/id="top-promo"/);assert.match(html,/id="business-promo"/);
 });
+
+test("Full-resolution manual pages require a session and a document grant",async()=>{
+ const server=createServer();await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+ try{
+  const base="http://127.0.0.1:"+server.address().port,id="a".repeat(64);
+  assert.equal((await fetch(base+"/api/page/"+id+"/1")).status,401);
+  assert.equal((await fetch(base+"/api/catalog")).status,401);
+  const s=await fetch(base+"/api/session");assert.equal(s.status,204);const cookie=s.headers.get("set-cookie").split(";")[0];
+  assert.equal((await fetch(base+"/api/page/"+id+"/1",{headers:{cookie}})).status,403);
+  assert.equal((await fetch(base+"/api/view/"+id,{headers:{cookie}})).status,204);
+  assert.equal((await fetch(base+"/api/page/"+id+"/1",{headers:{cookie,"sec-fetch-site":"cross-site"}})).status,403);
+  assert.equal((await fetch(base+"/api/document/"+"b".repeat(64)+"/search?q=encoder",{headers:{cookie}})).status,403);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});

@@ -2,6 +2,24 @@
 const $=id=>document.getElementById(id), software=globalThis.MTK_SOFTWARE||[], categories=globalThis.MTK_CATEGORIES||[];
 let manuals=[], libraryState="loading", indexed=false, catalogPage=1;const PAGE_SIZE=24;
 const wa=text=>"https://wa.me/62818292047?text="+encodeURIComponent(text);
+let sessionUntil=0,sessionPromise=null;
+async function ensureSession(force=false){
+ if(!force&&Date.now()<sessionUntil)return;
+ if(!sessionPromise)sessionPromise=fetch("/api/session",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Sesi baca belum tersedia. Coba lagi nanti.");sessionUntil=Date.now()+10*60*1000;}).finally(()=>sessionPromise=null);
+ return sessionPromise;
+}
+async function protectedFetch(url,opts={}){
+ await ensureSession();
+ let r=await fetch(url,opts);
+ if(r.status===401){await ensureSession(true);r=await fetch(url,opts);}
+ return r;
+}
+async function allowDocument(s,force=false){
+ if(!force&&s.grantUntil>Date.now())return;
+ let r=await protectedFetch("/api/view/"+s.doc.id,{cache:"no-store"});
+ if(!r.ok)throw Error(r.status===429?"Batas akses sementara. Coba lagi nanti.":"Izin baca belum tersedia.");
+ s.grantUntil=Date.now()+25*60*1000;
+}
 function event(name){fetch("/api/event/"+name,{method:"POST",keepalive:true,cache:"no-store"}).catch(()=>{});}
 function leadLink(a,source){a.dataset.lead=source;return a;}
 function readLocal(key){try{const v=JSON.parse(localStorage.getItem(key)||"[]");return Array.isArray(v)?v.filter(x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x)).slice(0,100):[]}catch{return []}}
@@ -46,7 +64,7 @@ function nextCover(){
   if(item.box.isConnected&&item.epoch===coverEpoch){if(ok)item.box.replaceChildren(img);else if((item.attempt||0)<1){item.attempt=(item.attempt||0)+1;setTimeout(()=>{if(item.box.isConnected&&item.epoch===coverEpoch){coverQueue.push(item);nextCover();}},1800);}else item.box.textContent="PDF";}
   nextCover();
  };
- img.onload=()=>finish(true);img.onerror=()=>finish(false);timer=setTimeout(()=>finish(false),35000);
+ img.onload=()=>finish(true);img.onerror=()=>finish(false);timer=setTimeout(()=>finish(false),100000);
  img.src="api/cover/"+item.doc.id;
 }
 function resetCovers(){
@@ -146,10 +164,10 @@ function updateReader(){
  slot.note.hidden=false;slot.note.textContent="Memuat halaman "+k+"...";
  img.alt=s.doc.title+" — halaman "+k;img.draggable=false;img.decoding="async";img.hidden=true;
  slot.paper.append(img);
- let settled=false,deadline;
+ let settled=false,deadline,objectURL,errorMessage="";
  const finish=ok=>{
   if(settled)return;settled=true;clearTimeout(deadline);
-  img.onload=null;img.onerror=null;
+  img.onload=null;img.onerror=null;if(objectURL)URL.revokeObjectURL(objectURL);
   renderBusy=false;
   if(reader!==s){img.remove();queueReader();return;}
   if(ok&&img.naturalWidth>0&&img.naturalHeight>0){
@@ -159,7 +177,7 @@ function updateReader(){
    img.hidden=false;slot.note.hidden=true;slot.image=img;slot.state="loaded";s.loaded.add(k);
    restoreAnchor(a);
   }else{
-   img.remove();slot.state="error";slot.note.textContent="Halaman "+k+" gagal dimuat.";
+   img.remove();slot.state="error";slot.note.textContent=errorMessage||("Halaman "+k+" gagal dimuat.");
    const retry=el("button","Coba lagi","secondary");retry.type="button";
    retry.onclick=()=>{slot.state="idle";slot.note.textContent="Halaman "+k;queueReader();};
    slot.note.append(" ",retry);
@@ -167,8 +185,16 @@ function updateReader(){
   queueReader();
  };
  img.onload=()=>finish(true);img.onerror=()=>finish(false);
- deadline=setTimeout(()=>finish(false),35000);
- img.src=s.doc.url+"/"+k;
+ const controller=new AbortController();
+ deadline=setTimeout(()=>{controller.abort();finish(false);},100000);
+ (async()=>{
+  await allowDocument(s);
+  let r=await protectedFetch(s.doc.url+"/"+k,{cache:"no-store",signal:controller.signal});
+  if(r.status===403){await allowDocument(s,true);r=await protectedFetch(s.doc.url+"/"+k,{cache:"no-store",signal:controller.signal});}
+  if(!r.ok){const delay=Number(r.headers.get("Retry-After")||0);throw Error(r.status===429?"Batas baca sementara. Coba lagi dalam "+Math.max(1,Math.ceil(delay/60))+" menit.":"Server sedang memuat manual. Coba lagi.");}
+  const blob=await r.blob();if(settled||reader!==s){finish(false);return;}
+  objectURL=URL.createObjectURL(blob);img.src=objectURL;
+ })().catch(e=>{errorMessage=e.message;finish(false);});
 }
 content.addEventListener("scroll",queueReader,{passive:true});
 const readerResize=new ResizeObserver(()=>{const s=reader;if(s)fitReader(s,s.anchor);});
@@ -235,7 +261,7 @@ $("pdf-find-form").onsubmit=async e=>{
  $("pdf-find-prev").disabled=true;$("pdf-find-next").disabled=true;
  $("pdf-find-status").textContent="Mencari dalam seluruh manual...";
  try{
-  const r=await fetch("api/document/"+encodeURIComponent(s.doc.id)+"/search?"+new URLSearchParams({q}),{cache:"no-store",signal:abort.signal});
+  await allowDocument(s);const r=await protectedFetch("api/document/"+encodeURIComponent(s.doc.id)+"/search?"+new URLSearchParams({q}),{cache:"no-store",signal:abort.signal});
   if(!r.ok)throw Error("Search unavailable");const data=await r.json();if(reader!==s||seq!==s.seq)return;
   s.hits=data.results.filter(h=>Number.isInteger(h.page)&&h.page>=1&&h.page<=s.doc.pages&&typeof h.excerpt==="string");
   $("pdf-find-status").textContent=s.hits.length+" halaman ditemukan.";
@@ -257,7 +283,7 @@ $("catalog-prev").onclick=()=>paginate(-1);$("catalog-next").onclick=()=>paginat
 $("catalog-reset").onclick=()=>{localMode="";updateLocalButtons();$("search").value="";$("brand").value="";syncModels();$("model").value="";$("doc-type").value="";resetCatalog();};
 async function loadCatalog(){
  let data;
- try{const r=await fetch("api/catalog",{cache:"no-store"});if(!r.ok)throw Error("API unavailable");data=await r.json();if(!Array.isArray(data.documents))throw Error("Invalid catalog");indexed=true;}catch{libraryState="offline";renderManuals();}
+ try{const r=await protectedFetch("api/catalog",{cache:"no-store"});if(!r.ok)throw Error("API unavailable");data=await r.json();if(!Array.isArray(data.documents))throw Error("Invalid catalog");indexed=true;}catch{libraryState="offline";renderManuals();}
  if(data){directoryKey=null;manuals=data.documents.filter(validRecord).map(x=>{const model=MTK.modelLabel(x);const label=MTK.manualLabel(x);return {...x,displayModel:model.name,modelSource:model.source,docType:MTK.documentType(x),displayTitle:label.title,originalTitle:label.original,typeLabel:label.type};});options($("brand"),manuals.map(x=>x.brand),"Semua merek");syncModels();options($("doc-type"),manuals.map(x=>x.docType),"Semua kategori");libraryState="ready";const params=new URLSearchParams(location.search),brand=params.get("brand"),modelName=params.get("model");if(brand&&[...$("brand").options].some(o=>o.value===brand)){$("brand").value=brand;syncModels();if(modelName&&[...$("model").options].some(o=>o.value===modelName))$("model").value=modelName;}renderManuals();const id=params.get("manual");if(id){const doc=manuals.find(x=>x.id===id);if(doc){location.hash="library";navigate();view(doc);}else $("count").textContent="Manual yang diminta tidak tersedia.";}}
  for(const mode of ["errors","parameters","assistant"]){const form=$(mode+"-form");options(form.elements.brand,manuals.map(x=>x.brand),"Pilih merek");if(!indexed)$(mode+"-status").textContent="Indeks isi PDF belum tersedia. Jalankan npm start pada server dengan indeks aktif.";}
 }
@@ -284,7 +310,7 @@ for(const mode of ["errors","parameters"]){
   if(!indexed){status.textContent="Indeks isi PDF belum tersedia.";return;}
   status.textContent="Mencari halaman dan baris tabel...";const data=Object.fromEntries(new FormData(form));data.mode=mode;
   try{
-   const r=await fetch("api/technical?"+new URLSearchParams(data),{cache:"no-store",signal:controller.signal});
+   const r=await protectedFetch("api/technical?"+new URLSearchParams(data),{cache:"no-store",signal:controller.signal});
    if(!r.ok)throw Error("Search unavailable");const result=await r.json();if(id!==seq)return;
    const rows=result.results.filter(x=>validRecord(x)&&Number.isInteger(x.page)&&x.page>0&&x.page<=x.pages);
    const structured=rows.filter(x=>Array.isArray(x.technical_rows)&&x.technical_rows.length);
@@ -314,7 +340,7 @@ $("assistant-form").onsubmit=async e=>{
  const box=$("assistant-results"),status=$("assistant-status"),data=Object.fromEntries(new FormData(e.target));
  box.replaceChildren();status.textContent="Mencari bukti dari manual...";
  try{
-  const r=await fetch("/api/assistant",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal:assistantAbort.signal,cache:"no-store"});
+  const r=await protectedFetch("/api/assistant",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal:assistantAbort.signal,cache:"no-store"});
   const result=await r.json();if(seq!==assistantSeq)return;if(!r.ok||result.invalid)throw Error(result.invalid||"Pencarian tidak tersedia");
   const rows=(result.results||[]).filter(x=>validRecord(x)&&Number.isInteger(x.page)&&x.page>=1&&x.page<=x.pages);
   status.textContent=rows.length?rows.length+" referensi · kata kunci "+result.query+" · "+result.reviewed_count+" ditinjau administrator":"Belum ditemukan referensi yang sesuai. Periksa model atau kata kunci.";

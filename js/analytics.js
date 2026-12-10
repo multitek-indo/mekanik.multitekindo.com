@@ -1,7 +1,7 @@
 "use strict";
 const path=require("node:path");
 const ID=/^[a-f0-9]{64}$/;
-const kinds=new Set(["page","manual","brand","model","technical","no_result","code","no_result_code","whatsapp","lead_source","company","youtube","share","service_panel","assistant"]);
+const kinds=new Set(["page","manual","brand","model","technical","no_result","code","no_result_code","whatsapp","lead_source","company","youtube","share","service_panel","assistant","security"]);
 function day(now=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);}
 function safeCode(q,mode){q=String(q).trim().toUpperCase();return /^(?:E|ERR|P)[ -]?[0-9]{1,4}$/.test(q)||mode==="parameters"&&/^[0-9]{1,4}$/.test(q)?q.replace(/[ -]/g,""):"";}
 function createAnalytics(file=process.env.MTK_ANALYTICS_DB){

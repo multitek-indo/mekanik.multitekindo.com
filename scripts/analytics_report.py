@@ -17,7 +17,7 @@ def report(file,live):
             periods[str(days)]={k:n for k,n in c.execute("SELECT kind,sum(n) FROM counts WHERE day>=? AND day<=? AND kind IN ('page','manual','technical','no_result','whatsapp','company','youtube','share','service_panel','assistant') GROUP BY kind",(start,today.isoformat()))}
         start=(today-timedelta(days=29)).isoformat()
         top={}
-        for kind in ("manual","brand","model","code","no_result_code","lead_source"):
+        for kind in ("manual","brand","model","code","no_result_code","lead_source","security"):
             top[kind]=[{"label":label,"count":n} for label,n in c.execute("SELECT label,sum(n) AS n FROM counts WHERE day>=? AND day<=? AND kind=? GROUP BY label ORDER BY n DESC,label LIMIT 10",(start,today.isoformat(),kind))]
     if live.is_file():
         with closing(sqlite3.connect(live.resolve().as_uri()+"?mode=ro",uri=True,timeout=.2)) as c:

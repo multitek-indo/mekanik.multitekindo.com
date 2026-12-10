@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.6.4] — 2026-12-10
+- Signed anonymous reading sessions and document grants, rate budgets by session and trusted network, bounded work queues and same-page coalescing, server-rendered Multitek watermark, aggregate denied-request analytics. No OCR changes.
+
 ## [0.6.3] — 2026-12-10
 - Remove duplicate footer and SEO channel buttons, simplify contact page, improve mobile CTA grid, reviewed-result consultation and temporary sitemap failure handling.
 

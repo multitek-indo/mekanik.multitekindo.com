@@ -139,7 +139,7 @@ function drawAnalytics(s){
  set("analytics-state",data.available?"Agregat berdasarkan WIB":"Belum ada data / analytics belum aktif");
  for(const k of ["page","manual","technical","no_result","whatsapp","company","youtube","share","service_panel","assistant"])set("ana-"+k,data.available?fmt(period[k]||0):"—");
  $("ana-top").replaceChildren();
- for(const [key,label] of Object.entries({manual:"Manual dibuka",brand:"Merek",model:"Model",code:"Kode dicari",no_result_code:"Kode tanpa hasil",lead_source:"Sumber klik WhatsApp"})){
+ for(const [key,label] of Object.entries({manual:"Manual dibuka",brand:"Merek",model:"Model",code:"Kode dicari",no_result_code:"Kode tanpa hasil",lead_source:"Sumber klik WhatsApp",security:"Proteksi konten · penolakan akses (30 hari)"})){
   const h=node("h3",label),table=document.createElement("table"),body=document.createElement("tbody");table.append(body);
   for(const x of data.top?.[key]||[]){const tr=document.createElement("tr");tr.append(node("td",x.label),node("td",fmt(x.count)));body.append(tr);}
   if(!body.children.length){const tr=document.createElement("tr");tr.append(node("td","Belum ada data"));body.append(tr);}

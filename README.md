@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.6.3
+# Multitek Mechanic Hub — v0.6.4
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -91,3 +91,6 @@ Fluid public/admin layouts above 900px, two-column manual catalog from 1600px, u
 
 ## v0.6.3 usability and customer acquisition review
 Remove repeated footer CTAs and duplicated SEO contact sections, retain three direct channels in purposeful placements; mobile equal-width promotion buttons, one contextual contact group in help page, reviewed technical result consultation, localized SEO headings with original title preserved, and temporary production sitemap errors return 503. No registration, CRM or OCR changes.
+
+## v0.6.4 content protection
+Anonymous signed session cookie, per-document reading grants, per-session and network budgets, bounded query/render queues, shared rendering of identical pages and 128 MiB image cache. Server-side watermark MULTITEK | multitekindo.com on PNG pages and covers; requires python3-pil and fonts-dejavu-core, fail closed if missing. Screenshots remain allowed. Only enable MTK_TRUST_CF_IP=1 if loopback origin is exclusively reached through trusted Cloudflare Tunnel/local administration. No raw IP persisted by limiter; counters reset on process restart. Public SEO metadata/catalog remain discoverable, no claim of DRM or protection from distributed bots. Verify load before launch.
