@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.5] — 2026-12-10
+- Fix Access login return URLs containing tracking query parameters on the exact admin landing path; redirect to canonical `/admin/` after JWT validation. Keep administrative API paths strict and add regression assertions.
+
 ## [0.4.4] — 2026-12-10
 - Optional same-host `/admin/` gateway, fail-closed Cloudflare Access JWT validation and retained backend Basic authentication. Fixed route allowlist, CSRF validation, no-store, local SSH fallback. No indexer changes.
 

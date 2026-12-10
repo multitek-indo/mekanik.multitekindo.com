@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.4
+# Multitek Mechanic Hub — v0.4.5
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -51,3 +51,6 @@ Separate Python standard-library service on 127.0.0.1:8081, Basic authentication
 
 ## v0.4.4 authenticated web admin
 Optional `/admin/` gateway on existing public hostname; disabled by default. Cloudflare Access JWT signature, issuer, audience and expiry are verified at origin; admin Basic authentication remains required. Only fixed admin routes are proxied to loopback port 8081, with strict POST origin and size checks. See docs/ADMIN.md.
+
+## v0.4.5 admin landing URL fix
+After successful Access JWT validation, canonicalize exact `/admin` and `/admin/` landing URLs with query strings to `/admin/`. Never forward query strings or allow them on administrative API routes. Authentication and CSRF checks remain unchanged.

@@ -40,17 +40,18 @@ function deny(res,status,message){
  res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify({error:message}));
 }
 async function gateway(req,res){
- const p=req.url;
+ const raw=req.url, p=raw.split("?",1)[0], landing=p==="/admin"||p==="/admin/";
  if(!configured())return deny(res,404,"Not found");
- // Exact raw paths only: no encoded aliases, query strings or path traversal.
- if(p!=="/admin"&&!ROUTES.has(p))return deny(res,404,"Not found");
+ // Ignore query strings only on the exact landing paths. API routes remain exact.
+ // Never normalize or decode raw paths, forward query parameters, or trust a redirect target from the client.
+ if((p!=="/admin"&&!ROUTES.has(p))||(!landing&&raw!==p))return deny(res,404,"Not found");
  const target=ROUTES.get(p),post=target==="/api/backup"||target==="/api/publish";
  if(req.method!==(post?"POST":"GET"))return deny(res,405,"Method not allowed");
  if(req.headers.host!==HOST)return deny(res,403,"Forbidden host");
  let conf,token=req.headers["cf-access-jwt-assertion"];
  try{conf=config();decode(token);}catch{return deny(res,403,"Cloudflare Access required");}
  try{verifyToken(token,conf,await getKeys(conf.issuer));}catch{return deny(res,403,"Cloudflare Access validation failed");}
- if(p==="/admin"){res.writeHead(308,{"Location":"/admin/","Cache-Control":"no-store"});return res.end();}
+ if(landing&&raw!=="/admin/"){res.writeHead(308,{"Location":"/admin/","Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"});return res.end();}
  const headers={host:"127.0.0.1:8081"};
  if(typeof req.headers.authorization==="string")headers.authorization=req.headers.authorization;
  if(post){
