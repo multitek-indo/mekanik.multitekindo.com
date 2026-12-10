@@ -246,7 +246,50 @@ async function loadCatalog(){
  if(data){manuals=data.documents.filter(validRecord).map(x=>{const model=MTK.modelLabel(x);return {...x,displayModel:model.name,modelSource:model.source,docType:MTK.documentType(x)};});options($("brand"),manuals.map(x=>x.brand),"Semua merek");syncModels();options($("doc-type"),manuals.map(x=>x.docType),"Semua kategori");libraryState="ready";renderManuals();}
  for(const mode of ["errors","parameters"]){const form=$(mode+"-form");options(form.elements.brand,manuals.map(x=>x.brand),"Pilih merek");if(!indexed)$(mode+"-status").textContent="Indeks isi PDF belum tersedia. Jalankan npm start pada server dengan indeks aktif.";}
 }
-for(const mode of ["errors","parameters"]){const form=$(mode+"-form"),box=$(mode+"-results"),status=$(mode+"-status");let seq=0;form.addEventListener("submit",async e=>{e.preventDefault();const id=++seq;box.replaceChildren();if(!indexed){status.textContent="Indeks isi PDF belum tersedia.";return;}status.textContent="Mencari dalam indeks...";const data=Object.fromEntries(new FormData(form));try{const r=await fetch("api/search?"+new URLSearchParams(data),{cache:"no-store"});if(!r.ok)throw Error("Search unavailable");const result=await r.json();if(id!==seq)return;const rows=result.results.filter(x=>validRecord(x)&&Number.isInteger(x.page)&&x.page>0);status.textContent=rows.length+" halaman kandidat (maks. 30) · "+(result.type==="exact-code"?"kode cocok":"kata kunci")+(result.expanded?.length?" · sinonim: "+result.expanded.join(", "):"");if(!rows.length){box.append(el("div","Tidak ditemukan dalam indeks. Periksa ejaan, model, atau manual yang belum terbaca OCR.","empty"));return;}for(const x of rows){const card=el("article","","card evidence");card.append(el("h3",x.title),el("p",[x.brand,x.model,"Halaman PDF "+x.page,x.method==="ocr"?"OCR — perlu cek visual":x.method==="partial"?"Ekstraksi sebagian":"Teks PDF"].filter(Boolean).join(" · ")));if(x.matched_query)card.append(el("small","Kata pencarian: "+x.matched_query,"muted"));const snippet=el("pre",x.excerpt,"excerpt");card.append(snippet);const open=el("button","Baca halaman "+x.page,"primary");open.type="button";open.addEventListener("click",()=>view(x));card.append(open);box.append(card);}}catch{if(id===seq)status.textContent="Pencarian gagal. Periksa status backend atau coba lagi.";}});}
+const FIELD_LABELS={error:"Kode error",parameter:"Nomor parameter",description:"Deskripsi / fungsi asli",cause:"Penyebab (teks sumber)",action:"Tindakan (teks sumber)",range:"Rentang",minimum:"Minimum",maximum:"Maksimum",default:"Default",unit:"Satuan",number:"Nomor"};
+function technicalRow(row,mode){
+ const fields=row?.fields;if(!fields||typeof fields!=="object"||row.verification!=="unverified")return null;
+ const primary=mode==="errors"?"error":"parameter";
+ if(typeof fields[primary]!=="string"||typeof fields.description!=="string")return null;
+ const section=el("section","","technical-row");
+ const top=el("div","","technical-row-head");top.append(el("strong",fields[primary],"technical-code"),el("span","Kandidat · belum terverifikasi","technical-tag"));section.append(top,el("p",fields.description,"technical-description"));
+ const dl=el("dl","","technical-fields");
+ for(const key of ["cause","action","range","minimum","maximum","default","unit"]){
+  if(typeof fields[key]==="string"&&fields[key]){const group=el("div");group.append(el("dt",FIELD_LABELS[key]),el("dd",fields[key]));dl.append(group);}
+ }
+ if(dl.children.length)section.append(dl);
+ const raw=el("details","","technical-source");raw.append(el("summary","Lihat baris tabel asli"),el("pre",[row.source_header,row.source_row].filter(x=>typeof x==="string").join("\n"),"excerpt"));section.append(raw);
+ return section;
+}
+for(const mode of ["errors","parameters"]){
+ const form=$(mode+"-form"),box=$(mode+"-results"),status=$(mode+"-status");let seq=0,controller=null;
+ form.addEventListener("submit",async e=>{
+  e.preventDefault();const id=++seq;if(controller)controller.abort();controller=new AbortController();box.replaceChildren();
+  if(!indexed){status.textContent="Indeks isi PDF belum tersedia.";return;}
+  status.textContent="Mencari halaman dan baris tabel...";const data=Object.fromEntries(new FormData(form));data.mode=mode;
+  try{
+   const r=await fetch("api/technical?"+new URLSearchParams(data),{cache:"no-store",signal:controller.signal});
+   if(!r.ok)throw Error("Search unavailable");const result=await r.json();if(id!==seq)return;
+   const rows=result.results.filter(x=>validRecord(x)&&Number.isInteger(x.page)&&x.page>0&&x.page<=x.pages);
+   const structured=rows.filter(x=>Array.isArray(x.technical_rows)&&x.technical_rows.length);
+   const fallback=rows.filter(x=>!structured.includes(x));
+   status.textContent=rows.length+" halaman kandidat · "+(result.structured_rows||0)+" baris tabel belum terverifikasi"+(result.expanded?.length?" · sinonim: "+result.expanded.join(", "):"");
+   if(!rows.length){box.append(el("div","Tidak ditemukan dalam indeks. Periksa ejaan, model, atau manual yang belum terbaca OCR.","empty"));return;}
+   if(structured.length)box.append(el("h3","Kandidat tabel teknis","technical-section-title"));
+   for(const x of [...structured,...fallback]){
+    if(x===fallback[0])box.append(el("h3","Halaman referensi lainnya","technical-section-title"));
+    const card=el("article","","card evidence technical-card");
+    card.append(el("h3",x.title),el("p",[x.brand,x.model,"Halaman PDF "+x.page,x.method==="ocr"?"OCR — perlu cek visual":x.method==="partial"?"Ekstraksi sebagian":"Teks PDF"].filter(Boolean).join(" · ")));
+    if(x.matched_query)card.append(el("small","Kata pencarian: "+x.matched_query,"muted"));
+    for(const row of (Array.isArray(x.technical_rows)?x.technical_rows:[])){const node=technicalRow(row,mode);if(node)card.append(node);}
+    const detail=el("details","","technical-source");detail.open=!x.technical_rows?.length;
+    detail.append(el("summary",x.technical_rows?.length?"Cuplikan halaman sumber":"Teks sumber — tabel belum dapat dipisahkan"),el("pre",x.excerpt,"excerpt"));card.append(detail);
+    const actions=el("div","","technical-actions"),open=el("button","Baca halaman "+x.page,"primary");open.type="button";open.onclick=()=>view(x);
+    actions.append(open,link("Konsultasi teknis",wa("Halo Multitek, saya memerlukan bantuan "+(mode==="errors"?"error code":"parameter")+" "+data.q+" untuk "+x.brand+" "+(data.model||x.model)+". Referensi: "+x.title+", halaman PDF "+x.page),"secondary button"));card.append(actions);box.append(card);
+   }
+  }catch(err){if(id===seq&&err.name!=="AbortError")status.textContent="Pencarian gagal. Periksa status backend atau coba lagi.";}
+ });
+}
 loadCatalog();
 $("manual-request").addEventListener("click",()=>{$("service").elements.machine.value=$("search").value||$("model").value||$("brand").value;$("service").elements.symptom.value="Request manual book / referensi teknis";$("service").dispatchEvent(new Event("input"));});
 function renderSoftware(){const q=$("software-q").value.trim().toLowerCase(),b=$("software-brand").value,box=$("software-results");box.replaceChildren();const rows=software.filter(x=>(!b||b===x.brand)&&[x.title,x.brand].join(" ").toLowerCase().includes(q));for(const x of rows){const card=el("article","","card software-card"),preview=el("div","","preview"),fallback=el("div","","preview-fallback");fallback.textContent="▣  Preview belum tersedia";preview.append(fallback);if(x.image){const img=document.createElement("img");img.alt="Visual referensi "+x.title;img.loading="lazy";img.referrerPolicy="no-referrer";img.hidden=true;img.addEventListener("load",()=>{img.hidden=false;fallback.hidden=true;});img.addEventListener("error",()=>{img.remove();fallback.hidden=false;});img.src=x.image;preview.append(img);}const body=el("div","","software-body");body.append(el("small",x.brand),el("h3",x.title),el("p",x.note));if(x.source)body.append(link(x.credit||"Sumber visual",x.source,"muted"));body.append(link("Request informasi ↗",wa("Halo Multitek, saya ingin menanyakan "+x.title+" ("+x.brand+"). Mohon informasi kecocokan mesin dan dukungan teknis."),"primary button"));card.append(preview,body);box.append(card);}if(!rows.length)box.append(el("div","Belum ada nama software yang cocok. Pilih kategori atau request pengecekan.","empty"));$("software-categories").replaceChildren();for(const c of categories.filter(x=>(!b||b===x)&&(!q||x.toLowerCase().includes(q)||rows.some(y=>y.brand===x))))$("software-categories").append(link(c+" ↗",wa("Halo Multitek, saya ingin menanyakan kebutuhan software kategori "+c+". Mohon bantuan pengecekan.")));}

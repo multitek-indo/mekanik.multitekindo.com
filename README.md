@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.3.5
+# Multitek Mechanic Hub — v0.4.0
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -36,3 +36,6 @@ Compact responsive toolbar, optional overlay keyword search and excerpts, fit-pa
 24 items per catalogue page (client-side), brand/model directory, heuristic category/model labels, sorting, contextual consultation link. Technical search expands a small Indonesian/English synonym dictionary (exact codes remain exact). Visual watermark overlay, not embedded in images; homepage metadata, robots and sitemap. No migration or reindex.
 
 Optional covers render at 360 px only when visible, one request at a time per browser; off by default. Viewer caches rendered PNGs in a 32 MiB / 100-entry RAM LRU. Every cache hit revalidates the approved source; raw PDFs remain unavailable. HTTP images remain no-store. No writable service directory needed.
+
+## Technical Intelligence v0.4.0
+The Error Code and Parameter Finder use `/api/technical` to retrieve existing FTS candidate pages and extract original table rows on demand using explicit header aliases and column count checks. Structured results are always unverified, preserve source header/row and PDF page, and leave absent fields absent; fallback shows indexed excerpts. This is not a validated error/parameter database, does not translate technical descriptions, and cannot reconstruct arbitrary scanned or multiline tables. No schema changes, new dependencies, or reindex. Previous `/api/search` remains compatible.

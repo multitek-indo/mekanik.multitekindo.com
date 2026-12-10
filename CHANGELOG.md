@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.0] — 2026-12-10
+- Technical table candidate extraction on demand from existing indexed pages, separate Error Code and Parameter result cards with explicit unverified status, original header/row, source page and fallback excerpts.
+- Exact code matching and bilingual query expansion retained; no inference of missing values. No schema changes or indexer modifications. New read-only `/api/technical` endpoint and fixture tests.
+
 ## [0.3.5] — 2026-12-10
 - Brand/model directory, 24-item client-side pagination, heuristic classification, filters, sorting and consultation links.
 - Optional lazy cover preview (360 px) and bounded 32 MiB RAM render cache with source revalidation.

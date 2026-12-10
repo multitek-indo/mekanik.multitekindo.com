@@ -44,6 +44,11 @@ function createServer(){return http.createServer((req,res)=>{
  let url,file;try{url=new URL(req.url,"http://localhost");file=decodeURIComponent(url.pathname).replace(/^\//,"")||"index.html";}catch{res.writeHead(400);return res.end("Bad request");}
  if(!["GET","HEAD"].includes(req.method)){res.writeHead(405);return res.end();}
  if(file==="api/catalog"){return query(["catalog"],(err,data)=>err?json(res,503,{error:"Index unavailable"}):json(res,200,data));}
+ if(file==="api/technical"){
+  const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"",mode=url.searchParams.get("mode")||"";
+  if(!["errors","parameters"].includes(mode)||!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter mode, brand and code/keyword"});
+  return query(["--mode="+mode,"--q="+q,"--brand="+brand,"--model="+model],(err,data)=>err?json(res,503,{error:"Technical search unavailable"}):json(res,200,data),"technical_tables.py");
+ }
  if(file==="api/search"){const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"";
  if(!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter brand and code/keyword"});
  return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>err?json(res,503,{error:"Search unavailable"}):json(res,200,data),"search_technical.py");}
