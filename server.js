@@ -25,6 +25,18 @@ function createServer(){return http.createServer((req,res)=>{
  if(file==="api/search"){const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"";
  if(!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter brand and code/keyword"});
  return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>err?json(res,503,{error:"Search unavailable"}):json(res,200,data));}
+ const docSearch=/^api\/document\/([a-f0-9]{64})\/search$/.exec(file);
+ if(docSearch){
+  const q=url.searchParams.get("q")||"";
+  if(!q.trim()||q.length>100||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter a keyword or code"});
+  if(active>=4)return json(res,503,{error:"Search busy"});
+  active++;
+  return execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts/search_document.py"),docSearch[1],q],{timeout:15000,maxBuffer:8*1024*1024,windowsHide:true},(err,out)=>{
+   active--;
+   if(err)return json(res,err.code===2?404:503,{error:"Document search unavailable"});
+   try{json(res,200,JSON.parse(out));}catch{json(res,503,{error:"Invalid search response"});}
+  });
+ }
  const pageMatch=/^api\/page\/([a-f0-9]{64})\/([1-9][0-9]{0,3})$/.exec(file);
  if(pageMatch)return renderPage(req,res,pageMatch[1],pageMatch[2]);
  if(!files.has(file)){res.writeHead(404);return res.end("Not found");}

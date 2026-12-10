@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.3.2
+# Multitek Mechanic Hub — v0.3.3
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -25,3 +25,6 @@ SemVer. Update package.json, label versi, CHANGELOG dan tests pada perubahan. Ta
 
 ## Resumable indexing (v0.3.2)
 Use `scripts/bulk_index.py` to build a separate staging index from an explicit approval manifest. Completed documents are committed individually; repeat the identical command after interruption. See VPS installation for commands. The production DB is never overwritten by this command.
+
+## Continuous reader (v0.3.3)
+Scroll through pages with on-demand PNG rendering, bounded image retention, zoom, page jump, and document-specific indexed keyword/code search. Search identifies matching pages and excerpts; image pixel-level text highlighting is not available. No schema migration or reindex is required. Original PDF routes remain closed.

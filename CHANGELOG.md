@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.3] — 2026-12-10
+- Continuous scroll reader with page placeholders, sequential lazy loading, bounded nearby image retention, zoom, page jump and retry.
+- Search within the currently opened approved document using existing page text/OCR index, matching page navigation and excerpts; no pixel-level text highlighting.
+- No DB schema changes or original PDF endpoint restoration.
+
 ## [0.3.2] — 2026-12-10
 - Resumable staging index with durable per-document checkpoints, approval/config fingerprint, source signature verification, directory-wide bulk lock and compatible complete-page reuse from previous SQLite snapshot.
 - Refuse live DB target, empty approval or unmounted storage; retain checkpoint on document failure, publish staging only after all approved entries are processed and quick_check passes. Inventory resume not implemented.
