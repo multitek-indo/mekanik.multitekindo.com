@@ -120,3 +120,12 @@ class AdminWorkflowTests(unittest.TestCase):
         raw=self.policy_path.read_bytes()
         self.assertEqual(w.publish_saved(self.payload())["status"],"publish_requested")
         self.assertEqual(self.policy_path.read_bytes(),raw)
+
+    def test_stale_scan_hides_published_paths_and_processed_duplicates(self):
+        with closing(sqlite3.connect(self.live)) as c:
+            c.executescript(inc.LEDGER)
+            c.execute("INSERT INTO incremental_done VALUES(?,?,?,?,?,?,?,?)",("duplicate.pdf",self.old,1,"1","1","1","duplicate","previous"))
+            c.commit()
+        rows=[{"path":rel} for rel in ("old.pdf","duplicate.pdf","new.pdf")]
+        with patch.object(inc,"list_candidates",return_value=rows):
+            self.assertEqual(w.pending_candidates(),[{"path":"new.pdf"}])
