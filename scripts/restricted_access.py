@@ -99,7 +99,13 @@ def lock_incomplete(policy):
     # Missing or malformed policy values retain the safer default.
     return policy.get("lock_incomplete",True) is not False
 
+def protection_disabled(policy):
+    # Only an explicitly saved empty keyword list disables access restrictions.
+    # Legacy or missing policies remain fail-closed until the admin saves.
+    return policy.get("enabled") is False and policy.get("keywords")==[] and policy.get("matches")==[]
+
 def reasons(policy,row):
+    if protection_disabled(policy):return []
     sha=row["sha"];why=[]
     if not is_checked(policy,row):why.append("Belum diklasifikasi")
     if sha in policy["matches"]:why.append("Keyword")
@@ -135,7 +141,7 @@ def handle(live,stage,work,action,data):
                 if q.casefold() not in " ".join(row[k] for k in ("brand","model","title")).casefold() or (mode=="locked" and not why) or (mode=="public" and why):continue
                 if offset<=filtered<offset+50:result.append({**dict(row),"reasons":why,"cover":row["sha"] in policy["covers"]})
                 filtered+=1
-            return {"initialized":policy_path.is_file(),"keywords":policy["keywords"],"lock_incomplete":lock_incomplete(policy),"incomplete":incomplete,"total":len(rows),"locked":locked,"public":len(rows)-locked,"reason_counts":reason_counts,"filtered":filtered,"rows":result,"sources":{k:p.is_file() for k,p in sources.items()},"users":[{"username":k,"active":v["active"]} for k,v in sorted(accounts["users"].items())]}
+            return {"initialized":policy_path.is_file(),"keywords":policy["keywords"],"enabled":not protection_disabled(policy),"lock_incomplete":lock_incomplete(policy),"incomplete":incomplete,"total":len(rows),"locked":locked,"public":len(rows)-locked,"reason_counts":reason_counts,"filtered":filtered,"rows":result,"sources":{k:p.is_file() for k,p in sources.items()},"users":[{"username":k,"active":v["active"]} for k,v in sorted(accounts["users"].items())]}
         if data.get("confirmed") is not True:raise ValueError("Confirmation required")
         if action=="classify":
             terms=keywords(data.get("keywords"))
@@ -143,11 +149,18 @@ def handle(live,stage,work,action,data):
             if type(strict) is not bool:raise ValueError("Invalid incomplete OCR policy")
             # Finished staging and currently committed checkpoint rows can be examined
             # without modifying the running index or its approved manifest.
+            if not terms:
+                # Explicit admin action: suspend all sensitivity locks, including
+                # saved manual and incomplete OCR locks. Keep them for reactivation.
+                policy={**policy,"enabled":False,"keywords":[],"matches":[],"checked":{},"lock_incomplete":strict}
+                save(policy_path,policy)
+                return {"enabled":False,"checked":0,"matched_hashes":0}
             if not any(p.is_file() for p in sources.values()):raise ValueError("No index available")
             policy=classify(policy,[live,stage,work],terms)
+            policy["enabled"]=True
             policy["lock_incomplete"]=strict
             save(policy_path,policy)
-            return {"checked":sum(len(revs) for revs in policy["checked"].values()),"matched_hashes":len(policy["matches"])}
+            return {"enabled":True,"checked":sum(len(revs) for revs in policy["checked"].values()),"matched_hashes":len(policy["matches"])}
         if action=="document":
             ident,sha,source=data.get("id",""),data.get("sha",""),data.get("source","")
             if not isinstance(ident,str) or not isinstance(sha,str) or not ID.fullmatch(ident) or not ID.fullmatch(sha) or source not in sources:
@@ -192,6 +205,7 @@ def prepare_public_search(c,live):
     """Connection-local allowlist, constructed before FTS result limits."""
     if os.environ.get("MTK_PUBLIC_SEARCH")!="1":return
     policy=load(live.with_name("document-access.json"),EMPTY)
+    if protection_disabled(policy):return
     c.execute("PRAGMA temp_store=MEMORY")
     c.execute("CREATE TEMP TABLE mtk_public_docs(id TEXT PRIMARY KEY)")
     matches=set(policy["matches"]);manual=set(policy["manual"]);verified=set(policy["verified_incomplete"])

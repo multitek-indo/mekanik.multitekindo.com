@@ -32,11 +32,12 @@ function createAccess(index=process.env.MTK_INDEX_DB||path.join(__dirname,"../pr
   if(all===lastDocs&&p===lastPolicy)return states;
   lastDocs=all;lastPolicy=p;states=new Map();
   const valid=p&&Array.isArray(p.matches)&&Array.isArray(p.manual)&&Array.isArray(p.covers)&&Array.isArray(p.verified_incomplete);
+  const disabled=valid&&p.enabled===false&&Array.isArray(p.keywords)&&p.keywords.length===0&&p.matches.length===0;
   const matches=new Set(valid?p.matches:[]),manual=new Set(valid?p.manual:[]),covers=new Set(valid?p.covers:[]),verified=new Set(valid?p.verified_incomplete:[]);
   for(const [id,d] of all){
    const key=id+":"+d.sha,entry=p?.checked?.[key],identity=JSON.stringify([d.brand,d.model,d.title,d.pages,d.missing,d.config]);
    const checked=valid&&(JSON.stringify(entry)===identity||(Array.isArray(entry)&&entry.some(v=>Array.isArray(v)&&JSON.stringify(v)===identity)));
-   states.set(id,{exists:true,locked:!checked||matches.has(d.sha)||manual.has(d.sha)||(p?.lock_incomplete!==false&&d.missing>0&&!verified.has(key)),cover:!!checked&&covers.has(d.sha)});
+   states.set(id,{exists:true,locked:!disabled&&(!checked||matches.has(d.sha)||manual.has(d.sha)||(p?.lock_incomplete!==false&&d.missing>0&&!verified.has(key))),cover:!!checked&&covers.has(d.sha)});
   }
   return states;
  }

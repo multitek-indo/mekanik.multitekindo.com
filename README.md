@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.7.2
+# Multitek Mechanic Hub — v0.7.3
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -105,3 +105,6 @@ Retain every classified OCR identity for each document ID/hash, including pilot 
 
 ## v0.7.2 optional incomplete OCR lock
 Admin can explicitly disable the extra incomplete OCR lock while saving keyword classification. Default remains strict for existing and new installations; unclassified, keyword-matched and manually locked documents remain restricted in both modes. Public search, viewer, cover and catalog use the same rule. Missing/partial page counts stay visible. Disabling the extra lock may expose sensitive content missed by OCR; review and manually lock such PDFs.
+
+## v0.7.3 explicit sensitivity OFF mode
+Saving an empty keyword list with administrator confirmation explicitly suspends all document sensitivity restrictions for the current and future published index. Keyword matches and checked revisions are reset; manual locks and account records are retained for reactivation. Missing/legacy policies remain fail-closed until explicit save. Nonempty keywords re-enable classification, manual locks and the saved optional incomplete OCR policy. Anti-scraping, watermark, raw-file denial, and admin authorization are unchanged. This mode intentionally makes sensitive documents publicly readable; use only when intended.

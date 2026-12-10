@@ -76,3 +76,6 @@ After upgrade, load the saved keywords and select Simpan keyword & klasifikasi u
 
 ## v0.7.2 optional incomplete OCR lock
 Load the saved policy, uncheck Kunci juga dokumen dengan OCR kosong/parsial only if accepting that OCR may miss sensitive text, then save keyword & classify. Classified nonmatching and non-manually-locked documents become public even if partial. New/unclassified PDFs and all keyword/manual locks remain restricted. Re-enable at any time by checking the option and saving classification. No OCR rebuild. Prefer manual review of incomplete documents containing schematics; the safe default is checked.
+
+## v0.7.3 explicit OFF mode
+Clear all keywords and save, then confirm the warning to disable all sensitive-document access restrictions. This opens every published document, including manual locks, incomplete OCR and newly published documents, while OFF. Manual lock records and member accounts are not deleted. Adding and saving any keyword reactivates classification and saved manual locks. The optional incomplete OCR mode is retained. Missing or legacy policy files do not automatically disable security. All other content guard protections stay active. Do not use OFF if any published document must remain confidential.

@@ -88,3 +88,22 @@ test("Optional incomplete OCR mode changes only classified nonmatching documents
   p.lock_incomplete=true;write();assert.equal(a.canRead(guest,ids[0]),false);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test("Explicitly disabled sensitivity policy opens all indexed docs but not unknown IDs",()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"mtk-disable-policy-")),index=path.join(dir,"manuals.sqlite"),ids=["a","b","c"].map(x=>x.repeat(64)),file=path.join(dir,"document-access.json");
+ try{
+  const db=new DatabaseSync(index);db.exec("CREATE TABLE docs(id,sha,brand,model,title,pages,missing,config)");
+  for(const id of ids)db.prepare("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)").run(id,id,"JACK","A4","Manual",10,1,"ocr");db.close();
+  const p={schema:1,keywords:[],checked:{},matches:[],manual:[ids[1]],covers:[],verified_incomplete:[]};
+  const a=createAccess(index),guest={headers:{}},catalog={documents:ids.map(id=>({id}))};
+  const write=()=>{fs.writeFileSync(file+".tmp",JSON.stringify(p));fs.renameSync(file+".tmp",file);};
+  write();assert.deepEqual(ids.map(id=>a.canRead(guest,id)),[false,false,false]);
+  p.enabled=false;write();assert.deepEqual(ids.map(id=>a.canRead(guest,id)),[true,true,true]);
+  assert.deepEqual(JSON.parse(a.catalog(catalog)).documents.map(d=>d.restricted),[false,false,false]);
+  assert.equal(a.canCover(ids[1]),true);assert.equal(a.canRead(guest,"d".repeat(64)),false);
+  assert.equal(a.filter(guest,{results:ids.map(id=>({id}))}).results.length,3);
+  p.keywords=["igbt"];write();assert.equal(a.canRead(guest,ids[0]),false);
+  p.enabled=true;p.matches=[ids[0]];write();assert.equal(a.canRead(guest,ids[1]),false);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

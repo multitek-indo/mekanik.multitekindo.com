@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.7.3] — 2026-12-10
+- Saving empty keywords explicitly suspends all document sensitivity restrictions; retain manual lock records for reactivation. Apply the same mode to catalog, cover, reader and public OCR search. Preserve anti-scraping and raw-file protection.
+
 ## [0.7.2] — 2026-12-10
 - Make incomplete OCR locking an explicit admin option with safe default; retain keyword, manual and unclassified locks. Show incomplete page counts and saved mode; cover/viewer and public search share the policy.
 
