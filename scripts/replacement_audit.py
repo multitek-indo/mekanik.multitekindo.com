@@ -19,6 +19,7 @@ import admin_server as a
 import manual_index as m
 from import_recovery import recovery_roots, destination
 from maintenance import atomic_json, now
+from incremental import lock
 
 MAX_PLAN=16*1024*1024
 MAX_PDF=512*1024*1024
@@ -232,9 +233,11 @@ def main():
     source,_=recovery_roots()[brand]
     if source.is_symlink() or not source.is_dir() or not source.resolve().is_relative_to(a.MOUNT.resolve()) or source.resolve().is_relative_to(root):
         raise SystemExit("Unsafe recovery directory")
-    result=audit(root,source.resolve(),a.LIVE,brand,selected,args.plan_sha)
     report=inventory/REPORT_NAMES[brand]
-    atomic_json(report,result)
+    # Separate audit lock; never hold incremental or bulk worker locks.
+    with lock(inventory/".replacement-audit.lock"):
+        result=audit(root,source.resolve(),a.LIVE,brand,selected,args.plan_sha)
+        atomic_json(report,result)
     print(json.dumps({"report":str(report),"counts":result["counts"],
                       "index_changed":result["index_changed"],
                       "rows":[{"path":x["path"],"decision":x["decision"],
