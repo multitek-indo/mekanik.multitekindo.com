@@ -12,6 +12,7 @@ function createGuard({now=Date.now,secret=randomBytes(32),trustCF=process.env.MT
   if(trustCF&&["127.0.0.1","::1","::ffff:127.0.0.1"].includes(ip)){
    const cf=req.headers["cf-connecting-ip"];if(typeof cf==="string"&&isIP(cf))ip=cf;
   }
+  if(ip.startsWith("::ffff:")&&isIP(ip.slice(7))===4)ip=ip.slice(7);
   // No raw IP stored. IPv6 addresses are normalized and grouped by /64.
   if(isIP(ip)===6){
    try{let s=new URL("http://["+ip+"]/").hostname.slice(1,-1);const [left,right]=s.split("::");const a=left?left.split(":"):[],b=right?right.split(":"):[];if(right!==undefined)a.push(...Array(8-a.length-b.length).fill("0"),...b);ip=a.slice(0,4).map(x=>parseInt(x,16).toString(16)).join(":");}catch{}

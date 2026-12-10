@@ -18,7 +18,7 @@ function catalogCache(getFile,load){
   if(!key){cached=null;return load(cb);}
   if(cached?.key===key)return cb(null,cached.data);
   if(pending){
-   if(pending.key!==key||pending.waiters.length>=32)return cb(new Error("Catalog busy"));
+   if(pending.key!==key||pending.waiters.length>=192)return cb(new Error("Catalog busy"));
    pending.waiters.push(cb);return;
   }
   const job={key,waiters:[cb]};pending=job;

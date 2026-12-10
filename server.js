@@ -63,7 +63,8 @@ function createServer(){
  const guard=createGuard({onDenied:reason=>analytics.record("security",reason)});
  function blocked(req,res,kind,doc){const d=guard.check(req,res,kind,doc);if(!d)return false;if(d.retry)res.setHeader("Retry-After",String(d.retry));json(res,d.status,{error:d.reason});return true;}
  const readCatalog=catalogCache(()=>process.env.MTK_INDEX_DB,cb=>query(["catalog"],cb));
- function remember(data){catalogMeta.clear();for(const doc of data.documents||[])if(/^[a-f0-9]{64}$/.test(doc.id))catalogMeta.set(doc.id,doc);}
+ let lastCatalog=null,catalogBody="";
+ function remember(data){if(data===lastCatalog)return;lastCatalog=data;catalogBody=JSON.stringify(data);catalogMeta.clear();for(const doc of data.documents||[])if(/^[a-f0-9]{64}$/.test(doc.id))catalogMeta.set(doc.id,doc);}
  function sendText(req,res,body,type){res.writeHead(200,{"Content-Type":type,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"});res.end(req.method==="HEAD"?undefined:body);}
  const server=http.createServer((req,res)=>{
  let url,file;try{url=new URL(req.url,"http://localhost");file=decodeURIComponent(url.pathname).replace(/^\//,"")||"index.html";}catch{res.writeHead(400);return res.end("Bad request");}
@@ -121,7 +122,7 @@ function createServer(){
   if(err&&process.env.MTK_INDEX_DB){res.setHeader("Retry-After","60");return json(res,503,{error:"Sitemap temporarily unavailable"});}
   sendText(req,res,seo.sitemap(err?[]:data.documents||[]),"application/xml; charset=utf-8");
  });
- if(file==="api/catalog"){if(blocked(req,res,"catalog"))return;return readCatalog((err,data)=>{if(err)return json(res,503,{error:"Index unavailable"});remember(data);return json(res,200,data);});}
+ if(file==="api/catalog"){if(blocked(req,res,"catalog"))return;return readCatalog((err,data)=>{if(err)return json(res,503,{error:"Index unavailable"});remember(data);return sendText(req,res,catalogBody,"application/json; charset=utf-8");});}
  if(file==="api/technical"){
   const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"",mode=url.searchParams.get("mode")||"";
   if(!["errors","parameters"].includes(mode)||!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter mode, brand and code/keyword"});

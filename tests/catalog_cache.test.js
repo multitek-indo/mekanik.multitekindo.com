@@ -24,3 +24,13 @@ test("A changed production revision during loading is not cached or served",asyn
   await assert.rejects(promise,/revision changed/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("Cold catalog coalesces 100 simultaneous visitors",async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"mtk-catalog-load-")),file=path.join(dir,"manuals.sqlite");
+ try{
+  fs.writeFileSync(file,"index");let calls=0,finish;
+  const read=catalogCache(()=>file,cb=>{calls++;finish=cb;});
+  const all=Array.from({length:100},()=>new Promise((resolve,reject)=>read((e,x)=>e?reject(e):resolve(x))));
+  assert.equal(calls,1);finish(null,{documents:[]});assert.equal((await Promise.all(all)).length,100);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

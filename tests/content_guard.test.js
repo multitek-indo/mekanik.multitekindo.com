@@ -29,3 +29,9 @@ test("Bounded queue completes 100 queued jobs within worker limits and favors re
  await Promise.all(Array.from({length:100},(_,i)=>new Promise((resolve,reject)=>enqueue(done=>{active++;peak=Math.max(peak,active);setTimeout(()=>{active--;done();resolve();},2);},reject,i%2===0))));
  assert.equal(peak,4);
 });
+
+test("Network session issuance budget resists rotating anonymous cookies",()=>{
+ const g=createGuard({trustCF:false});for(let i=0;i<180;i++)assert.equal(g.issue(req("","192.0.2.1",{"cf-connecting-ip":"198.51.100."+((i%200)+1)}),res()),null);
+ assert.equal(g.issue(req("","192.0.2.1",{"cf-connecting-ip":"203.0.113.1"}),res()).status,429);
+ assert.equal(g.issue(req("","192.0.2.2"),res()),null);
+});

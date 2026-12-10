@@ -68,3 +68,5 @@ body:has(#pdf-dialog[open]){overflow:hidden}
 
 /* One contact group per section, compact footer, balanced mobile buttons. */
 .footer{border-top:1px solid var(--line);margin-top:8px;align-items:center}.business-actions.direct-channels .button,.business-actions.direct-channels button{min-height:44px}.business-actions.direct-channels button{flex:0 1 auto}@media(max-width:700px){.business-actions.direct-channels,.contact-primary,.trust-links.direct-channels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.direct-channels .button,.direct-channels button{min-width:0;min-height:44px;padding:9px 8px;font-size:.82rem;line-height:1.35}.trust-links.direct-channels>a:first-child,.contact-primary>a:first-child{grid-column:1/-1}.footer{display:block;padding:12px 0 20px}.footer span{display:block}.header .help{max-width:132px;text-align:right}}
+
+.reader-paper:after{content:none}.reader-brand{flex:none;text-align:center;font-size:.74rem;line-height:1.4;padding:3px 6px;background:#edf5f8;color:#173d50;border-top:1px solid var(--line)}.reader-brand a{font-weight:700;color:#176f92}

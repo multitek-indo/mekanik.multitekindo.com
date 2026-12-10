@@ -185,7 +185,7 @@ function updateReader(){
   queueReader();
  };
  img.onload=()=>finish(true);img.onerror=()=>finish(false);
- const controller=new AbortController();
+ const controller=new AbortController();s.pageAbort=controller;
  deadline=setTimeout(()=>{controller.abort();finish(false);},100000);
  (async()=>{
   await allowDocument(s);
@@ -216,7 +216,7 @@ function view(x){
  if(/^[a-f0-9]{64}$/.test(x.id)){event("manual/"+x.id);recent=[x.id,...recent.filter(id=>id!==x.id)].slice(0,100);saveLocal("mtk-recent-v1",recent);}
  $("pdf-consult").href=wa("Halo Multitek, saya sedang membaca "+x.title+" ("+x.brand+" "+x.model+"). Mohon bantuan teknis. Sumber: Mechanic Hub");$("pdf-share").textContent="Bagikan";
  const s={doc:x,page:1,zoom:100,fit:matchMedia("(max-width: 700px)").matches?"width":"page",slots:[],loaded:new Set(),hits:[],hit:-1,seq:0,anchor:null};
- if(reader&&reader.abort)reader.abort.abort();
+ if(reader&&reader.abort)reader.abort.abort();if(reader&&reader.pageAbort)reader.pageAbort.abort();
  reader=s;dialog.classList.remove("reader-focus");$("pdf-focus-exit").hidden=true;$("pdf-focus").setAttribute("aria-pressed","false");content.replaceChildren();
  $("pdf-zoom").textContent="100%";$("pdf-title").textContent=x.title;
  $("pdf-page").max=x.pages;$("pdf-total").textContent="/ "+x.pages;
@@ -238,7 +238,7 @@ function changeZoom(delta){
 $("pdf-minus").onclick=()=>changeZoom(-25);$("pdf-plus").onclick=()=>changeZoom(25);
 $("pdf-close").addEventListener("click",()=>$("pdf-dialog").close());
 $("pdf-share").onclick=async()=>{if(!reader)return;const url=location.origin+"/manual/"+reader.doc.id;try{if(navigator.share){await navigator.share({title:reader.doc.title,url});event("share");}else if(navigator.clipboard){await navigator.clipboard.writeText(url);event("share");$("pdf-share").textContent="Link disalin";}else prompt("Salin link manual:",url);}catch(e){if(e.name!=="AbortError")prompt("Salin link manual:",url);}};
-$("pdf-dialog").addEventListener("close",()=>{if(reader&&reader.abort)reader.abort.abort();reader=null;content.replaceChildren();nextCover();});
+$("pdf-dialog").addEventListener("close",()=>{if(reader&&reader.abort)reader.abort.abort();if(reader&&reader.pageAbort)reader.pageAbort.abort();reader=null;content.replaceChildren();nextCover();});
 function selectHit(i){
  const s=reader;if(!s||i<0||i>=s.hits.length)return;
  s.hit=i;const hit=s.hits[i];
@@ -261,7 +261,7 @@ $("pdf-find-form").onsubmit=async e=>{
  $("pdf-find-prev").disabled=true;$("pdf-find-next").disabled=true;
  $("pdf-find-status").textContent="Mencari dalam seluruh manual...";
  try{
-  await allowDocument(s);const r=await protectedFetch("api/document/"+encodeURIComponent(s.doc.id)+"/search?"+new URLSearchParams({q}),{cache:"no-store",signal:abort.signal});
+  await allowDocument(s);const url="api/document/"+encodeURIComponent(s.doc.id)+"/search?"+new URLSearchParams({q}),opts={cache:"no-store",signal:abort.signal};let r=await protectedFetch(url,opts);if(r.status===403){await allowDocument(s,true);r=await protectedFetch(url,opts);}
   if(!r.ok)throw Error("Search unavailable");const data=await r.json();if(reader!==s||seq!==s.seq)return;
   s.hits=data.results.filter(h=>Number.isInteger(h.page)&&h.page>=1&&h.page<=s.doc.pages&&typeof h.excerpt==="string");
   $("pdf-find-status").textContent=s.hits.length+" halaman ditemukan.";
