@@ -25,3 +25,15 @@ class OperationsMonitorTests(unittest.TestCase):
             (p/"other.bin").write_bytes(b"ignored")
             (p/("b"*64+".bin")).symlink_to(p/("a"*64+".bin"))
             self.assertEqual(o.count_files(p,"cache"),{"available":True,"count":1,"bytes":4})
+
+    def test_prerender_status_is_fresh_and_bounded(self):
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); f=p/"prerender-status.json"
+            self.assertFalse(o.prerender_status(p)["available"])
+            f.write_text(json.dumps({"state":"paused","reason":"incremental_building","processed":2,"total":10,"updated_at":int(time.time())}))
+            self.assertEqual(o.prerender_status(p)["reason"],"incremental_building")
+            f.write_text(json.dumps({"state":"running","updated_at":int(time.time())-100}))
+            self.assertTrue(o.prerender_status(p)["stale"])
+            f.write_text("x"*4097)
+            self.assertFalse(o.prerender_status(p)["available"])
