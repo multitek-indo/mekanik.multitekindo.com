@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.4] — development
+- Opt-in, single-task low-priority public cover and first-page cache warming using existing renderer and source/access checks. Pause for resource pressure, OCR or foreground traffic.
+- Non-evicting background budget and private, freshness-checked progress monitoring. Control via systemd; no new public routes or database changes. Popularity ordering, UI controls and durable cursor deferred. Tests added; deployment pending review.
+
+
 ## [0.8.3] — 2026-12-11
 - Private Admin Center distinguishes production, full OCR and incremental staging; direct navigation to incremental publication. Disable full publication button when production count exceeds full snapshot.
 - Read-only bounded recovery and disk-cache inventory, recent JACK model and terminal summary, cached 20 seconds. No public metrics endpoint or automated publication; hit-rate telemetry and pre-rendering remain future work.
