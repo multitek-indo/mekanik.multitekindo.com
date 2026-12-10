@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.1] — 2026-12-10
+- Default automatic cover previews; click title/cover to read directly while retaining canonical links, pause cover queue while reading and retry failed preview once.
+- Improve Multitek brand/service visibility, catalog empty state, global search reset and SEO landing pages.
+
 ## [0.5.0] — 2026-12-10
 - Brand positioning, contextual consultation and manual requests, company referral, favorites and recent documents, sharing, aggregate conversion source metrics.
 - Source-grounded reference assistant with natural-language rule extraction, exact-code search, reviewed evidence priority, source validation, and explicit no-result fallback. No external LLM or credential required.

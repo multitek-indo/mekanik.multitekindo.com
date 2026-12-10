@@ -8,3 +8,5 @@ test("URL protocol",()=>{assert.equal(m.publicUrl("javascript:alert(1)"),null);a
 test("Repair message",()=>assert.match(m.repairMessage({machine:"A4B",symptom:"Test",city:""}),/Mesin: A4B/));
 
 test("Catalog classification and model search",()=>{const x={brand:"JUKI",title:"DDL-9000C engineering manual",model:"",pages:100};assert.equal(m.documentType(x),"Engineering Manual");assert.deepEqual(m.modelLabel(x),{name:"DDL-9000C",source:"judul"});assert.equal(m.modelLabel({title:"unidentified",model:""}).source,"unknown");const rows=[{...x,displayModel:"DDL-9000C",docType:"Engineering Manual"}];assert.equal(m.catalogRows(rows,{q:"ddl9000c",brand:"JUKI"}).length,1);assert.equal(m.catalogRows(rows,{type:"Parts Book"}).length,0);});
+
+test("Manual link ordinary click opens reader while modified clicks retain canonical navigation",()=>{const base={button:0,ctrlKey:false,metaKey:false,shiftKey:false,altKey:false,defaultPrevented:false};assert.equal(m.plainClick(base),true);for(const key of ["ctrlKey","metaKey","shiftKey","altKey","defaultPrevented"])assert.equal(m.plainClick({...base,[key]:true}),false);assert.equal(m.plainClick({...base,button:1}),false);});

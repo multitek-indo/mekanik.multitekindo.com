@@ -19,3 +19,5 @@ test("Consultation message includes optional company and selected service",()=>{
  const m=require("../js/core");const msg=m.repairMessage({kind:"manual",machine:"JACK 1790G",symptom:"Instruction manual",city:"",company:"Workshop A"});
  assert.match(msg,/request manual book/);assert.match(msg,/Perusahaan \/ workshop: Workshop A/);assert.match(msg,/Sumber: Mechanic Hub/);
 });
+
+test("SEO manual landing retains reading link and Multitek consultation",()=>{const id="a".repeat(64),html=seo.detail({id,title:"Test",brand:"JACK",model:"A4B",pages:3});assert.ok(html.includes("/api/cover/"+id));assert.ok(html.includes("/?manual="+id+"#library"));assert.ok(html.includes("/#repair"));assert.ok(html.includes("https://www.multitekindo.com/"));});

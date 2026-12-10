@@ -7,6 +7,7 @@ const MTK=(()=>{
  function cap(value,unit){const m={pf:1,nf:1000,uf:1000000};const n=Number(value);if(String(value).trim()===""||!valid(n)||!Object.hasOwn(m,unit)||!valid(n*m[unit]))throw Error("Nilai atau satuan tidak valid.");const pf=n*m[unit];return {pf,nf:pf/1000,uf:pf/1000000};}
  function filter(list,q="",brand="",kind=""){const terms=q.trim().toLowerCase().split(/\s+/).filter(Boolean);return list.filter(x=>(!brand||x.brand===brand)&&(!kind||x.kind===kind)&&terms.every(t=>[x.brand,x.model,x.title,x.description,x.code].join(" ").toLowerCase().includes(t)));}
  function repairMessage(d){const kind={repair:"pemeriksaan servis",manual:"request manual book",software:"bantuan software",consultation:"konsultasi teknis perusahaan"}[d.kind]||"pemeriksaan servis";return ["Halo Multitek, saya ingin mengajukan "+kind+".","Mesin: "+String(d.machine).trim(),"Gejala: "+String(d.symptom).trim(),"Kota: "+(String(d.city??"").trim()||"-"),...(String(d.company??"").trim()?["Perusahaan / workshop: "+String(d.company).trim()]:[]),"Mohon informasi ketersediaan dan langkah selanjutnya.","Sumber: Mechanic Hub"].join("\n");}
+ function plainClick(e){return e.button===0&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&!e.defaultPrevented;}
  function publicUrl(value){try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null;}catch{return null;}}
  function documentType(x){
  const s=[x.title,x.model].join(" ").normalize("NFKC").toLowerCase();
@@ -30,6 +31,6 @@ const MTK=(()=>{
  const cmp=(a,b)=>String(a).localeCompare(String(b),"id",{numeric:true,sensitivity:"base"});
  return rows.sort((a,b)=>sort==="title"?cmp(a.title,b.title):sort==="pages"?b.pages-a.pages||cmp(a.title,b.title):cmp(a.brand,b.brand)||cmp(a.displayModel,b.displayModel)||cmp(a.title,b.title));
  }
- return {ohm,smd,cap,filter,fmt,repairMessage,publicUrl,documentType,modelLabel,catalogRows};
+ return {ohm,smd,cap,filter,fmt,repairMessage,plainClick,publicUrl,documentType,modelLabel,catalogRows};
 })();
 if(typeof module!=="undefined")module.exports=MTK;
