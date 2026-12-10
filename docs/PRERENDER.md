@@ -1,4 +1,6 @@
-# Pre-rendering pilot v0.8.4
+# Pre-rendering pilot v0.8.4 (included but OFF in v1.0.0)
+
+> Stable launch decision: keep MTK_PRERENDER_ENABLED=0; activation and production benchmarking deferred. Existing pilot instructions are not required for installation/launch. See [runbook](MECHANIC-HUB-RUNBOOK.md).
 
 Default OFF. This is an opt-in single-process warmer inside the web service. No new public route, no synthetic visitor sessions, no second cache writer. It reuses the production catalog, source resolver, watermark renderer, shared bounded queue, cache key and checksum validation. Only currently unrestricted documents qualify; access and index revision are rechecked before background cache writes. Foreground requests retain existing authorization and source checks. Warmed PNGs remain private.
 
@@ -19,7 +21,7 @@ node --check js/render_disk_cache.js
 npm test
 npm run test:index
 ```
-Verify protected/restricted page requests and cache reuse before any production rollout. Check that admin telemetry is private. Keep main on v0.8.3 until review and tests pass.
+Verify protected/restricted page requests and cache reuse before any production rollout. Check that admin telemetry is private. Use a reviewed separate worktree; the pilot is already included in the stable source, but activation is not launch-qualified.
 
 ## Controlled activation after merge and after OCR/recovery workload
 Retain existing cache and worker overrides. Add a dedicated drop-in at /etc/systemd/system/multitek-mechanic-hub.service.d/90-prerender.conf with:
