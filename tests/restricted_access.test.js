@@ -49,3 +49,23 @@ test("HTTP restrictions enforce login, safe cover, direct page and search denial
   assert.equal((await (await call("/api/member/status",member)).json()).username,null);
  }finally{await new Promise(resolve=>server.close(resolve));fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test("Multiple classified OCR revisions retain access for production and staging without weakening keyword locks",()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"mtk-acl-revisions-")),index=path.join(dir,"manuals.sqlite"),id="a".repeat(64),secret="b".repeat(64);
+ try{
+  const db=new DatabaseSync(index);db.exec("CREATE TABLE docs(id,sha,brand,model,title,pages,missing,config)");
+  for(const x of [id,secret])db.prepare("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)").run(x,x,"JACK","A4","Manual",3,0,"pilot");
+  db.close();
+  const identities=[["JACK","A4","Manual",3,0,"pilot"],["JACK","A4","Manual",3,0,"full"]];
+  fs.writeFileSync(path.join(dir,"document-access.json"),JSON.stringify({schema:1,checked:{[id+":"+id]:identities,[secret+":"+secret]:identities},matches:[secret],manual:[],covers:[],verified_incomplete:[]}));
+  const a=createAccess(index),guest={headers:{}};
+  assert.equal(a.canRead(guest,id),true);assert.equal(a.canRead(guest,secret),false);
+  assert.deepEqual(JSON.parse(a.catalog({documents:[{id},{id:secret}]})).documents.map(d=>d.restricted),[false,true]);
+  const replacement=path.join(dir,"next");const next=new DatabaseSync(replacement);
+  next.exec("CREATE TABLE docs(id,sha,brand,model,title,pages,missing,config)");
+  for(const x of [id,secret])next.prepare("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)").run(x,x,"JACK","A4","Manual",3,0,"full");
+  next.close();fs.renameSync(replacement,index);
+  assert.equal(a.canRead(guest,id),true);assert.equal(a.canRead(guest,secret),false);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

@@ -63,6 +63,13 @@ def identity(row):
 def key(row):
     return row["id"]+":"+row["sha"]
 
+def is_checked(policy,row):
+    entry=policy["checked"].get(key(row))
+    ident=identity(row)
+    # Older policies have a single six-element identity. New policies retain
+    # all distinct identities for the same document/hash across OCR snapshots.
+    return entry==ident or (isinstance(entry,list) and ident in entry)
+
 def matching_metadata(row,terms):
     hay=" "+" ".join(words(" ".join(row[k] for k in ("brand","model","title"))))+" "
     return any(" "+term+" " in hay for term in terms)
@@ -81,14 +88,16 @@ def classify(policy,paths,terms):
                 expr=" OR ".join('body:"'+term+'"' for term in terms)
                 found={r[0] for r in c.execute("SELECT DISTINCT doc_id FROM page_fts WHERE page_fts MATCH ?",(expr,))}
             for row in rows:
-                checked[key(row)]=identity(row)
+                revisions=checked.setdefault(key(row),[])
+                ident=identity(row)
+                if ident not in revisions:revisions.append(ident)
                 if row["id"] in found or matching_metadata(row,terms):
                     matches.add(row["sha"])
     return {**policy,"keywords":terms,"checked":checked,"matches":sorted(matches)}
 
 def reasons(policy,row):
     sha=row["sha"];why=[]
-    if policy["checked"].get(key(row))!=identity(row):why.append("Belum diklasifikasi")
+    if not is_checked(policy,row):why.append("Belum diklasifikasi")
     if sha in policy["matches"]:why.append("Keyword")
     if sha in policy["manual"]:why.append("Manual")
     if row["missing"] and key(row) not in policy["verified_incomplete"]:why.append("OCR kosong/parsial")
@@ -113,14 +122,15 @@ def handle(live,stage,work,action,data):
             if path.is_file():
                 with closing(open_index(path)) as c:
                     rows=c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs ORDER BY brand,model,title").fetchall()
-            result=[];locked=0;filtered=0
+            result=[];locked=0;filtered=0;reason_counts={"Belum diklasifikasi":0,"Keyword":0,"Manual":0,"OCR kosong/parsial":0}
             for row in rows:
                 why=reasons(policy,row)
                 locked+=bool(why)
+                for reason in why:reason_counts[reason]+=1
                 if q.casefold() not in " ".join(row[k] for k in ("brand","model","title")).casefold() or (mode=="locked" and not why) or (mode=="public" and why):continue
                 if offset<=filtered<offset+50:result.append({**dict(row),"reasons":why,"cover":row["sha"] in policy["covers"]})
                 filtered+=1
-            return {"initialized":policy_path.is_file(),"keywords":policy["keywords"],"total":len(rows),"locked":locked,"filtered":filtered,"rows":result,"sources":{k:p.is_file() for k,p in sources.items()},"users":[{"username":k,"active":v["active"]} for k,v in sorted(accounts["users"].items())]}
+            return {"initialized":policy_path.is_file(),"keywords":policy["keywords"],"total":len(rows),"locked":locked,"public":len(rows)-locked,"reason_counts":reason_counts,"filtered":filtered,"rows":result,"sources":{k:p.is_file() for k,p in sources.items()},"users":[{"username":k,"active":v["active"]} for k,v in sorted(accounts["users"].items())]}
         if data.get("confirmed") is not True:raise ValueError("Confirmation required")
         if action=="classify":
             terms=keywords(data.get("keywords"))
@@ -129,7 +139,7 @@ def handle(live,stage,work,action,data):
             if not any(p.is_file() for p in sources.values()):raise ValueError("No index available")
             policy=classify(policy,[live,stage,work],terms)
             save(policy_path,policy)
-            return {"checked":len(policy["checked"]),"matched_hashes":len(policy["matches"])}
+            return {"checked":sum(len(revs) for revs in policy["checked"].values()),"matched_hashes":len(policy["matches"])}
         if action=="document":
             ident,sha,source=data.get("id",""),data.get("sha",""),data.get("source","")
             if not isinstance(ident,str) or not isinstance(sha,str) or not ID.fullmatch(ident) or not ID.fullmatch(sha) or source not in sources:
@@ -179,7 +189,7 @@ def prepare_public_search(c,live):
     matches=set(policy["matches"]);manual=set(policy["manual"]);verified=set(policy["verified_incomplete"])
     allowed=[]
     for row in c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs"):
-        if policy["checked"].get(key(row))==identity(row) and row["sha"] not in matches and row["sha"] not in manual and (not row["missing"] or key(row) in verified):
+        if is_checked(policy,row) and row["sha"] not in matches and row["sha"] not in manual and (not row["missing"] or key(row) in verified):
             allowed.append((row["id"],))
     c.executemany("INSERT INTO mtk_public_docs VALUES(?)",allowed)
 

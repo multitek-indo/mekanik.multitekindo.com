@@ -63,3 +63,37 @@ class RestrictedTest(unittest.TestCase):
                 rows=m.search(c,"encoder","JACK")["results"]
                 self.assertEqual(len(rows),30)
                 self.assertTrue(all(r["id"]=="2"*64 for r in rows))
+
+
+    def test_same_document_different_ocr_revisions_do_not_overwrite(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            live=Path(d)/"manuals.sqlite"
+            work=Path(d)/"full.work.sqlite"
+            stage=Path(d)/"stage.sqlite"
+            for path,config in ((live,"pilot-ocr"),(work,"full-ocr")):
+                with closing(sqlite3.connect(path)) as c:
+                    c.executescript("CREATE TABLE docs(id,sha,brand,model,title,pages,missing,config); CREATE VIRTUAL TABLE page_fts USING fts5(doc_id UNINDEXED,body);")
+                    for n,body,missing in ((1,"Ordinary sewing instructions",0),(2,"IGBT control board",0),(3,"Unclear scan",1)):
+                        k=str(n)*64
+                        c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)",(k,k,"JACK","A4","Manual "+str(n),3,missing,config))
+                        c.execute("INSERT INTO page_fts VALUES(?,?)",(k,body))
+                    c.commit()
+            result=a.handle(live,stage,work,"classify",{"keywords":["igbt"],"confirmed":True})
+            self.assertEqual(result["checked"],6)
+            for source in ("live","work"):
+                result=a.handle(live,stage,work,"list",{"source":source})
+                self.assertEqual(result["public"],1)
+                self.assertEqual(result["locked"],2)
+                self.assertEqual(result["reason_counts"],{"Belum diklasifikasi":0,"Keyword":1,"Manual":0,"OCR kosong/parsial":1})
+                self.assertEqual(result["rows"][0]["reasons"],[])
+                self.assertEqual(result["rows"][1]["reasons"],["Keyword"])
+            with patch.dict("os.environ",{"MTK_PUBLIC_SEARCH":"1"}),closing(a.open_index(live)) as c:
+                a.prepare_public_search(c,live)
+                self.assertEqual([r[0] for r in c.execute("SELECT id FROM mtk_public_docs")],["1"*64])
+            # A positive match in any OCR revision still protects the same bytes.
+            with closing(sqlite3.connect(work)) as c:
+                c.execute("UPDATE page_fts SET body='IGBT found in improved OCR' WHERE doc_id=?",("1"*64,))
+                c.commit()
+            a.handle(live,stage,work,"classify",{"keywords":["igbt"],"confirmed":True})
+            self.assertEqual(a.handle(live,stage,work,"list",{})["rows"][0]["reasons"],["Keyword"])

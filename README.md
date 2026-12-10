@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.7.0
+# Multitek Mechanic Hub — v0.7.1
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -99,3 +99,6 @@ The controlled 100-user smoke test includes session creation, catalog retrieval,
 
 ## v0.7.0 restricted documents
 Admin-only keyword classification over indexed text and metadata, manual hash locks, safe cover placeholder unless original cover explicitly approved, and invited member accounts with scrypt password hashes. Unclassified or incomplete OCR documents are restricted by default; run classification after full OCR and incremental batches. Public catalog metadata remains discoverable. Restricted images and evidence are enforced server-side, including cached renders and reviewed search results. No self-registration; members cannot access admin. Separate atomic policy/account files are included in future scheduled backups. No source OCR or PDF modification.
+
+## v0.7.1 classification revision fix
+Retain every classified OCR identity for each document ID/hash, including pilot production and full OCR checkpoint identities. Matches remain conservative across the same SHA. Admin shows public/locked counts and overlapping reason counts. Re-run classification once after upgrading to repair legacy overwritten identities. Unclassified and incomplete OCR remain restricted by default.

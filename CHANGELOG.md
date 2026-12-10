@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.7.1] — 2026-12-10
+- Fix production/checkpoint classification collision for identical PDF IDs and hashes with differing OCR configurations. Preserve all checked identities and show lock reason counts. Rerun keyword classification after upgrade.
+
 ## [0.7.0] — 2026-12-10
 - Admin keyword and manual document locks, fail-closed unclassified OCR, safe cover placeholders, invited member accounts, server-side restrictions on pages and technical evidence, access-file backups.
 
