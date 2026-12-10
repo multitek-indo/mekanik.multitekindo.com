@@ -1,4 +1,6 @@
-# Performance and recovery — v0.8.0
+# Performance and recovery — historical v0.8.0 benchmark
+
+> The numbers below are historical, not launch totals. Stable baseline and recovery retry status: [runbook](MECHANIC-HUB-RUNBOOK.md). Persistent disk cache now exists (10 GiB in production), see [VPS installation](VPS-INSTALL.md). Pre-render OFF. Current import/publish commands: [operations](PRODUCTION-OPERATIONS.md).
 
 Production baseline reported by owner: 3,904 unique PDFs, 167,446 pages, nine failed candidates deferred. 100 local sessions succeeded 100/100, P50 19,756 ms, P95 34,201 ms. Not a sustained internet capacity test.
 
