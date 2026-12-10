@@ -37,3 +37,21 @@ class TechnicalTableTests(unittest.TestCase):
         self.assertEqual({r["id"] for r in result["results"]},{"a","b"})
         self.assertEqual(next(r for r in result["results"] if r["id"]=="b")["technical_rows"],[])
         c.close()
+
+    def test_jack_real_layout_regressions(self):
+        body=" E-011                    The spindle overload                    Turn off Machine\n E-012                          IPM flow                          Turn off Machine\n E-013                Encoder error or unconnected                Turn off Machine\n E-014                    Motor running error                     Turn off Machine"
+        rows=t.extract_rows(body,"errors",["E013"])
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["fields"]["description"],"Encoder error or unconnected")
+        self.assertEqual(rows[0]["fields"]["unlabeled"],"Turn off Machine")
+        self.assertNotIn("action",rows[0]["fields"])
+        body="Parameter Description\nNumber\n    1  Maximum Speed        100 - 7000                5500\n     2   Needle Stop Position     0- 1                       0         0: Upper Position\n     3   Sewing Start Speed       100 - 7000          3500\n1000Q6 Fault Code Table\nE05     Speed Controller Signal Abnormality"
+        rows=t.extract_rows(body,"parameters",["speed"],"1000Q6Electronic Control参数表-English")
+        self.assertEqual([r["fields"]["parameter"] for r in rows],["1","3"])
+        self.assertEqual(rows[0]["fields"]["range"],"100 - 7000")
+        self.assertEqual(rows[0]["fields"]["unlabeled_value"],"5500")
+        self.assertNotIn("default",rows[0]["fields"])
+    def test_generic_fault_header(self):
+        rows=t.extract_rows("Code    Fault Meaning    Solution\nE07     Motor Stalled    Check motor", "errors", ["E07"])
+        self.assertEqual(rows[0]["fields"]["action"],"Check motor")
+        self.assertEqual(t.extract_rows("Code    Fault Meaning    Solution\nP01     Other    Test", "errors", ["P01"]),[])

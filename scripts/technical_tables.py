@@ -19,14 +19,15 @@ ALIASES = {
     "error": {"error code","error no","alarm code","fault code","error number","错误代码","故障代码","报警代码","エラーコード"},
     "parameter": {"parameter","parameter no","parameter number","parameter code","function no","function number","setting no","setting number","参数","参数号","参数编号","パラメータ"},
     "number": {"no","number","code","id","序号","编号","番号"},
-    "description": {"description","error description","error content","error message","fault description","alarm description","content","function","function description","name","parameter name","setting item","item","说明","功能","名称","故障内容","内容","機能"},
+    "description": {"description","error description","error content","error message","fault meaning","error meaning","fault description","alarm description","content","function","function description","name","parameter name","parameter description","setting item","item","说明","功能","名称","故障内容","内容","機能"},
     "cause": {"cause","possible cause","reason","原因","故障原因"},
     "action": {"remedy","countermeasure","countermeasures","solution","corrective action","troubleshooting","check","inspection","action","处理方法","解决方法","对策","対策"},
     "range": {"range","setting range","adjustment range","value range","setting value range","范围","设定范围","設定範囲"},
     "minimum": {"min","minimum","lower limit","最小值","最小"},
     "maximum": {"max","maximum","upper limit","最大值","最大"},
-    "default": {"default","default value","factory default","factory setting","factory value","initial value","initial setting","初始值","默认值","出厂值","初期値"},
+    "default": {"default","default value","factory default","factory setting","factory value","factory default value","initial value","initial setting","初始值","默认值","出厂值","初期値"},
     "unit": {"unit","units","单位","単位"},
+    "remark": {"remark","remarks","note","notes","explanation","备注","備考"},
 }
 LOOKUP = {a:k for k,values in ALIASES.items() for a in values}
 
@@ -45,7 +46,10 @@ def header(c, mode):
         return None
     if mode=="errors":
         if "error" not in keys:
-            return None
+            if "number" not in keys or "action" not in keys:
+                return None
+            # Generic Code / Meaning / Solution header is only safe for explicit E codes.
+            keys=["error" if x=="number" else x for x in keys]
         if any(x in keys for x in ("parameter","range","default","minimum","maximum")):
             return None
     else:
@@ -73,7 +77,65 @@ def query_matches(row, queries, code_field):
             return True
     return False
 
-def extract_rows(body, mode, queries):
+# Fallback for recurring row shapes on continuation pages or split headers.
+# Only show explicit cells; do not infer the meaning of an unlabeled trailing column.
+ERROR_START = re.compile(r"^\s*(E[ \t_-]*[0-9]{1,6})[ \t]{2,}(.+)$",re.I)
+RANGE_ROW = re.compile(r"^\s*(\d{1,5})\s+(.+?)\s+([+-]?\d+(?:[.,]\d+)?\s*[-−–－~～]\s*[+-]?\d+(?:[.,]\d+)?)\s+([+-]?\d+(?:[.,]\d+)?)(?=\s|$)(.*)$")
+ERROR_SECTION = re.compile(r"(?:fault|error|alarm)\s+(?:code\s+)?(?:table|list)|故障代码表|报警代码表|错误代码表",re.I)
+PARAM_CONTEXT = re.compile(r"parameter|参数|パラメータ|setting\s+table",re.I)
+
+def candidate(row,source_header,source_row,method):
+    return {"fields":row,"source_header":source_header,"source_row":source_row,
+            "verification":"unverified","method":method}
+
+def layout_fallback(body,mode,queries,title=""):
+    lines=body.splitlines()
+    found=[]
+    if mode=="errors":
+        # Repeated explicit E-code rows are evidence of a table-like layout,
+        # but unlabeled cells are deliberately not called cause or remedy.
+        matches=[(line,ERROR_START.match(line)) for line in lines]
+        if sum(bool(match) for _,match in matches)<2:
+            return []
+        for line,match in matches:
+            if not match:
+                continue
+            parts=cells(match.group(2))
+            if not parts or not re.search(r"[^\W\d_]",parts[0],re.UNICODE):
+                continue
+            row={"error":match.group(1),"description":parts[0]}
+            if len(parts)>1:
+                row["unlabeled"]=" | ".join(parts[1:])
+            if query_matches(row,queries,"error"):
+                found.append(candidate(row,"",line.strip(),"repeated-code-row"))
+    else:
+        # Require explicit parameter context and repeated numeric/range rows.
+        # Stop at the next fault-code table. Range is copied literally; the
+        # numeric cell after it is NOT a default without a recognizable header.
+        section=[]
+        for line in lines:
+            if ERROR_SECTION.search(line):
+                break
+            section.append(line)
+        if not PARAM_CONTEXT.search(title+" "+ "\n".join(section)):
+            return []
+        matches=[(line,RANGE_ROW.match(line.replace("\u200b",""))) for line in section]
+        if sum(bool(match) for _,match in matches)<2:
+            return []
+        for line,match in matches:
+            if not match:
+                continue
+            number,desc,span,value,tail=match.groups()
+            if not re.search(r"[^\W\d_]",desc,re.UNICODE):
+                continue
+            row={"parameter":number,"description":desc.strip(),"range":span.strip(),"unlabeled_value":value}
+            if tail.strip():
+                row["unlabeled"]=tail.strip()
+            if query_matches(row,queries,"parameter"):
+                found.append(candidate(row,"",line.strip(),"parameter-range-row"))
+    return found[:MAX_ROWS]
+
+def extract_rows(body, mode, queries, title=""):
     if mode not in ("errors","parameters"):
         raise ValueError("Invalid mode")
     field="error" if mode=="errors" else "parameter"
@@ -105,6 +167,8 @@ def extract_rows(body, mode, queries):
                 keys=None
             continue
         row=dict(zip(keys,c))
+        if mode=="errors" and "number" in [header_key(x) for x in cells(source_header)] and not re.fullmatch(r"E[ \t_-]*[0-9]{1,6}",row[field],re.I):
+            continue
         if not NUMBER.fullmatch(row[field]) or not re.search(r"[^\W\d_]",row["description"],re.UNICODE):
             continue
         if not query_matches(row,queries,field):
@@ -113,7 +177,10 @@ def extract_rows(body, mode, queries):
                       "verification":"unverified","method":"layout-table-candidate"})
         if len(found)>=MAX_ROWS:
             break
-    return found
+    # Supplement strict results with conservative single-line candidates.
+    seen={r["source_row"] for r in found}
+    found.extend(r for r in layout_fallback(body,mode,queries,title) if r["source_row"] not in seen)
+    return found[:MAX_ROWS]
 
 def search(c,q,brand,model="",mode="errors"):
     if mode not in ("errors","parameters"):
@@ -135,7 +202,7 @@ def search(c,q,brand,model="",mode="errors"):
         for row in rows:
             key=(row["doc_id"],int(row["page"]))
             if key in lookup:
-                lookup[key]["technical_rows"]=extract_rows(row["body"],mode,[q,alt])
+                lookup[key]["technical_rows"]=extract_rows(row["body"],mode,[q,alt],lookup[key]["title"])
     base["structured_rows"]=sum(len(r["technical_rows"]) for r in base["results"])
     base["mode"]=mode
     base["verification"]="unverified"

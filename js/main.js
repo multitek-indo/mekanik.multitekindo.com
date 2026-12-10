@@ -246,15 +246,15 @@ async function loadCatalog(){
  if(data){manuals=data.documents.filter(validRecord).map(x=>{const model=MTK.modelLabel(x);return {...x,displayModel:model.name,modelSource:model.source,docType:MTK.documentType(x)};});options($("brand"),manuals.map(x=>x.brand),"Semua merek");syncModels();options($("doc-type"),manuals.map(x=>x.docType),"Semua kategori");libraryState="ready";renderManuals();}
  for(const mode of ["errors","parameters"]){const form=$(mode+"-form");options(form.elements.brand,manuals.map(x=>x.brand),"Pilih merek");if(!indexed)$(mode+"-status").textContent="Indeks isi PDF belum tersedia. Jalankan npm start pada server dengan indeks aktif.";}
 }
-const FIELD_LABELS={error:"Kode error",parameter:"Nomor parameter",description:"Deskripsi / fungsi asli",cause:"Penyebab (teks sumber)",action:"Tindakan (teks sumber)",range:"Rentang",minimum:"Minimum",maximum:"Maksimum",default:"Default",unit:"Satuan",number:"Nomor"};
+const FIELD_LABELS={error:"Kode error",parameter:"Nomor parameter",description:"Deskripsi / fungsi asli",cause:"Penyebab (teks sumber)",action:"Tindakan (teks sumber)",range:"Rentang",minimum:"Minimum",maximum:"Maksimum",default:"Default",unit:"Satuan",number:"Nomor",remark:"Catatan asli",unlabeled:"Kolom sumber (fungsi belum dipastikan)",unlabeled_value:"Nilai setelah rentang (belum pasti default)"};
 function technicalRow(row,mode){
  const fields=row?.fields;if(!fields||typeof fields!=="object"||row.verification!=="unverified")return null;
  const primary=mode==="errors"?"error":"parameter";
  if(typeof fields[primary]!=="string"||typeof fields.description!=="string")return null;
  const section=el("section","","technical-row");
- const top=el("div","","technical-row-head");top.append(el("strong",fields[primary],"technical-code"),el("span","Kandidat · belum terverifikasi","technical-tag"));section.append(top,el("p",fields.description,"technical-description"));
+ const top=el("div","","technical-row-head");top.append(el("strong",fields[primary],"technical-code"),el("span",row.method==="layout-table-candidate"?"Kandidat tabel · belum terverifikasi":"Kandidat baris · kolom belum terverifikasi","technical-tag"));section.append(top,el("p",fields.description,"technical-description"));
  const dl=el("dl","","technical-fields");
- for(const key of ["cause","action","range","minimum","maximum","default","unit"]){
+ for(const key of ["cause","action","range","minimum","maximum","default","unit","remark","unlabeled_value","unlabeled"]){
   if(typeof fields[key]==="string"&&fields[key]){const group=el("div");group.append(el("dt",FIELD_LABELS[key]),el("dd",fields[key]));dl.append(group);}
  }
  if(dl.children.length)section.append(dl);

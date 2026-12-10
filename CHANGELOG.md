@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.1] — 2026-12-10
+- Recover conservative table candidates on split-header and continuation pages, including repeated E-code rows and numeric parameter/range rows. Mark unlabeled cells explicitly; do not infer default or remedy. Regression tests based on actual JACK extraction snippets.
+
 ## [0.4.0] — 2026-12-10
 - Technical table candidate extraction on demand from existing indexed pages, separate Error Code and Parameter result cards with explicit unverified status, original header/row, source page and fallback excerpts.
 - Exact code matching and bilingual query expansion retained; no inference of missing values. No schema changes or indexer modifications. New read-only `/api/technical` endpoint and fixture tests.

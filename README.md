@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.0
+# Multitek Mechanic Hub — v0.4.1
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -39,3 +39,6 @@ Optional covers render at 360 px only when visible, one request at a time per br
 
 ## Technical Intelligence v0.4.0
 The Error Code and Parameter Finder use `/api/technical` to retrieve existing FTS candidate pages and extract original table rows on demand using explicit header aliases and column count checks. Structured results are always unverified, preserve source header/row and PDF page, and leave absent fields absent; fallback shows indexed excerpts. This is not a validated error/parameter database, does not translate technical descriptions, and cannot reconstruct arbitrary scanned or multiline tables. No schema changes, new dependencies, or reindex. Previous `/api/search` remains compatible.
+
+## v0.4.1 real-layout fallback
+Recognize additional fault/parameter header aliases and repeated E-code rows or parameter range rows with explicit parameter context. Preserve unlabeled trailing cells as unlabeled evidence, never assume they are actions or factory defaults. Regression fixtures reflect JACK 1790G/1000Q6 extracted log snippets; actual full PDF pages still require visual review. No indexer changes.
