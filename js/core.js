@@ -8,6 +8,28 @@ const MTK=(()=>{
  function filter(list,q="",brand="",kind=""){const terms=q.trim().toLowerCase().split(/\s+/).filter(Boolean);return list.filter(x=>(!brand||x.brand===brand)&&(!kind||x.kind===kind)&&terms.every(t=>[x.brand,x.model,x.title,x.description,x.code].join(" ").toLowerCase().includes(t)));}
  function repairMessage(d){return ["Halo Multitek, saya ingin mengajukan pemeriksaan servis.","Mesin: "+String(d.machine).trim(),"Gejala: "+String(d.symptom).trim(),"Kota: "+(String(d.city??"").trim()||"-"),"Mohon informasi pemeriksaan dan estimasi biaya.","Sumber: Mechanic Hub"].join("\n");}
  function publicUrl(value){try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null;}catch{return null;}}
- return {ohm,smd,cap,filter,fmt,repairMessage,publicUrl};
+ function documentType(x){
+ const s=[x.title,x.model].join(" ").normalize("NFKC").toLowerCase();
+ for(const [kind,re] of [["Parts Book",/parts?[\s_-]*(?:book|manual|list|catalog|sample)|零件|部品/],["Engineering Manual",/engineer|工学/],["Service Manual",/service|servis|repair|维修/],["Control Box / Parameter",/electronic\s*control|control\s*box|parameter|operation[-_ ]?panel|电控|参数/],["Technical Training",/training|courseware|course|培训|课件/],["Product Catalogue",/leaflet|catalogue|brochure|折页/],["Instruction Manual",/instruction|operation\s*manual|使用说明|说明书|取扱説明|(?:^|[-_])(?:inst|in)(?:[-_. ]|$)/]])if(re.test(s))return kind;
+ return "Lainnya / belum terklasifikasi";
+ }
+ function modelLabel(x){
+ if(String(x.model||"").trim())return {name:x.model,source:"folder"};
+ const s=String(x.title||"").normalize("NFKC").toUpperCase();
+ const m=s.match(/\b(?:DDL|DLN|DNU|AMS|APW|LBH|LK|MO|MF|MH|LU|LH|BAS|KE|BE|HE|RH|S|T|DA|UF|SL|Z|JK)[- _]?\d{3,5}[A-Z]{0,3}\d{0,2}\b/);
+ return m?{name:m[0].replace(/[ _]/g,"-"),source:"judul"}:{name:"Model belum diketahui",source:"unknown"};
+ }
+ function catalogRows(list,{q="",brand="",model="",type="",sort="brand"}={}){
+ const terms=q.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+ const compact=s=>String(s).normalize("NFKC").toLowerCase().replace(/[\s_-]+/g,"");
+ const rows=list.filter(x=>{
+  if(brand&&x.brand!==brand||model&&x.displayModel!==model||type&&x.docType!==type)return false;
+  const hay=[x.title,x.brand,x.displayModel,x.docType].join(" ").normalize("NFKC").toLowerCase();
+  return terms.every(t=>hay.includes(t)||compact(hay).includes(compact(t)));
+ });
+ const cmp=(a,b)=>String(a).localeCompare(String(b),"id",{numeric:true,sensitivity:"base"});
+ return rows.sort((a,b)=>sort==="title"?cmp(a.title,b.title):sort==="pages"?b.pages-a.pages||cmp(a.title,b.title):cmp(a.brand,b.brand)||cmp(a.displayModel,b.displayModel)||cmp(a.title,b.title));
+ }
+ return {ohm,smd,cap,filter,fmt,repairMessage,publicUrl,documentType,modelLabel,catalogRows};
 })();
 if(typeof module!=="undefined")module.exports=MTK;

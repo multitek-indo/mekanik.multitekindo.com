@@ -1,17 +1,44 @@
 "use strict";
 const $=id=>document.getElementById(id), software=globalThis.MTK_SOFTWARE||[], categories=globalThis.MTK_CATEGORIES||[];
-let manuals=[], libraryState="loading", indexed=false;
+let manuals=[], libraryState="loading", indexed=false, catalogPage=1;const PAGE_SIZE=24;
 const wa=text=>"https://wa.me/62818292047?text="+encodeURIComponent(text);
 function el(tag,text="",cls=""){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;}
 function link(text,url,cls=""){const a=el("a",text,cls);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;}
 function options(select,values,first){const old=select.value;select.replaceChildren(new Option(first,""));for(const v of [...new Set(values)].filter(Boolean).sort())select.add(new Option(v,v));if([...select.options].some(o=>o.value===old))select.value=old;}
 function navigate(){const id=location.hash.slice(1),page=["library","errors","parameters","tools","software","repair"].includes(id)?id:"library";document.querySelectorAll("[data-panel]").forEach(x=>x.hidden=x.id!==page);document.querySelectorAll("[data-page]").forEach(x=>{if(x.dataset.page===page)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current");});}
 window.addEventListener("hashchange",navigate);navigate();
-$("global-search").addEventListener("submit",e=>{e.preventDefault();$("search").value=$("global-q").value;$("brand").value="";options($("model"),manuals.map(x=>x.model),"Semua model");$("model").value="";location.hash="library";navigate();renderManuals();$("library").scrollIntoView({block:"start"});});
+$("global-search").addEventListener("submit",e=>{e.preventDefault();$("search").value=$("global-q").value;$("brand").value="";syncModels();$("model").value="";$("doc-type").value="";catalogPage=1;location.hash="library";navigate();renderManuals();$("library").scrollIntoView({block:"start"});});
 function validRecord(x){return x&&typeof x.title==="string"&&typeof x.brand==="string"&&typeof x.model==="string"&&/^api\/page\/[a-f0-9]{64}$/.test(x.url)&&Number.isInteger(x.pages)&&x.pages>0;}
-function renderManuals(){const box=$("results");box.replaceChildren();if(libraryState!=="ready"){ $("count").textContent=libraryState==="loading"?"Memuat katalog...":"Katalog belum tersedia";box.append(el("div",libraryState==="loading"?"Memuat koleksi Multitek...":"Koleksi manual belum dipublikasikan. Silakan request referensi yang Anda perlukan.","empty"));return;}
-const rows=MTK.filter(manuals,$("search").value,$("brand").value).filter(x=>!$("model").value||x.model===$("model").value);$("count").textContent=rows.length+" dokumen · "+manuals.length+" dalam katalog";if(!rows.length){box.append(el("div","Tidak ada manual yang cocok. Coba pencarian lain.","empty"));return;}
-for(const x of rows){const d=el("article","","doc"), info=el("div","","doc-info"), act=el("div","","doc-actions"), open=el("button","Baca PDF","primary");open.type="button";open.addEventListener("click",()=>view(x));info.append(el("h3",x.title),el("p",[x.brand,x.model,"PDF",Number.isFinite(x.bytes)?(x.bytes/1048576).toFixed(1)+" MB":""].filter(Boolean).join(" · ")));act.append(open);d.append(el("span","PDF","doc-icon"),info,act);box.append(d);}}
+function syncModels(){options($("model"),manuals.filter(x=>!$("brand").value||x.brand===$("brand").value).map(x=>x.displayModel),"Semua model");}
+function countBy(rows,key){const map=new Map();for(const x of rows)map.set(x[key],(map.get(x[key])||0)+1);return [...map].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));}
+function renderDirectories(){
+ const brands=$("brand-directory"),models=$("model-directory");brands.replaceChildren();models.replaceChildren();const selected=$("brand").value;
+ for(const [name,count] of [["",manuals.length],...countBy(manuals,"brand")]){
+  const btn=el("button","","directory-tile");btn.type="button";btn.setAttribute("aria-pressed",String(selected===name));btn.append(el("strong",name||"Semua merek"),el("small",count+" PDF"));
+  btn.onclick=()=>{$("brand").value=name;syncModels();$("model").value="";catalogPage=1;renderManuals();};brands.append(btn);
+ }
+ const items=selected?countBy(manuals.filter(x=>x.brand===selected),"displayModel"):[];
+ $("model-directory-wrap").hidden=!items.length;
+ for(const [name,count] of items.slice(0,30)){
+  const btn=el("button",name+" · "+count,"model-chip");btn.type="button";btn.setAttribute("aria-pressed",String($("model").value===name));btn.onclick=()=>{$("model").value=$("model").value===name?"":name;catalogPage=1;renderManuals();};models.append(btn);
+ }
+ $("model-directory-note").textContent=items.length>30?"30 model teratas; gunakan filter Model untuk daftar lengkap.":"Model berdasarkan folder atau perkiraan judul.";
+}
+function renderManuals(){
+ const box=$("results");box.replaceChildren();
+ if(libraryState!=="ready"){$("count").textContent=libraryState==="loading"?"Memuat katalog...":"Katalog belum tersedia";$("catalog-pagination").hidden=true;box.append(el("div",libraryState==="loading"?"Memuat koleksi Multitek...":"Koleksi manual belum tersedia. Silakan request referensi.","empty"));return;}
+ renderDirectories();
+ const rows=MTK.catalogRows(manuals,{q:$("search").value,brand:$("brand").value,model:$("model").value,type:$("doc-type").value,sort:$("catalog-sort").value});
+ const totalPages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE));catalogPage=Math.max(1,Math.min(catalogPage,totalPages));const start=(catalogPage-1)*PAGE_SIZE,end=Math.min(start+PAGE_SIZE,rows.length);
+ $("count").textContent=(rows.length?(start+1)+"–"+end+" dari "+rows.length:"0")+" dokumen · "+manuals.length+" dalam katalog";$("catalog-pagination").hidden=totalPages===1;$("catalog-prev").disabled=catalogPage===1;$("catalog-next").disabled=catalogPage===totalPages;$("catalog-page").textContent=catalogPage+" / "+totalPages;
+ if(!rows.length){box.append(el("div","Tidak ada manual yang cocok. Coba pencarian lain.","empty"));return;}
+ for(const x of rows.slice(start,end)){
+  const d=el("article","","doc"),info=el("div","","doc-info"),act=el("div","","doc-actions"),open=el("button","Baca PDF","primary"),cover=el("span","PDF","doc-icon");
+  open.type="button";open.addEventListener("click",()=>view(x));info.append(el("h3",x.title),el("p",[x.brand,x.displayModel,x.docType,x.pages+" hlm"].join(" · ")));
+  if(x.modelSource==="judul")info.append(el("small","Model perkiraan dari judul","muted"));
+  act.append(open,link("Konsultasi",wa("Halo Multitek, saya memerlukan bantuan teknis untuk "+x.brand+" "+x.displayModel+". Referensi: "+x.title),"secondary button"));d.append(cover,info,act);box.append(d);
+ }
+}
 // Continuous reader: placeholders keep page positions; only nearby images are retained.
 let reader=null, renderBusy=false, renderTimer=0;
 const content=$("pdf-content"),dialog=$("pdf-dialog");
@@ -185,11 +212,17 @@ $("pdf-find-form").onsubmit=async e=>{
 };
 dialog.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();if(dialog.classList.contains("reader-focus"))setFocusMode(false);setFindPanel(true,true);}else if(e.key==="Escape"&&!panel.hidden){e.preventDefault();setFindPanel(false);$("pdf-find-toggle").focus({preventScroll:true});}});
 
-$("search").addEventListener("input",renderManuals);$("brand").addEventListener("change",()=>{options($("model"),manuals.filter(x=>!$("brand").value||x.brand===$("brand").value).map(x=>x.model),"Semua model");renderManuals();});$("model").addEventListener("change",renderManuals);
+function resetCatalog(){catalogPage=1;renderManuals();}
+$("search").addEventListener("input",resetCatalog);
+$("brand").addEventListener("change",()=>{syncModels();$("model").value="";resetCatalog();});
+for(const id of ["model","doc-type","catalog-sort"])$(id).addEventListener("change",resetCatalog);
+function paginate(delta){catalogPage+=delta;renderManuals();$("count").scrollIntoView({block:"start"});}
+$("catalog-prev").onclick=()=>paginate(-1);$("catalog-next").onclick=()=>paginate(1);
+$("catalog-reset").onclick=()=>{$("search").value="";$("brand").value="";syncModels();$("model").value="";$("doc-type").value="";resetCatalog();};
 async function loadCatalog(){
  let data;
  try{const r=await fetch("api/catalog",{cache:"no-store"});if(!r.ok)throw Error("API unavailable");data=await r.json();if(!Array.isArray(data.documents))throw Error("Invalid catalog");indexed=true;}catch{libraryState="offline";renderManuals();}
- if(data){manuals=data.documents.filter(validRecord);options($("brand"),manuals.map(x=>x.brand),"Semua merek");options($("model"),manuals.map(x=>x.model),"Semua model / folder");libraryState="ready";renderManuals();}
+ if(data){manuals=data.documents.filter(validRecord).map(x=>{const model=MTK.modelLabel(x);return {...x,displayModel:model.name,modelSource:model.source,docType:MTK.documentType(x)};});options($("brand"),manuals.map(x=>x.brand),"Semua merek");syncModels();options($("doc-type"),manuals.map(x=>x.docType),"Semua kategori");libraryState="ready";renderManuals();}
  for(const mode of ["errors","parameters"]){const form=$(mode+"-form");options(form.elements.brand,manuals.map(x=>x.brand),"Pilih merek");if(!indexed)$(mode+"-status").textContent="Indeks isi PDF belum tersedia. Jalankan npm start pada server dengan indeks aktif.";}
 }
 for(const mode of ["errors","parameters"]){const form=$(mode+"-form"),box=$(mode+"-results"),status=$(mode+"-status");let seq=0;form.addEventListener("submit",async e=>{e.preventDefault();const id=++seq;box.replaceChildren();if(!indexed){status.textContent="Indeks isi PDF belum tersedia.";return;}status.textContent="Mencari dalam indeks...";const data=Object.fromEntries(new FormData(form));try{const r=await fetch("api/search?"+new URLSearchParams(data),{cache:"no-store"});if(!r.ok)throw Error("Search unavailable");const result=await r.json();if(id!==seq)return;const rows=result.results.filter(x=>validRecord(x)&&Number.isInteger(x.page)&&x.page>0);status.textContent=rows.length+" halaman kandidat (maks. 30) · "+(result.type==="exact-code"?"kode cocok":"kata kunci");if(!rows.length){box.append(el("div","Tidak ditemukan dalam indeks. Periksa ejaan, model, atau manual yang belum terbaca OCR.","empty"));return;}for(const x of rows){const card=el("article","","card evidence");card.append(el("h3",x.title),el("p",[x.brand,x.model,"Halaman PDF "+x.page,x.method==="ocr"?"OCR — perlu cek visual":x.method==="partial"?"Ekstraksi sebagian":"Teks PDF"].filter(Boolean).join(" · ")));const snippet=el("pre",x.excerpt,"excerpt");card.append(snippet);const open=el("button","Baca halaman "+x.page,"primary");open.type="button";open.addEventListener("click",()=>view(x));card.append(open);box.append(card);}}catch{if(id===seq)status.textContent="Pencarian gagal. Periksa status backend atau coba lagi.";}});}
