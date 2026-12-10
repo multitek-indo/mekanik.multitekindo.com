@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.10
+# Multitek Mechanic Hub — v0.4.11
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -66,3 +66,6 @@ Hourly read-only discovery compares approved paths with available live and bulk 
 
 ## v0.4.10 append-only incremental OCR
 Approve up to 20 scanned new PDFs, build a separate staging copy of the full published index with OCR only for new unique documents, then explicitly request atomic publication with backup. Shared bulk lock, source SHA/stat validation, duplicate ledger, restart recovery and low-priority systemd worker. Original approval manifest and full OCR snapshot remain unchanged. Changed/missing files are not automatically replaced or removed. Install the incremental service/timer after updating; it waits for a confirmed batch. See docs/ADMIN.md.
+
+## v0.4.11 privacy-conscious analytics and SEO
+Optional local SQLite aggregates, no stored IP/session/cookie or raw free-text search. Counts requests/actions, not unique people; bots and repeated actions may count. Manual detail pages with server-rendered metadata and canonical URLs, catalog permalinks and dynamic sitemap based on published index. Source revision validated when opening a detail page. Activate via systemd drop-in documented in docs/ADMIN.md.

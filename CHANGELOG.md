@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.11] — 2026-12-10
+- Aggregate visitor activity, manual/brand/model counts, technical code/no-result counts and WhatsApp clicks; private admin report. Server-rendered manual detail URLs, canonical metadata and dynamic sitemap. No changes to OCR or raw-PDF access.
+
 ## [0.4.10] — 2026-12-10
 - Admin approval and queued incremental OCR for new PDF batches, separate staging and explicit publication with backup, deduplication ledger and dashboard progress. Worker waits for full OCR publication and uses shared bulk lock. Changed/missing files remain manual review.
 

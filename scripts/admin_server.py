@@ -105,6 +105,11 @@ def status():
         pass
     out["report_ready"]=ready_report()[0]
     try:
+        import analytics_report
+        out["analytics"]=analytics_report.report(Path(os.environ.get("MTK_ANALYTICS_DB","/var/lib/multitek-mechanic-analytics/events.sqlite")),LIVE)
+    except (OSError,sqlite3.Error,ValueError):
+        out["analytics"]={"available":False}
+    try:
         import incremental
         out["incremental"]=incremental.state()
         out["incremental_candidates"]=incremental.list_candidates()[:50]
