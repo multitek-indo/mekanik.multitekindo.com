@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.3.1
+# Multitek Mechanic Hub — v0.3.2
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -22,3 +22,6 @@ SemVer. Update package.json, label versi, CHANGELOG dan tests pada perubahan. Ta
 - Impor koleksi manual aktual dan QA di VS Code, mobile dan desktop.
 - v0.2.x: review metadata dan gambar, sinkronisasi folder publik Nextcloud.
 - v0.3.0: error code terverifikasi; v0.4.0 parameter; v0.7.0 TosBot.
+
+## Resumable indexing (v0.3.2)
+Use `scripts/bulk_index.py` to build a separate staging index from an explicit approval manifest. Completed documents are committed individually; repeat the identical command after interruption. See VPS installation for commands. The production DB is never overwritten by this command.

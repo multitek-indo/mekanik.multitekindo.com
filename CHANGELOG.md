@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.2] — 2026-12-10
+- Resumable staging index with durable per-document checkpoints, approval/config fingerprint, source signature verification, directory-wide bulk lock and compatible complete-page reuse from previous SQLite snapshot.
+- Refuse live DB target, empty approval or unmounted storage; retain checkpoint on document failure, publish staging only after all approved entries are processed and quick_check passes. Inventory resume not implemented.
+- Tests for interrupted indexing, reuse, changed manifest, failure and live DB protection.
+
 ## [0.3.1] — 2026-12-10
 - Online reader renders one approved PDF page on the server using Poppler; no direct PDF/static snapshot routes, page navigation and zoom, maximum two concurrent renders.
 - Progress lines on stderr for inventory and indexing; JSON reports on stdout unchanged. No durable checkpoint/resume yet.

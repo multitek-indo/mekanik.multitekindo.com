@@ -52,3 +52,15 @@ Validate against real manuals: sample at least 30–50 known error/parameter que
 
 ## v0.3.1 online reader and bulk index
 Existing SQLite schema is unchanged. API catalog now emits api/page/<id>, and reader appends /<page>. Raw PDF routes are disabled. Poppler pdftoppm is required; Linux /proc/self/fd must be accessible. Test actual pages before rollout. Index and inventory progress goes to stderr. For bulk work use a separate staging database, flock, tmux, nice/ionice, and inspect the JSON report before atomic promotion. Durable checkpoint/resume is not implemented. Never auto-approve unreviewed files.
+
+## v0.3.2 resumable staging index
+Run as the mechanic user with the configured environment. Example:
+
+```bash
+nice -n 10 ionice -c 2 -n 7 python3 scripts/bulk_index.py \
+ --mount /home/office.multititekindo.com \
+ --approval "$MTK_DATA_ROOT/inventory/pilot-approved.json" \
+ --output "$MTK_DATA_ROOT/database/pilot-stage.sqlite" \
+ --reuse "$MTK_INDEX_DB"
+```
+Use the same command to resume a stopped or failed build. A `.work.sqlite` file keeps committed documents. Changed manifest/config/source checkpoint requires a new staging filename and renewed approval where necessary. Reuse is limited to complete pages from a compatible extraction config. The lock applies to bulk_index.py only; do not run the legacy index command in parallel. `ready:true` means a validated staging snapshot exists, not that extraction is perfect or that production is updated. Back up live DB and use same-filesystem atomic rename only after checking counts and sample search results. Never publish a failed checkpoint. No OCR unless `--ocr` is requested; inventory resume is not implemented.
