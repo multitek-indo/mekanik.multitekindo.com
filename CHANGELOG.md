@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.3.4] — 2026-12-10
+- Full-viewport responsive reader with compact toolbar, focus mode, fit-page / fit-width, and optional search/excerpt overlay. Search closes after successful match and leaves compact navigation. Preserve relative page anchor when images load or layout changes. No changes to backend/indexing.
+
 ## [0.3.3] — 2026-12-10
 - Continuous scroll reader with page placeholders, sequential lazy loading, bounded nearby image retention, zoom, page jump and retry.
 - Search within the currently opened approved document using existing page text/OCR index, matching page navigation and excerpts; no pixel-level text highlighting.

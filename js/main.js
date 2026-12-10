@@ -14,11 +14,47 @@ const rows=MTK.filter(manuals,$("search").value,$("brand").value).filter(x=>!$("
 for(const x of rows){const d=el("article","","doc"), info=el("div","","doc-info"), act=el("div","","doc-actions"), open=el("button","Baca PDF","primary");open.type="button";open.addEventListener("click",()=>view(x));info.append(el("h3",x.title),el("p",[x.brand,x.model,"PDF",Number.isFinite(x.bytes)?(x.bytes/1048576).toFixed(1)+" MB":""].filter(Boolean).join(" · ")));act.append(open);d.append(el("span","PDF","doc-icon"),info,act);box.append(d);}}
 // Continuous reader: placeholders keep page positions; only nearby images are retained.
 let reader=null, renderBusy=false, renderTimer=0;
-const content=$("pdf-content");
+const content=$("pdf-content"),dialog=$("pdf-dialog");
+const panel=$("pdf-find-panel");
+function anchorOf(s){
+ const node=s.slots[visiblePage(s)-1].node;
+ return {node,relative:Math.max(0,Math.min(.99,(content.scrollTop-node.offsetTop)/Math.max(1,node.offsetHeight)))};
+}
+function restoreAnchor(a){content.scrollTop=a.node.offsetTop+a.relative*a.node.offsetHeight;}
+function fitReader(s,a){
+ content.style.setProperty("--reader-height",Math.max(100,content.clientHeight-34)+"px");
+ content.style.setProperty("--reader-scale",s.zoom/100);
+ content.dataset.fit=s.fit;
+ $("pdf-fit").textContent=s.fit==="page"?"Pas halaman":"Pas lebar";
+ $("pdf-fit").setAttribute("aria-pressed",String(s.fit==="page"));
+ if(a)restoreAnchor(a);queueReader();
+}
+function setFindPanel(open,focus=false){
+ panel.hidden=!open;$("pdf-find-toggle").setAttribute("aria-expanded",String(open));
+ if(open&&focus){$("pdf-find-q").focus({preventScroll:true});$("pdf-find-q").select();}
+}
+function setFocusMode(on){
+ const s=reader;if(!s)return;
+ const a=anchorOf(s);dialog.classList.toggle("reader-focus",on);
+ if(on)setFindPanel(false);
+ $("pdf-focus-exit").hidden=!on;
+ $("pdf-focus").setAttribute("aria-pressed",String(on));
+ fitReader(s,a);
+ if(on)$("pdf-focus-exit").focus({preventScroll:true});
+ else $("pdf-focus").focus({preventScroll:true});
+}
+$("pdf-find-toggle").onclick=()=>setFindPanel(panel.hidden,panel.hidden);
+$("pdf-find-close").onclick=()=>{setFindPanel(false);$("pdf-find-toggle").focus({preventScroll:true});};
+$("pdf-focus").onclick=()=>setFocusMode(true);
+$("pdf-focus-exit").onclick=()=>setFocusMode(false);
+$("pdf-fit").onclick=()=>{const s=reader;if(!s)return;const a=anchorOf(s);s.fit=s.fit==="page"?"width":"page";s.zoom=100;$("pdf-zoom").textContent="100%";fitReader(s,a);};
+$("pdf-excerpt-toggle").onclick=()=>{setFindPanel(true);$("pdf-find-details").open=true;};
+
 function setReaderPage(s,n){
  s.page=n;
  if(document.activeElement!==$("pdf-page"))$("pdf-page").value=n;
- $("pdf-status").textContent="Halaman "+n+" dari "+s.doc.pages;
+ $("pdf-status").textContent=n+" / "+s.doc.pages;
+ s.anchor=anchorOf(s);
 }
 function visiblePage(s){
  const top=content.scrollTop;
@@ -58,10 +94,11 @@ function updateReader(){
   renderBusy=false;
   if(reader!==s){img.remove();queueReader();return;}
   if(ok&&img.naturalWidth>0&&img.naturalHeight>0){
-   const anchor=s.slots[visiblePage(s)-1].node,offset=content.scrollTop-anchor.offsetTop;
+   const a=anchorOf(s);
+   slot.node.style.setProperty("--page-ratio",img.naturalWidth/img.naturalHeight);
    slot.paper.style.aspectRatio=img.naturalWidth+" / "+img.naturalHeight;
    img.hidden=false;slot.note.hidden=true;slot.image=img;slot.state="loaded";s.loaded.add(k);
-   content.scrollTop=anchor.offsetTop+offset;
+   restoreAnchor(a);
   }else{
    img.remove();slot.state="error";slot.note.textContent="Halaman "+k+" gagal dimuat.";
    const retry=el("button","Coba lagi","secondary");retry.type="button";
@@ -75,7 +112,8 @@ function updateReader(){
  img.src=s.doc.url+"/"+k;
 }
 content.addEventListener("scroll",queueReader,{passive:true});
-window.addEventListener("resize",queueReader);
+const readerResize=new ResizeObserver(()=>{const s=reader;if(s)fitReader(s,s.anchor);});
+readerResize.observe(content);
 function jumpPage(n){
  const s=reader;if(!s||!Number.isInteger(n))return;
  n=Math.max(1,Math.min(s.doc.pages,n));
@@ -86,12 +124,13 @@ function resetFind(){
  $("pdf-find-q").value="";$("pdf-find-status").textContent="Cari kata atau kode dalam manual ini.";
  $("pdf-find-results").replaceChildren();$("pdf-find-results").hidden=true;
  $("pdf-find-prev").disabled=true;$("pdf-find-next").disabled=true;
- $("pdf-find-excerpt").textContent="";
+ $("pdf-find-excerpt").textContent="";$("pdf-find-details").hidden=true;$("pdf-find-details").open=false;
+ $("pdf-hitbar").hidden=true;setFindPanel(false);
 }
 function view(x){
- const s={doc:x,page:1,zoom:100,slots:[],loaded:new Set(),hits:[],hit:-1,seq:0};
+ const s={doc:x,page:1,zoom:100,fit:matchMedia("(max-width: 700px)").matches?"width":"page",slots:[],loaded:new Set(),hits:[],hit:-1,seq:0,anchor:null};
  if(reader&&reader.abort)reader.abort.abort();
- reader=s;content.replaceChildren();content.style.setProperty("--reader-zoom","100%");
+ reader=s;dialog.classList.remove("reader-focus");$("pdf-focus-exit").hidden=true;$("pdf-focus").setAttribute("aria-pressed","false");content.replaceChildren();
  $("pdf-zoom").textContent="100%";$("pdf-title").textContent=x.title;
  $("pdf-page").max=x.pages;$("pdf-total").textContent="/ "+x.pages;
  resetFind();
@@ -101,15 +140,13 @@ function view(x){
   paper.append(note);node.append(paper,el("div","Halaman "+n,"reader-page-label"));fragment.append(node);
   s.slots.push({node,paper,note,state:"idle",image:null});
  }
- content.append(fragment);$("pdf-dialog").showModal();content.scrollLeft=0;jumpPage(x.page||1);
+ content.append(fragment);dialog.showModal();fitReader(s);content.scrollLeft=0;jumpPage(x.page||1);content.focus({preventScroll:true});
 }
-$("pdf-jump").onsubmit=e=>{e.preventDefault();jumpPage(Number($("pdf-page").value));};
+$("pdf-jump").onsubmit=e=>{e.preventDefault();const n=Number($("pdf-page").value);content.focus({preventScroll:true});jumpPage(n);};
 function changeZoom(delta){
  const s=reader;if(!s)return;
- const n=visiblePage(s),node=s.slots[n-1].node,relative=(content.scrollTop-node.offsetTop)/Math.max(1,node.offsetHeight);
- s.zoom=Math.max(50,Math.min(250,s.zoom+delta));$("pdf-zoom").textContent=s.zoom+"%";
- content.style.setProperty("--reader-zoom",s.zoom+"%");
- content.scrollTop=node.offsetTop+relative*node.offsetHeight;queueReader();
+ const a=anchorOf(s);
+ s.zoom=Math.max(50,Math.min(250,s.zoom+delta));$("pdf-zoom").textContent=s.zoom+"%";fitReader(s,a);
 }
 $("pdf-minus").onclick=()=>changeZoom(-25);$("pdf-plus").onclick=()=>changeZoom(25);
 $("pdf-close").addEventListener("click",()=>$("pdf-dialog").close());
@@ -119,6 +156,8 @@ function selectHit(i){
  s.hit=i;const hit=s.hits[i];
  $("pdf-find-results").value=String(i);
  $("pdf-find-status").textContent="Hasil "+(i+1)+"/"+s.hits.length+" halaman · PDF "+hit.page;
+ $("pdf-hit-count").textContent=(i+1)+"/"+s.hits.length+" · Hlm "+hit.page;
+ $("pdf-hitbar").hidden=false;$("pdf-find-details").hidden=false;
  $("pdf-find-excerpt").textContent=hit.excerpt;
  $("pdf-find-prev").disabled=i===0;$("pdf-find-next").disabled=i===s.hits.length-1;
  jumpPage(hit.page);
@@ -130,7 +169,7 @@ $("pdf-find-form").onsubmit=async e=>{
  e.preventDefault();const s=reader,q=$("pdf-find-q").value.trim();if(!s||!q)return;
  if(s.abort)s.abort.abort();const abort=new AbortController();s.abort=abort;const seq=++s.seq;
  for(const hit of s.hits)s.slots[hit.page-1].node.classList.remove("reader-match");
- s.hits=[];s.hit=-1;$("pdf-find-results").hidden=true;$("pdf-find-excerpt").textContent="";
+ s.hits=[];s.hit=-1;$("pdf-find-results").hidden=true;$("pdf-find-excerpt").textContent="";$("pdf-hitbar").hidden=true;$("pdf-find-details").hidden=true;
  $("pdf-find-prev").disabled=true;$("pdf-find-next").disabled=true;
  $("pdf-find-status").textContent="Mencari dalam seluruh manual...";
  try{
@@ -141,10 +180,10 @@ $("pdf-find-form").onsubmit=async e=>{
   if(!s.hits.length){$("pdf-find-status").textContent="Tidak ditemukan dalam teks terindeks. Coba kata lain atau periksa hasil OCR.";return;}
   const select=$("pdf-find-results");select.replaceChildren();
   s.hits.forEach((hit,i)=>{select.add(new Option("Halaman "+hit.page,String(i)));s.slots[hit.page-1].node.classList.add("reader-match");});
-  select.hidden=false;selectHit(0);
+  select.hidden=false;setFindPanel(false);content.focus({preventScroll:true});selectHit(0);
  }catch(err){if(reader===s&&seq===s.seq&&err.name!=="AbortError")$("pdf-find-status").textContent="Pencarian gagal. Silakan coba lagi.";}
 };
-$("pdf-dialog").addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();$("pdf-find-q").focus();$("pdf-find-q").select();}});
+dialog.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();if(dialog.classList.contains("reader-focus"))setFocusMode(false);setFindPanel(true,true);}else if(e.key==="Escape"&&!panel.hidden){e.preventDefault();setFindPanel(false);$("pdf-find-toggle").focus({preventScroll:true});}});
 
 $("search").addEventListener("input",renderManuals);$("brand").addEventListener("change",()=>{options($("model"),manuals.filter(x=>!$("brand").value||x.brand===$("brand").value).map(x=>x.model),"Semua model");renderManuals();});$("model").addEventListener("change",renderManuals);
 async function loadCatalog(){

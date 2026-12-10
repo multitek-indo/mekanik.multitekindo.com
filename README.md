@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.3.3
+# Multitek Mechanic Hub — v0.3.4
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -28,3 +28,6 @@ Use `scripts/bulk_index.py` to build a separate staging index from an explicit a
 
 ## Continuous reader (v0.3.3)
 Scroll through pages with on-demand PNG rendering, bounded image retention, zoom, page jump, and document-specific indexed keyword/code search. Search identifies matching pages and excerpts; image pixel-level text highlighting is not available. No schema migration or reindex is required. Original PDF routes remain closed.
+
+## Full-viewport reader (v0.3.4)
+Compact responsive toolbar, optional overlay keyword search and excerpts, fit-page/fit-width and focus mode. Defaults to fit page on desktop and fit width on mobile. No PDF streaming, database migration or reindex.
