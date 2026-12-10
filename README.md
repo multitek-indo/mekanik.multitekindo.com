@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.11
+# Multitek Mechanic Hub — v0.5.0
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -69,3 +69,6 @@ Approve up to 20 scanned new PDFs, build a separate staging copy of the full pub
 
 ## v0.4.11 privacy-conscious analytics and SEO
 Optional local SQLite aggregates, no stored IP/session/cookie or raw free-text search. Counts requests/actions, not unique people; bots and repeated actions may count. Manual detail pages with server-rendered metadata and canonical URLs, catalog permalinks and dynamic sitemap based on published index. Source revision validated when opening a detail page. Activate via systemd drop-in documented in docs/ADMIN.md.
+
+## v0.5.0 business conversion
+Contextual WhatsApp consultation, company website referral, request categories, optional company/workshop in locally generated messages, browser-only favorites and recent documents, share links and aggregate conversion source analytics. Free access remains unchanged; click counts are not confirmed leads or sales.

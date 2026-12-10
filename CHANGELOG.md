@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.5.0] — 2026-12-10
+- Brand positioning, contextual consultation and manual requests, company referral, favorites and recent documents, sharing, aggregate conversion source metrics.
+
 ## [0.4.11] — 2026-12-10
 - Aggregate visitor activity, manual/brand/model counts, technical code/no-result counts and WhatsApp clicks; private admin report. Server-rendered manual detail URLs, canonical metadata and dynamic sitemap. No changes to OCR or raw-PDF access.
 

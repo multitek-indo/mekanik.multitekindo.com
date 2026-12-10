@@ -49,10 +49,11 @@ function createServer(){
  const server=http.createServer((req,res)=>{
  let url,file;try{url=new URL(req.url,"http://localhost");file=decodeURIComponent(url.pathname).replace(/^\//,"")||"index.html";}catch{res.writeHead(400);return res.end("Bad request");}
  if(file==="admin"||file.startsWith("admin/")){gateway(req,res).catch(()=>{if(!res.headersSent)json(res,503,{error:"Admin unavailable"});else res.destroy();});return;}
- const event=/^api\/event\/(whatsapp|manual\/[a-f0-9]{64})$/.exec(file);
+ const event=/^api\/event\/(whatsapp(?:\/(?:library|reader|errors|parameters|software|repair|manual|consultation|assistant))?|company|share|service_panel|manual\/[a-f0-9]{64})$/.exec(file);
  if(event){
   if(req.method!=="POST"||req.headers.origin!=="https://mekanik.multitekindo.com"||url.search||req.headers["transfer-encoding"]||Number(req.headers["content-length"]||0)!==0)return json(res,403,{error:"Invalid event"});
-  if(event[1]==="whatsapp")analytics.record("whatsapp");
+  if(event[1]==="whatsapp"||event[1].startsWith("whatsapp/")){analytics.record("whatsapp");analytics.record("lead_source",event[1].split("/")[1]||"unknown");}
+  else if(["company","share","service_panel"].includes(event[1]))analytics.record(event[1]);
   else {const doc=catalogMeta.get(event[1].slice(7));if(doc)analytics.manual(doc);}
   res.writeHead(204,{"Cache-Control":"no-store"});return res.end();
  }
