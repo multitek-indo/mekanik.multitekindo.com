@@ -72,21 +72,29 @@ def validate(path,root,approved,fingerprint):
         if not {"docs","page_fts","bulk_meta","bulk_done"}<=tables:
             raise ValueError("Cadangan terlalu lama atau format tidak kompatibel.")
         meta=dict(c.execute("SELECT key,value FROM bulk_meta"))
-        if meta.get("manifest_sha256")!=fingerprint or meta.get("root")!=str(root):
+        if meta.get("format")!="bulk-v1" or meta.get("manifest_sha256")!=fingerprint or meta.get("root")!=str(root):
             raise ValueError("Cadangan tidak cocok dengan koleksi awal.")
         done=bulk.checked_done(c,root)
         initial={x["path"]:x["sha256"] for x in approved}
         if set(done)!=set(initial):
             raise ValueError("Daftar dokumen awal tidak cocok.")
+        if any(status not in ("indexed","reused","duplicate") for status in done.values()):
+            raise ValueError("Catatan koleksi awal tidak lengkap.")
+        expected={rel for rel,status in done.items() if status!="duplicate"}
         allowed=dict(initial)
         if "incremental_done" in tables:
-            for rel,sha,size,mtime,dev,ino in c.execute("SELECT rel,sha,bytes,mtime,dev,ino FROM incremental_done"):
-                if rel in allowed or not m.ID.fullmatch(sha) or m.signature(m.safe_path(root,rel).stat())!=(size,mtime,dev,ino):
+            for rel,sha,size,mtime,dev,ino,status in c.execute("SELECT rel,sha,bytes,mtime,dev,ino,status FROM incremental_done"):
+                if status not in ("indexed","duplicate") or rel in allowed or not isinstance(sha,str) or not m.ID.fullmatch(sha) or m.signature(m.safe_path(root,rel).stat())!=(size,mtime,dev,ino):
                     raise ValueError("Dokumen tambahan berubah atau tidak tersedia: "+rel)
                 allowed[rel]=sha
+                if status=="indexed":expected.add(rel)
+        actual=set()
         for rel,sha,size,mtime,dev,ino in c.execute("SELECT rel,sha,bytes,mtime,dev,ino FROM docs"):
             if allowed.get(rel)!=sha or m.signature(m.safe_path(root,rel).stat())!=(size,mtime,dev,ino):
                 raise ValueError("Sumber dokumen berubah atau tidak tersedia: "+rel)
+            actual.add(rel)
+        if actual!=expected:
+            raise ValueError("Daftar dokumen tidak sesuai catatan pemeriksaan.")
         docs,pages,missing=c.execute("SELECT count(*),coalesce(sum(pages),0),coalesce(sum(missing),0) FROM docs").fetchone()
         if not docs or pages<docs or missing<0 or missing>pages:
             raise ValueError("Jumlah dokumen cadangan tidak valid.")
