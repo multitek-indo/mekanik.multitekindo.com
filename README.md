@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.3
+# Multitek Mechanic Hub — v0.4.4
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -48,3 +48,6 @@ Recover immediately following description fragments by conservative column align
 
 ## v0.4.3 private admin center
 Separate Python standard-library service on 127.0.0.1:8081, Basic authentication, SSH forwarding only, no public route. Monitoring of CPU load, RAM, mounted storage, web service, checkpoint, OCR missing pages, databases and backup list. Confirmed backup/publication of the full OCR snapshot, with mount, manifest fingerprint, source signatures, successful report, integrity and live-document preservation checks. See `docs/ADMIN.md`. No indexer changes. No remote Cloudflare Access configuration, approval editor, automatic indexing, rollback UI or visitor analytics in this release.
+
+## v0.4.4 authenticated web admin
+Optional `/admin/` gateway on existing public hostname; disabled by default. Cloudflare Access JWT signature, issuer, audience and expiry are verified at origin; admin Basic authentication remains required. Only fixed admin routes are proxied to loopback port 8081, with strict POST origin and size checks. See docs/ADMIN.md.

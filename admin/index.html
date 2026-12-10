@@ -31,9 +31,9 @@ function draw(s){
  $("publish").disabled=busy||s.action_busy||!s.mounted||!s.stage?.documents||!s.report_ready||!!s.work?.exists;
  $("backups").replaceChildren();for(const b of s.backups){const tr=document.createElement("tr");for(const val of [b.name,(b.bytes/1048576).toFixed(1)+" MiB"]){const td=document.createElement("td");td.textContent=val;tr.append(td)}$("backups").append(tr)}
 }
-async function refresh(){if(refreshing||busy)return;refreshing=true;try{const r=await fetch("/api/status",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);draw(await r.json())}catch(e){set("updated","Monitoring gagal: "+e.message)}finally{refreshing=false}}
+async function refresh(){if(refreshing||busy)return;refreshing=true;try{const r=await fetch("api/status",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);draw(await r.json())}catch(e){set("updated","Monitoring gagal: "+e.message)}finally{refreshing=false}}
 async function action(name){if(busy)return;const word=name.toUpperCase();if(prompt("Ketik "+word+" untuk konfirmasi tindakan:")!==word)return;busy=true;if(last)draw(last);set("message","Memproses "+name+"...");
- try{const r=await fetch("/api/"+name,{method:"POST",headers:{"Content-Type":"application/json","X-MTK-Admin":"1"},body:JSON.stringify({confirm:word})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);set("message","Berhasil · "+JSON.stringify(data))}
+ try{const r=await fetch("api/"+name,{method:"POST",headers:{"Content-Type":"application/json","X-MTK-Admin":"1"},body:JSON.stringify({confirm:word})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);set("message","Berhasil · "+JSON.stringify(data))}
  catch(e){set("message","Gagal: "+e.message)}finally{busy=false;refresh()}
 }
 $("backup").onclick=()=>action("backup");$("publish").onclick=()=>action("publish");refresh();setInterval(refresh,5000);

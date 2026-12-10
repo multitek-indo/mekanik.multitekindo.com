@@ -1,5 +1,6 @@
 "use strict";
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFile}=require("node:child_process");
+const {gateway}=require("./js/admin_gateway");
 const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","assets/emblem.webp"]);
 const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
@@ -42,6 +43,7 @@ function renderPage(req,res,id,page,cover=false){
 }
 function createServer(){return http.createServer((req,res)=>{
  let url,file;try{url=new URL(req.url,"http://localhost");file=decodeURIComponent(url.pathname).replace(/^\//,"")||"index.html";}catch{res.writeHead(400);return res.end("Bad request");}
+ if(file==="admin"||file.startsWith("admin/")){gateway(req,res).catch(()=>{if(!res.headersSent)json(res,503,{error:"Admin unavailable"});else res.destroy();});return;}
  if(!["GET","HEAD"].includes(req.method)){res.writeHead(405);return res.end();}
  if(file==="api/catalog"){return query(["catalog"],(err,data)=>err?json(res,503,{error:"Index unavailable"}):json(res,200,data));}
  if(file==="api/technical"){

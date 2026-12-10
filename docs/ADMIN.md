@@ -25,3 +25,12 @@ Open http://127.0.0.1:8081 with username admin and generated password. Keep the 
 The dashboard polls every five seconds. A checkpoint is not proof that a worker is still running. Backup and publish are disabled while the full checkpoint exists; backend also takes the bulk index lock. Publishing requires the completed full-ocr-stage.sqlite and successful full-index.json from the existing indexing command. It verifies manifest fingerprint, complete approved paths, signatures, totals, SQLite integrity, preservation of live doc ID/SHA, and backs up the live DB before atomic replacement. Do not run legacy index or manual promotion concurrently. Source files must remain unchanged. Review search samples and OCR quality before confirming PUBLISH. Backup is local on the same disk. Manual rollback is a separate maintenance operation; no rollback button or arbitrary path endpoint. Approval changes, visitor analytics, auto-indexing and Cloudflare Access are future work.
 
 Stop/disable only the admin service if needed; the website and current indexing remain independent.
+
+## v0.4.4: optional HTTPS web admin
+The earlier SSH-only instructions remain the default. To enable web access, first create ONE Cloudflare Access self-hosted application covering both `mekanik.multitekindo.com/admin` and `mekanik.multitekindo.com/admin/*`, with an Allow policy restricted to your exact admin email(s) and no Bypass. Keep the existing tunnel pointing to 127.0.0.1:8080. Never expose 8081. Enable HTTPS redirects and disable caching for admin paths. Copy the application AUD and team domain from Cloudflare. Append the following to /etc/multitek-mechanic-hub.env (replace placeholders):
+~~~bash
+MTK_ADMIN_WEB=1
+MTK_CF_TEAM_DOMAIN=https://YOURTEAM.cloudflareaccess.com
+MTK_CF_ADMIN_AUD=YOUR_64_HEX_APPLICATION_AUD
+~~~
+Restart public and admin services. Open https://mekanik.multitekindo.com/admin; Access login then existing Basic login. Origin rejects missing/invalid JWT even if the edge policy is wrong. Confirm unauthorized requests cannot reach status/actions and public homepage remains open. SSH fallback remains available at http://127.0.0.1:8081/ through SSH forwarding. No password or JWT should be pasted in chat. Disable MTK_ADMIN_WEB and restart public service to close web admin. Long publication may exceed proxy/edge timeouts; inspect DB status and backups before retrying. Cloudflare configuration is manual, not performed by this code.

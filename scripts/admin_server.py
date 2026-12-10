@@ -265,5 +265,5 @@ if __name__=="__main__":
         raise SystemExit("MTK_ADMIN_PASSWORD must be at least 32 characters")
     server=ThreadingHTTPServer(("127.0.0.1",PORT),Handler)
     server.password=password
-    print("Multitek Admin: http://127.0.0.1:8081 (SSH only)",flush=True)
+    print("Multitek Admin: http://127.0.0.1:8081 (loopback only)",flush=True)
     server.serve_forever()

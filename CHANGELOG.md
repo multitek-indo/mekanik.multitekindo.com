@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.4] — 2026-12-10
+- Optional same-host `/admin/` gateway, fail-closed Cloudflare Access JWT validation and retained backend Basic authentication. Fixed route allowlist, CSRF validation, no-store, local SSH fallback. No indexer changes.
+
 ## [0.4.3] — 2026-12-10
 - Separate loopback-only authenticated admin dashboard; monitoring of server, checkpoint, OCR and snapshots; guarded backup and full-index publication with explicit confirmation. Private SSH tunnel deployment and regression tests. Public server does not serve admin files. No indexer changes.
 
