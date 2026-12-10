@@ -38,7 +38,12 @@ def find_boxes(lines,q,width,height):
                 # Exact code, including split printed forms such as E - 07.
                 for count in range(1,min(4,len(line)-i)+1):
                     text=" ".join(w[0] for w in line[i:i+count])
-                    if any(m.normalized(x.group(1)+x.group(2))==target for x in m.CODE.finditer(text)):
+                    # The matched code must actually begin in the first
+                    # selected word and end in the last selected word.
+                    # Otherwise "E007 E - 07" could highlight E007 too.
+                    first_end=len(line[i][0])
+                    last_start=len(text)-len(line[i+count-1][0])
+                    if any(x.start()<first_end and x.end()>last_start and m.normalized(x.group(1)+x.group(2))==target for x in m.CODE.finditer(text)):
                         n=count
                         break
             elif term_set.intersection(tokens(line[i][0])):
@@ -55,12 +60,24 @@ def find_boxes(lines,q,width,height):
             i+=n
     return boxes
 
-def parse_bbox(raw,q):
+def page_dimensions(raw):
+    """MediaBox dimensions in displayed orientation (Poppler raster default)."""
+    text=raw.decode("utf-8",errors="replace")
+    size=re.search(r"^Page(?:[ \t]+\d+)?[ \t]+size:[ \t]+([0-9.]+)[ \t]+x[ \t]+([0-9.]+)[ \t]+pts",text,re.M)
+    rotate=re.search(r"^Page(?:[ \t]+\d+)?[ \t]+rot:[ \t]+(-?\d+)",text,re.M)
+    if not size or not rotate:raise ValueError("Page orientation unavailable")
+    w,h=map(float,size.groups())
+    if not all(math.isfinite(x) and x>0 for x in (w,h)):raise ValueError("Invalid page size")
+    rot=int(rotate.group(1))%360
+    if rot not in (0,90,180,270):raise ValueError("Unsupported rotation")
+    return (h,w) if rot in (90,270) else (w,h)
+
+def parse_bbox(raw,q,dimensions=None):
     if len(raw)>8*1024*1024:raise ValueError("Page layout too large")
     root=ET.fromstring(raw)
     page=next(iter(root.iter("{*}page")),None)
     if page is None:return {"boxes":[],"ratio":0,"method":"unavailable"}
-    width,height=float(page.attrib["width"]),float(page.attrib["height"])
+    width,height=dimensions or (float(page.attrib["width"]),float(page.attrib["height"]))
     lines=[]
     for line in page.iter("{*}line"):
         words=[]
@@ -106,7 +123,8 @@ def highlight(doc_id,page,q,root,db):
             return result.stdout
         try:
             raw=run(["pdftotext","-f",str(page),"-l",str(page),"-bbox-layout",source,"-"],5,pass_fds=(fd,))
-            data=parse_bbox(raw,q)
+            info=run(["pdfinfo","-f",str(page),"-l",str(page),source],4,pass_fds=(fd,))
+            data=parse_bbox(raw,q,page_dimensions(info))
         except (ValueError,ET.ParseError,subprocess.SubprocessError,OSError):
             data={"boxes":[],"ratio":0,"method":"unavailable"}
         if not data["boxes"]:

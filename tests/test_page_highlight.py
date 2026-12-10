@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from page_highlight import parse_bbox,parse_tsv,find_boxes
+from page_highlight import parse_bbox,parse_tsv,find_boxes,page_dimensions
 
 class HighlightTest(unittest.TestCase):
     def test_native_exact_word_and_coordinates(self):
@@ -15,3 +15,9 @@ class HighlightTest(unittest.TestCase):
     def test_ocr_geometry(self):
         raw=b'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n5\t1\t1\t1\t1\t1\t10\t20\t30\t10\t94\tresistor\n5\t1\t1\t1\t1\t2\t50\t20\t30\t10\t10\tresistor\n'
         self.assertEqual(parse_tsv(raw,"resistor",100,200),{"boxes":[[.1,.1,.4,.15]],"ratio":2.0,"method":"ocr"})
+
+    def test_rotated_page_dimensions_match_rendered_orientation(self):
+        info=b"Page    2 size:  600 x 400 pts\nPage    2 rot:   90\n"
+        self.assertEqual(page_dimensions(info),(400.0,600.0))
+        raw=b'<html><page width="600" height="400"><line><word xMin="300" yMin="450" xMax="320" yMax="500">resistor</word></line></page></html>'
+        self.assertEqual(parse_bbox(raw,"resistor",page_dimensions(info))["boxes"],[[.75,.75,.8,.833333]])

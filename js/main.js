@@ -175,7 +175,7 @@ function updateReader(){
    slot.node.style.setProperty("--page-ratio",img.naturalWidth/img.naturalHeight);
    slot.paper.style.aspectRatio=img.naturalWidth+" / "+img.naturalHeight;
    img.hidden=false;slot.note.hidden=true;slot.image=img;slot.state="loaded";s.loaded.add(k);
-   restoreAnchor(a);paintMarks(s,k);if(s.hits[s.hit]?.page===k)focusMark(s);
+   restoreAnchor(a);paintMarks(s,k);if(s.focusPending&&s.hits[s.hit]?.page===k)focusMark(s);
   }else{
    img.remove();slot.state="error";slot.note.textContent=errorMessage||("Halaman "+k+" gagal dimuat.");
    const retry=el("button","Coba lagi","secondary");retry.type="button";
@@ -227,7 +227,7 @@ function openReader(x,grantUntil){
 
  if(/^[a-f0-9]{64}$/.test(x.id)){event("manual/"+x.id);recent=[x.id,...recent.filter(id=>id!==x.id)].slice(0,100);saveLocal("mtk-recent-v1",recent);}
  $("pdf-consult").href=wa("Halo Multitek, saya sedang membaca "+x.title+" ("+x.brand+" "+x.model+"). Mohon bantuan teknis. Sumber: Mechanic Hub");$("pdf-share").textContent="Bagikan";
- const s={doc:x,grantUntil,page:1,zoom:100,fit:matchMedia("(max-width: 700px)").matches?"width":"page",slots:[],loaded:new Set(),hits:[],hit:-1,seq:0,anchor:null,markQuery:"",markCache:new Map(),markIndex:0,markSeq:0,markAbort:null};
+ const s={doc:x,grantUntil,page:1,zoom:100,fit:matchMedia("(max-width: 700px)").matches?"width":"page",slots:[],loaded:new Set(),hits:[],hit:-1,seq:0,anchor:null,markQuery:"",markCache:new Map(),markIndex:0,markSeq:0,markAbort:null,focusPending:false};
  if(reader&&reader.abort)reader.abort.abort();if(reader&&reader.pageAbort)reader.pageAbort.abort();if(reader&&reader.markAbort)reader.markAbort.abort();
  reader=s;dialog.classList.remove("reader-focus");$("pdf-focus-exit").hidden=true;$("pdf-focus").setAttribute("aria-pressed","false");content.replaceChildren();
  $("pdf-zoom").textContent="100%";$("pdf-title").textContent=x.title;
@@ -286,6 +286,7 @@ function focusMark(s){
   return;
  }
  const mark=slot.marks?.children[s.markIndex];if(!mark)return;
+ s.focusPending=false;
  const a=mark.getBoundingClientRect(),b=content.getBoundingClientRect();
  content.scrollTop+=a.top-b.top-(content.clientHeight-a.height)/2;
  if(a.left<b.left||a.right>b.right)content.scrollLeft+=a.left-b.left-(content.clientWidth-a.width)/2;
@@ -318,7 +319,7 @@ async function loadMarks(s,page,fromEnd=false){
 }
 function selectHit(i,fromEnd=false){
  const s=reader;if(!s||i<0||i>=s.hits.length)return;
- const old=s.hits[s.hit]?.page;s.hit=i;s.markIndex=0;const hit=s.hits[i];if(old&&old!==hit.page)paintMarks(s,old);
+ const old=s.hits[s.hit]?.page;s.hit=i;s.markIndex=0;s.focusPending=true;const hit=s.hits[i];if(old&&old!==hit.page)paintMarks(s,old);
  $("pdf-find-results").value=String(i);
  $("pdf-hitbar").hidden=false;$("pdf-find-details").hidden=false;
  $("pdf-find-excerpt").textContent=hit.excerpt;
@@ -327,15 +328,16 @@ function selectHit(i,fromEnd=false){
 function stepHit(delta){
  const s=reader,hit=s?.hits[s.hit];if(!hit)return;
  const data=s.markCache.get(hit.page),next=s.markIndex+delta;
- if(data&&next>=0&&next<data.boxes.length){s.markIndex=next;markStatus(s);focusMark(s);return;}
+ if(data&&next>=0&&next<data.boxes.length){s.markIndex=next;s.focusPending=true;markStatus(s);focusMark(s);return;}
  selectHit(s.hit+delta,delta<0);
 }
 $("pdf-find-prev").onclick=()=>stepHit(-1);
 $("pdf-find-next").onclick=()=>stepHit(1);
 $("pdf-find-results").onchange=e=>selectHit(Number(e.target.value));
+$("pdf-find-q").addEventListener("input",()=>{if(reader&&!$("pdf-find-q").value.trim()&&reader.markQuery)$("pdf-find-form").dispatchEvent(new Event("submit",{cancelable:true}));});
 $("pdf-find-form").onsubmit=async e=>{
  e.preventDefault();const s=reader,q=$("pdf-find-q").value.trim();if(!s)return;
- if(s.abort)s.abort.abort();if(s.markAbort)s.markAbort.abort();s.markSeq++;s.markCache.clear();s.markQuery=q;s.markIndex=0;
+ if(s.abort)s.abort.abort();if(s.markAbort)s.markAbort.abort();s.markSeq++;s.markCache.clear();s.markQuery=q;s.markIndex=0;s.focusPending=false;
  for(const slot of s.slots){slot.marks?.remove();slot.marks=null;}
  const abort=new AbortController();s.abort=abort;const seq=++s.seq;
  for(const hit of s.hits)s.slots[hit.page-1].node.classList.remove("reader-match");

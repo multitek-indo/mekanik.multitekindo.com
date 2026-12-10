@@ -155,7 +155,7 @@ function createServer({access=createAccess()}={}){
    if(res.destroyed){done();return;}
    if(!start||access.indexRevision()!==start){done();return json(res,503,{error:"Index changed; retry"});}
    if(accessDenied(req,res,id)){done();return;}
-   execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts/page_highlight.py"),id,page,q],{timeout:30000,maxBuffer:256*1024,windowsHide:true,env:{...process.env,OMP_THREAD_LIMIT:"1"}},(err,out)=>{
+   execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts/page_highlight.py"),id,page,q],{timeout:35000,maxBuffer:256*1024,windowsHide:true,env:{...process.env,OMP_THREAD_LIMIT:"1"}},(err,out)=>{
     done();if(res.destroyed)return;
     if(err)return json(res,err.code===2?404:503,{error:"Highlight unavailable"});
     if(access.indexRevision()!==start)return json(res,503,{error:"Index changed; retry"});
