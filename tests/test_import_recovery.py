@@ -19,10 +19,16 @@ class RecoveryImportTest(unittest.TestCase):
             old=root/"JACK/A4/Instruction";old.mkdir(parents=True)
             (old/"existing.pdf").write_bytes(b"%PDF-1.4\nold")
             (folder/"existing.pdf").write_bytes(raw+b"changed")
-            with patch.object(r,"recovery_roots",return_value={"JACK":(source,Path("JACK"))}),patch.object(r.a,"MOUNT",base),patch.object(r,"known",return_value=(set(),set())),patch.object(r,"validate",return_value=True):
+            with patch.object(r,"recovery_roots",return_value={"JACK":(source,Path("JACK"))}),patch.object(r.a,"MOUNT",base),patch.object(r,"known",side_effect=lambda: (set(),set())),patch.object(r,"validate",return_value=True):
                 plan=r.plan(root,"JACK")
                 self.assertEqual(len(plan["documents"]),1)
                 self.assertEqual({x["reason"] for x in plan["skipped"]},{"duplicate_same_model","replacement_required"})
+                # A genuine duplicate introduced after planning must still block import.
+                candidate=plan["documents"][0]
+                with patch.object(r,"known",side_effect=lambda: (set(),{r.scope(candidate["path"],candidate["sha256"])})):
+                    with self.assertRaisesRegex(ValueError,"Duplicate now exists"):
+                        r.apply(root,plan)
+                self.assertFalse((root/candidate["path"]).exists())
                 rows=r.apply(root,plan)
                 self.assertEqual((root/rows[0]["path"]).read_bytes(),raw)
                 self.assertEqual((old/"existing.pdf").read_bytes(),b"%PDF-1.4\nold")
