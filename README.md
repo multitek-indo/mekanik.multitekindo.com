@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.6.0
+# Multitek Mechanic Hub — v0.6.1
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -82,3 +82,6 @@ Default lazy sequential cover previews with one retry, cover/title open the exis
 Indonesian descriptive metadata labels for recognized CJK titles with original titles preserved; localized search aliases; company/service profile and share portal action; mobile catalog refinements; online app manifest (browser support varies, no offline PDF or service worker). Server-rendered directory/brand/model landing pages, stable hashed keys, canonical metadata, filtered catalog links and sitemap entries. Read-only index unchanged; explicit SQLite connection closing in manual CLI and legacy test. No fabricated portfolio, AI model, or CRM integration.
 
 Private manual lead register in Admin Center: record received consultations, company/workshop, machine, need, source, status, follow-up date and minimal notes. No public lead endpoint, no automatic WhatsApp collection, no required visitor registration. Version-checked edits and deletion; separate database included in subsequent scheduled backup sets. No TosBot synchronization.
+
+## v0.6.1 direct channel conversion
+Direct WhatsApp, company website and YouTube links. Remove manual lead form from dashboard, retain existing data and backups. Optional message preparation.

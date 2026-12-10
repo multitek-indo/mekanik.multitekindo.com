@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.6.1] — 2026-12-10
+- Prioritize direct contact and remove manual lead form from dashboard.
+
 ## [0.6.0] — 2026-12-10
 - Indonesian descriptive labels preserving source titles, discoverable brand/model directory and filtered catalog links, mobile refinements, app manifest, Multitek services profile and share portal. Explicit SQLite closing in CLI and legacy test. No OCR/schema change.
 - Private manual lead register, pipeline status, follow-up date, source, optimistic edit/delete checks and scheduled backup inclusion.
