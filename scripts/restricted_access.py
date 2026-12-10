@@ -58,7 +58,7 @@ def open_index(path):
     return c
 
 def identity(row):
-    return [row[k] for k in ("brand","model","title","pages","missing")]
+    return [row[k] for k in ("brand","model","title","pages","missing","config")]
 
 def key(row):
     return row["id"]+":"+row["sha"]
@@ -74,7 +74,7 @@ def classify(policy,paths,terms):
         if not path.is_file(): continue
         with closing(open_index(path)) as c:
             c.execute("BEGIN")
-            rows=c.execute("SELECT id,sha,brand,model,title,pages,missing FROM docs").fetchall()
+            rows=c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs").fetchall()
             found=set()
             if terms:
                 # Exact FTS tokens / phrases; no wildcard or arbitrary SQL.
@@ -112,7 +112,7 @@ def handle(live,stage,work,action,data):
             path=sources[source];rows=[]
             if path.is_file():
                 with closing(open_index(path)) as c:
-                    rows=c.execute("SELECT id,sha,brand,model,title,pages,missing FROM docs ORDER BY brand,model,title").fetchall()
+                    rows=c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs ORDER BY brand,model,title").fetchall()
             result=[];locked=0;filtered=0
             for row in rows:
                 why=reasons(policy,row)
@@ -135,7 +135,7 @@ def handle(live,stage,work,action,data):
             if not isinstance(ident,str) or not isinstance(sha,str) or not ID.fullmatch(ident) or not ID.fullmatch(sha) or source not in sources:
                 raise ValueError("Invalid document")
             with closing(open_index(sources[source])) as c:
-                row=c.execute("SELECT id,sha,brand,model,title,pages,missing FROM docs WHERE id=? AND sha=?",(ident,sha)).fetchone()
+                row=c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs WHERE id=? AND sha=?",(ident,sha)).fetchone()
             if not row:raise ValueError("Document changed; reload")
             op=data.get("operation")
             mapping={"lock":("manual",sha,True),"unlock":("manual",sha,False),"cover_allow":("covers",sha,True),"cover_hide":("covers",sha,False),"ocr_reviewed":("verified_incomplete",key(row),True),"ocr_unreview":("verified_incomplete",key(row),False)}
@@ -169,3 +169,18 @@ def handle(live,stage,work,action,data):
             save(account_path,accounts)
             return {"saved":True}
         raise ValueError("Unknown action")
+
+def prepare_public_search(c,live):
+    """Connection-local allowlist, constructed before FTS result limits."""
+    if os.environ.get("MTK_PUBLIC_SEARCH")!="1":return
+    policy=load(live.with_name("document-access.json"),EMPTY)
+    c.execute("CREATE TEMP TABLE mtk_public_docs(id TEXT PRIMARY KEY)")
+    matches=set(policy["matches"]);manual=set(policy["manual"]);verified=set(policy["verified_incomplete"])
+    allowed=[]
+    for row in c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs"):
+        if policy["checked"].get(key(row))==identity(row) and row["sha"] not in matches and row["sha"] not in manual and (not row["missing"] or key(row) in verified):
+            allowed.append((row["id"],))
+    c.executemany("INSERT INTO mtk_public_docs VALUES(?)",allowed)
+
+def public_filter(c):
+    return bool(c.execute("SELECT 1 FROM sqlite_temp_master WHERE type='table' AND name='mtk_public_docs'").fetchone())

@@ -11,7 +11,7 @@ async function main(){
    const s=await request("/api/session");if(!s.ok)return {status:"session:"+s.status,ms:Date.now()-t};
    const c=s.headers.get("set-cookie").split(";")[0];
    const catalog=await request("/api/catalog",c);if(!catalog.ok)return {status:"catalog:"+catalog.status,ms:Date.now()-t};
-   const docs=(await catalog.json()).documents;if(!docs.length)return {status:"empty_catalog",ms:Date.now()-t};documents=docs.length;
+   const docs=(await catalog.json()).documents.filter(d=>!d.restricted);if(!docs.length)return {status:"no_public_documents",ms:Date.now()-t};documents=docs.length;
    const doc=docs[i%docs.length];
    const g=await request("/api/view/"+doc.id,c);if(!g.ok)return {status:"grant:"+g.status,ms:Date.now()-t};
    const r=await request("/api/page/"+doc.id+"/1",c);const data=Buffer.from(await r.arrayBuffer());

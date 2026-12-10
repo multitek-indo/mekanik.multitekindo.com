@@ -80,6 +80,8 @@ def find(c,live,root,mode,brand,model,queries):
     """Return only reviews whose exact source revision still exists and resolves."""
     if mode not in FIELDS or not path_for(live).is_file():
         return []
+    from restricted_access import public_filter
+    limited=public_filter(c)
     results=[]
     exact=CODE.fullmatch(queries[0].strip())
     with closing(sqlite3.connect(path_for(live).resolve().as_uri()+"?mode=ro",uri=True,timeout=.5)) as db:
@@ -88,6 +90,7 @@ def find(c,live,root,mode,brand,model,queries):
             AND (?='' OR code=?) ORDER BY reviewed_at DESC LIMIT 2000""",
             (mode,brand,key(queries[0]) if exact else "",key(queries[0]) if exact else ""))
         for r in rows:
+            if limited and not c.execute("SELECT 1 FROM mtk_public_docs WHERE id=?",(r["doc_id"],)).fetchone():continue
             doc=c.execute("SELECT * FROM docs WHERE id=? AND sha=?",(r["doc_id"],r["sha"])).fetchone()
             if not doc or r["page"]>doc["pages"] or (model and m.normalized(model) not in m.normalized(doc["model"]+" "+doc["title"])):
                 continue

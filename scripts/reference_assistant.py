@@ -76,7 +76,9 @@ def main():
         plan(args.question,args.mode)
     except ValueError as e:
         m.emit({"invalid":str(e)});return
+    from restricted_access import prepare_public_search
     with closing(m.connect_read(live)) as c:
+        prepare_public_search(c,live)
         m.emit(answer(c,live,m.root_path(os.environ.get("MTK_MANUAL_ROOT")),args.question,args.brand,args.model,args.mode))
 if __name__=="__main__":
     main()

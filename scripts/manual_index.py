@@ -269,10 +269,12 @@ def search(c, q, brand, model=""):
     if not brand.strip() or not q.strip() or len(q)>100 or len(brand)>100 or len(model)>160:
         raise ValueError("Brand and code/keyword are required")
     match, is_code = match_query(q)
+    from restricted_access import public_filter
+    acl=" AND d.id IN (SELECT id FROM mtk_public_docs)" if public_filter(c) else ""
     rows = c.execute("""SELECT d.*,p.page,p.body,p.method FROM page_fts p
         JOIN docs d ON d.id=p.doc_id WHERE page_fts MATCH ? AND d.brand=?
         AND (? = '' OR instr(lower(d.model || ' ' || d.title),lower(?)) > 0)
-        ORDER BY bm25(page_fts),d.title,CAST(p.page AS INTEGER) LIMIT 30""",(match,brand,model.strip(),model.strip()))
+        """+acl+""" ORDER BY bm25(page_fts),d.title,CAST(p.page AS INTEGER) LIMIT 30""",(match,brand,model.strip(),model.strip()))
     results=[]
     model = normalized(model).strip()
     for r in rows:

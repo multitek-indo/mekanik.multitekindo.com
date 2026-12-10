@@ -12,10 +12,10 @@ class RestrictedTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             live=Path(d)/"manuals.sqlite"
             with closing(sqlite3.connect(live)) as c:
-                c.executescript("CREATE TABLE docs(id,sha,brand,model,title,pages,missing); CREATE VIRTUAL TABLE page_fts USING fts5(doc_id UNINDEXED,body);")
+                c.executescript("CREATE TABLE docs(id,sha,brand,model,title,pages,missing,config); CREATE VIRTUAL TABLE page_fts USING fts5(doc_id UNINDEXED,body);")
                 for n,body,missing in ((1,"Replace U17 diode",0),(2,"U170 setting",0),(3,"No text",1)):
                     k=str(n)*64
-                    c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?)",(k,k,"JACK","A4","Manual "+str(n),3,missing))
+                    c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)",(k,k,"JACK","A4","Manual "+str(n),3,missing,"ocr-v1"))
                     c.execute("INSERT INTO page_fts VALUES(?,?)",(k,body))
                 c.commit()
             stage=Path(d)/"stage";work=Path(d)/"work"
@@ -26,6 +26,10 @@ class RestrictedTest(unittest.TestCase):
             self.assertEqual(x["locked"],2)
             self.assertEqual(x["rows"][0]["reasons"],["Keyword"])
             self.assertEqual(x["rows"][1]["reasons"],[])
+            from unittest.mock import patch
+            with patch.dict("os.environ",{"MTK_PUBLIC_SEARCH":"1"}),closing(a.open_index(live)) as c:
+                a.prepare_public_search(c,live)
+                self.assertEqual([r[0] for r in c.execute("SELECT id FROM mtk_public_docs")],["2"*64])
             a.handle(live,stage,work,"document",{"source":"live","id":"2"*64,"sha":"2"*64,"operation":"lock","confirmed":True})
             self.assertEqual(a.handle(live,stage,work,"list",{})["locked"],3)
     def test_account_hash_and_revoke(self):

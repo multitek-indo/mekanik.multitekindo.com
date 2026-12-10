@@ -257,7 +257,9 @@ if __name__=="__main__":
     import technical_reviews as reviews
     import sqlite3
     live=Path(os.environ.get("MTK_INDEX_DB",str(m.DEFAULT_DB)))
+    from restricted_access import prepare_public_search
     with closing(m.connect_read(live)) as c:
+        prepare_public_search(c,live)
         result=search(c,a.q,a.brand,a.model,a.mode)
         result["reviewed_results"]=[]
         if reviews.path_for(live).is_file():

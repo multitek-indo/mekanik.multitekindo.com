@@ -60,5 +60,8 @@ if __name__=="__main__":
     p.add_argument("--brand",required=True)
     p.add_argument("--model",default="")
     a=p.parse_args()
-    with closing(m.connect_read(Path(os.environ.get("MTK_INDEX_DB",str(m.DEFAULT_DB))))) as c:
+    live=Path(os.environ.get("MTK_INDEX_DB",str(m.DEFAULT_DB)))
+    from restricted_access import prepare_public_search
+    with closing(m.connect_read(live)) as c:
+        prepare_public_search(c,live)
         m.emit(search(c,a.q,a.brand,a.model))

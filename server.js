@@ -7,8 +7,8 @@ const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","da
 const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp",".webmanifest":"application/manifest+json; charset=utf-8"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
 const queryWork=workQueue({workers:6,maxPending:160,maxWait:25000});
-function query(args,cb,script="manual_index.py",timeout=10000){
- queryWork(done=>execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts",script),...args],{timeout,maxBuffer:8*1024*1024,windowsHide:true},(err,out)=>{done();if(err)return cb(err);let data;try{data=JSON.parse(out);}catch(e){return cb(e);}cb(null,data);}),cb);
+function query(args,cb,script="manual_index.py",timeout=10000,publicSearch=false){
+ queryWork(done=>execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts",script),...args],{timeout,maxBuffer:8*1024*1024,windowsHide:true,env:{...process.env,MTK_PUBLIC_SEARCH:publicSearch?"1":"0"}},(err,out)=>{done();if(err)return cb(err);let data;try{data=JSON.parse(out);}catch(e){return cb(e);}cb(null,data);}),cb);
 }
 let cacheBytes=0;
 const renderCache=new Map(), CACHE_MAX=128*1024*1024, renderWork=workQueue({workers:4,lowWorkers:2,maxPending:128,maxWait:45000});
@@ -65,8 +65,8 @@ function createServer({access=createAccess()}={}){
  function accessDenied(req,res,id){if(access.canRead(req,id))return false;const d=access.classification(id);json(res,d.exists?403:404,{error:d.exists?"member_required":"Document unavailable"});return true;}
  function protectedResult(req,res,start,result,callback){if(!start||access.indexRevision()!==start)return json(res,503,{error:"Index changed; retry"});const filtered=access.filter(req,result);callback(filtered);}
  const readCatalog=catalogCache(()=>process.env.MTK_INDEX_DB,cb=>query(["catalog"],cb));
- let lastCatalog=null,catalogBody="";
- function remember(data){if(data===lastCatalog)return;lastCatalog=data;catalogBody=JSON.stringify(data);catalogMeta.clear();for(const doc of data.documents||[])if(/^[a-f0-9]{64}$/.test(doc.id))catalogMeta.set(doc.id,doc);}
+ let lastCatalog=null;
+ function remember(data){if(data===lastCatalog)return;lastCatalog=data;catalogMeta.clear();for(const doc of data.documents||[])if(/^[a-f0-9]{64}$/.test(doc.id))catalogMeta.set(doc.id,doc);}
  function sendText(req,res,body,type){res.writeHead(200,{"Content-Type":type,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"});res.end(req.method==="HEAD"?undefined:body);}
  const server=http.createServer((req,res)=>{
  let url,file;try{url=new URL(req.url,"http://localhost");file=decodeURIComponent(url.pathname).replace(/^\//,"")||"index.html";}catch{res.writeHead(400);return res.end("Bad request");}
@@ -106,7 +106,7 @@ function createServer({access=createAccess()}={}){
     if(err)return json(res,503,{error:"Reference assistant unavailable"});
     if(result.invalid)return json(res,400,result);
     return protectedResult(req,res,start,result,filtered=>{analytics.record("assistant");analytics.search(filtered.mode,filtered.query,filtered);json(res,200,filtered);});
-   },"reference_assistant.py");
+   },"reference_assistant.py",10000,!access.member(req));
   });return;
  }
  if(!["GET","HEAD"].includes(req.method)){res.writeHead(405);return res.end();}
@@ -132,17 +132,17 @@ function createServer({access=createAccess()}={}){
   if(err&&process.env.MTK_INDEX_DB){res.setHeader("Retry-After","60");return json(res,503,{error:"Sitemap temporarily unavailable"});}
   sendText(req,res,seo.sitemap(err?[]:data.documents||[]),"application/xml; charset=utf-8");
  });
- if(file==="api/catalog"){if(blocked(req,res,"catalog"))return;return readCatalog((err,data)=>{if(err)return json(res,503,{error:"Index unavailable"});remember(data);return json(res,200,{documents:data.documents.map(access.annotate)});});}
+ if(file==="api/catalog"){if(blocked(req,res,"catalog"))return;return readCatalog((err,data)=>{if(err)return json(res,503,{error:"Index unavailable"});remember(data);return sendText(req,res,access.catalog(data),"application/json; charset=utf-8");});}
  if(file==="api/technical"){
   const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"",mode=url.searchParams.get("mode")||"";
   if(!["errors","parameters"].includes(mode)||!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter mode, brand and code/keyword"});
   if(blocked(req,res,"search"))return;
-  const start=access.indexRevision();return query(["--mode="+mode,"--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Technical search unavailable"});return protectedResult(req,res,start,data,filtered=>{if(req.method==="GET")analytics.search(mode,q,filtered);json(res,200,filtered);});},"technical_tables.py");
+  const start=access.indexRevision();return query(["--mode="+mode,"--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Technical search unavailable"});return protectedResult(req,res,start,data,filtered=>{if(req.method==="GET")analytics.search(mode,q,filtered);json(res,200,filtered);});},"technical_tables.py",10000,!access.member(req));
  }
  if(file==="api/search"){const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"";
  if(!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter brand and code/keyword"});
  if(blocked(req,res,"search"))return;
- const start=access.indexRevision();return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Search unavailable"});return protectedResult(req,res,start,data,filtered=>{if(req.method==="GET")analytics.search("reference",q,filtered);json(res,200,filtered);});},"search_technical.py");}
+ const start=access.indexRevision();return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Search unavailable"});return protectedResult(req,res,start,data,filtered=>{if(req.method==="GET")analytics.search("reference",q,filtered);json(res,200,filtered);});},"search_technical.py",10000,!access.member(req));}
  const docSearch=/^api\/document\/([a-f0-9]{64})\/search$/.exec(file);
  if(docSearch){
   const q=url.searchParams.get("q")||"";
