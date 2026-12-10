@@ -61,11 +61,11 @@ function createServer(){
   if(req.method!=="POST"||req.headers.origin!=="https://mekanik.multitekindo.com"||url.search||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"])return json(res,403,{error:"Invalid request"});
   const length=Number(req.headers["content-length"]||0);
   if(!Number.isInteger(length)||length<1||length>4096)return json(res,413,{error:"Question too large"});
-  let body="",bytes=0,aborted=false;req.setTimeout(10000,()=>req.destroy());
-  req.on("data",chunk=>{bytes+=chunk.length;if(bytes>4096){aborted=true;req.destroy();}else body+=chunk.toString("utf8");});
+  const chunks=[];let bytes=0,aborted=false;req.setTimeout(10000,()=>req.destroy());
+  req.on("data",chunk=>{bytes+=chunk.length;if(bytes>4096){aborted=true;req.destroy();}else chunks.push(chunk);});
   req.on("end",()=>{
    if(aborted)return;
-   let data;try{data=JSON.parse(body);}catch{return json(res,400,{error:"Invalid JSON"});}
+   let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return json(res,400,{error:"Invalid JSON"});}
    if(!data||Object.keys(data).sort().join(",")!=="brand,mode,model,question"||Object.values(data).some(x=>typeof x!=="string")||!["auto","errors","parameters","reference"].includes(data.mode)||!data.brand.trim()||data.brand.length>100||data.model.length>160||!data.question.trim()||data.question.length>300)return json(res,400,{error:"Invalid question"});
    query(["--mode="+data.mode,"--question="+data.question,"--brand="+data.brand,"--model="+data.model],(err,result)=>{
     if(err)return json(res,503,{error:"Reference assistant unavailable"});
