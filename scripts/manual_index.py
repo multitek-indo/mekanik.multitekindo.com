@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only source PDFs; private SQLite snapshot and evidence search."""
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -320,7 +321,7 @@ def main():
     elif a.action=="index":
         emit(build(root_path(a.root),a.approval,a.db,a.ocr,a.lang))
     else:
-        with connect_read(a.db) as c:
+        with closing(connect_read(a.db)) as c:
             if a.action=="catalog": emit(catalog(c))
             elif a.action=="search": emit(search(c,a.q,a.brand,a.model))
             else: emit(resolve(c,root_path(a.root),a.id))

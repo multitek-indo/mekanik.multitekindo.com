@@ -20,17 +20,24 @@ const MTK=(()=>{
  const m=s.match(/\b(?:DDL|DLN|DNU|AMS|APW|LBH|LK|MO|MF|MH|LU|LH|BAS|KE|BE|HE|RH|S|T|DA|UF|SL|Z|JK)[- _]?\d{3,5}[A-Z]{0,3}\d{0,2}\b/);
  return m?{name:m[0].replace(/[ _]/g,"-"),source:"judul"}:{name:"Model belum diketahui",source:"unknown"};
  }
+ const TYPE_ID={"Parts Book":"Katalog suku cadang","Engineering Manual":"Panduan engineering","Service Manual":"Panduan servis","Control Box / Parameter":"Panduan control box / parameter","Technical Training":"Materi pelatihan teknis","Product Catalogue":"Katalog produk","Instruction Manual":"Panduan penggunaan"};
+ function manualLabel(x){
+  const type=documentType(x),model=modelLabel(x),original=String(x.title||"");
+  if(!/[\u3400-\u9fff\u3040-\u30ff]/u.test(original)||!TYPE_ID[type]||model.source==="unknown")return {title:original,original:"",type:TYPE_ID[type]||type};
+  // Descriptive metadata label, not a translation of the original document.
+  return {title:[x.brand,model.name,TYPE_ID[type]].filter(Boolean).join(" · "),original,type:TYPE_ID[type]};
+ }
  function catalogRows(list,{q="",brand="",model="",type="",sort="brand"}={}){
  const terms=q.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
  const compact=s=>String(s).normalize("NFKC").toLowerCase().replace(/[\s_-]+/g,"");
  const rows=list.filter(x=>{
   if(brand&&x.brand!==brand||model&&x.displayModel!==model||type&&x.docType!==type)return false;
-  const hay=[x.title,x.brand,x.displayModel,x.docType].join(" ").normalize("NFKC").toLowerCase();
+  const hay=[x.title,x.brand,x.displayModel,x.docType,x.displayTitle,x.typeLabel].join(" ").normalize("NFKC").toLowerCase();
   return terms.every(t=>hay.includes(t)||compact(hay).includes(compact(t)));
  });
  const cmp=(a,b)=>String(a).localeCompare(String(b),"id",{numeric:true,sensitivity:"base"});
  return rows.sort((a,b)=>sort==="title"?cmp(a.title,b.title):sort==="pages"?b.pages-a.pages||cmp(a.title,b.title):cmp(a.brand,b.brand)||cmp(a.displayModel,b.displayModel)||cmp(a.title,b.title));
  }
- return {ohm,smd,cap,filter,fmt,repairMessage,plainClick,publicUrl,documentType,modelLabel,catalogRows};
+ return {ohm,smd,cap,filter,fmt,repairMessage,plainClick,publicUrl,documentType,modelLabel,manualLabel,catalogRows};
 })();
 if(typeof module!=="undefined")module.exports=MTK;

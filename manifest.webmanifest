@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Multitek Mechanic Hub",
+  "short_name": "Multitek",
+  "description": "Referensi teknisi garment Indonesia",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f6f8",
+  "theme_color": "#173d50",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/assets/emblem.webp",
+      "sizes": "any",
+      "type": "image/webp"
+    }
+  ]
+}

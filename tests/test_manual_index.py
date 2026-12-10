@@ -1,4 +1,5 @@
 import importlib.util
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,7 +46,7 @@ class IndexTests(unittest.TestCase):
             with patch.object(m.shutil,"which",return_value="/fake"),patch.object(m,"extract",return_value=iter([(1,"E-07 fixture","text")])):
                 result=m.build(root,review,db)
             self.assertEqual(result["documents"],1)
-            with m.connect_read(db) as c:
+            with closing(m.connect_read(db)) as c:
                 doc=m.catalog(c)["documents"][0]
                 self.assertNotIn("rel",doc)
                 self.assertEqual(m.resolve(c,root,doc["id"])["path"],str(p))

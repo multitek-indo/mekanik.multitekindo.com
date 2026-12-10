@@ -2,8 +2,8 @@
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFile}=require("node:child_process");
 const {gateway}=require("./js/admin_gateway");
 const {createAnalytics}=require("./js/analytics"),seo=require("./js/seo");
-const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","assets/emblem.webp"]);
-const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp"};
+const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","assets/emblem.webp","manifest.webmanifest"]);
+const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp",".webmanifest":"application/manifest+json; charset=utf-8"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
 let active=0;
 function query(args,cb,script="manual_index.py"){if(active>=4)return cb(new Error("busy"));active++;execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts",script),...args],{timeout:10000,maxBuffer:8*1024*1024,windowsHide:true},(err,out)=>{active--;if(err)return cb(err);try{cb(null,JSON.parse(out));}catch(e){cb(e);}});}
@@ -83,6 +83,14 @@ function createServer(){
   if(req.method==="GET")analytics.record("page","manual-detail");
   sendText(req,res,seo.detail(data.document),"text/html; charset=utf-8");
  },"seo_catalog.py");
+ const directory=/^(?:directory|(?:brand|model)\/[a-f0-9]{64})$/.test(file);
+ if(directory)return query(["catalog"],(err,data)=>{
+  if(err)return json(res,503,{error:"Directory unavailable"});
+  const html=seo.directory(data.documents||[],file);
+  if(!html)return json(res,404,{error:"Directory not found"});
+  if(req.method==="GET")analytics.record("page","directory");
+  sendText(req,res,html,"text/html; charset=utf-8");
+ });
  if(file==="sitemap.xml")return query(["catalog"],(err,data)=>{
   // Keep the homepage discoverable if the index is temporarily unavailable.
   sendText(req,res,seo.sitemap(err?[]:data.documents||[]),"application/xml; charset=utf-8");
