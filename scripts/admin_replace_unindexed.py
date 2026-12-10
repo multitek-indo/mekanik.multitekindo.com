@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import secrets
 import sqlite3
@@ -227,6 +226,8 @@ def room(size,new_size):
             total+=os.fstat(f.fileno()).st_size
     require(total+size<=MAX_VAULT and shutil.disk_usage(VAULT).free>=size+RESERVE,"Insufficient private backup capacity")
     require(shutil.disk_usage(ROOT).free>=new_size+RESERVE,"Insufficient source storage")
+    if ROOT.stat().st_dev==VAULT.stat().st_dev:
+        require(shutil.disk_usage(ROOT).free>=size+new_size+RESERVE,"Insufficient shared-filesystem capacity")
 
 def replace_from(src,dfd,name,tx,sha,size,meta,current_sha,current_sig):
     tmp=".multitek-replacement-"+tx
@@ -275,7 +276,7 @@ def apply(brand,rel,report_sha,confirmed,preview=False):
                  "old_sha":old["sha"],"new_sha":new["sha"],"old_metadata":meta,
                  "report_sha":report_sha,"created_at":datetime.now(timezone.utc).isoformat()}
             write_journal(folder,obj)
-            replacement_meta={"uid":0,"gid":pwd.getpwnam("mekanik").pw_gid,"mode":0o640}
+            replacement_meta={k:meta[k] for k in ("uid","gid","mode")}
             replace_from(recovery,dfd,dname,tx,new["sha"],new["signature"][0],replacement_meta,old["sha"],old["signature"])
             with read_file(dfd,dname) as active:
                 require(fingerprint(active)["sha"]==new["sha"],"Replacement verification failed")
