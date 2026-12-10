@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.6.3] — 2026-12-10
+- Remove duplicate footer and SEO channel buttons, simplify contact page, improve mobile CTA grid, reviewed-result consultation and temporary sitemap failure handling.
+
 ## [0.6.2] — 2026-12-10
 - Fluid desktop public/admin layout, wide-screen two-column catalog, metadata revision cache, debounced filtering, retry and more visible direct channels on SEO pages.
 

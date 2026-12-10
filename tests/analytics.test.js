@@ -25,3 +25,9 @@ test("SEO manual landing retains reading link and Multitek consultation",()=>{co
 test("Brand and model directories use stable scoped keys, escaped labels and canonical source links",()=>{const a={id:"a".repeat(64),brand:"JACK",model:"1790G",title:"Manual <script>",pages:3},b={...a,id:"b".repeat(64),brand:"BROTHER"};const g=seo.groups([a,b]);assert.equal(g.brands.size,2);assert.equal(g.models.size,2);const key=[...g.models.keys()][0],html=seo.directory([a,b],"model/"+key);assert.ok(html.includes("/manual/"+a.id));assert.ok(!html.includes("/manual/"+b.id));assert.ok(html.includes("&lt;script&gt;"));assert.ok(seo.sitemap([a,b]).includes("/model/"+key));assert.equal(seo.directory([a,b],"brand/"+"0".repeat(64)),null);});
 
 test("Outbound channel recognition is restricted to official links",()=>{const {classify}=require("../js/outbound");assert.equal(classify("https://wa.me/62818292047?text=hello","landing"),"whatsapp/landing");assert.equal(classify("https://multitekindo.com/"),"company");assert.equal(classify("https://www.youtube.com/@MultitekIndonesia"),"youtube");assert.equal(classify("https://multitekindo.com.example.org/"),null);assert.equal(classify("https://www.youtube.com/@other"),null);});
+
+test("SEO landing has one direct contact group and original source title",()=>{
+ const id="a".repeat(64),d={id,title:"杰克1790G 使用说明-中英文 (2020-01)",brand:"JACK",model:"1790G",pages:3};
+ const html=seo.detail(d);assert.equal((html.match(/https:\/\/wa\.me\/62818292047/g)||[]).length,1);assert.equal((html.match(/https:\/\/www\.youtube\.com\/@MultitekIndonesia/g)||[]).length,1);assert.ok(html.includes(d.title));assert.ok(html.includes("Panduan penggunaan"));
+ const directory=seo.directory([d],"directory");assert.equal((directory.match(/https:\/\/wa\.me\/62818292047/g)||[]).length,1);
+});

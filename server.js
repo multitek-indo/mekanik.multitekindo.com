@@ -93,7 +93,8 @@ function createServer(){
   sendText(req,res,html,"text/html; charset=utf-8");
  });
  if(file==="sitemap.xml")return readCatalog((err,data)=>{
-  // Keep the homepage discoverable if the index is temporarily unavailable.
+  // Do not advertise a truncated production sitemap on temporary database failure.
+  if(err&&process.env.MTK_INDEX_DB){res.setHeader("Retry-After","60");return json(res,503,{error:"Sitemap temporarily unavailable"});}
   sendText(req,res,seo.sitemap(err?[]:data.documents||[]),"application/xml; charset=utf-8");
  });
  if(file==="api/catalog"){return readCatalog((err,data)=>{if(err)return json(res,503,{error:"Index unavailable"});remember(data);return json(res,200,data);});}
