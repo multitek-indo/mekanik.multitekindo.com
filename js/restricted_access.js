@@ -14,7 +14,7 @@ function jsonFile(file){
 }
 function createAccess(index=process.env.MTK_INDEX_DB||path.join(__dirname,"../private/manuals.sqlite"),{now=Date.now,secure=process.env.NODE_ENV==="production"}={}){
  const policy=jsonFile(path.join(path.dirname(index),"document-access.json")),accounts=jsonFile(path.join(path.dirname(index),"member-accounts.json"));
- let rev=null,docs=new Map(),active=0;const tokens=new Map(),TTL=8*3600000;
+ let rev=null,docs=new Map(),active=0;const tokens=new Map(),attempts=new Map(),TTL=8*3600000;
  function metadata(){
   const current=revision(index);
   if(!current){rev=null;if(docs.size)docs=new Map();return docs;}
@@ -49,7 +49,7 @@ function createAccess(index=process.env.MTK_INDEX_DB||path.join(__dirname,"../pr
  function member(req){
   const key=cookie(req);if(!ID.test(key))return null;
   const s=tokens.get(key),a=s&&accounts()?.users?.[s.username];
-  if(!s||s.until<=now()||!a?.active||a.version!==s.version){tokens.delete(key);return null;}
+  if(!s||s.until<=now()||a?.active!==true||a.version!==s.version){tokens.delete(key);return null;}
   return s.username;
  }
  function setCookie(res,value,age){res.setHeader("Set-Cookie","mtk_member="+value+"; Path=/; HttpOnly; SameSite=Lax; Max-Age="+age+(secure?"; Secure":""));}
@@ -59,13 +59,15 @@ function createAccess(index=process.env.MTK_INDEX_DB||path.join(__dirname,"../pr
   if(typeof u!=="string"||!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(u)||typeof p!=="string"||p.length>128||Buffer.byteLength(p)>512)return false;
   if(active>=4)return null;
   const a=accounts()?.users?.[u],valid=a?.active===true&&/^[a-f0-9]{32}$/.test(a.salt)&&ID.test(a.hash);
+  const window=Math.floor(now()/600000);for(const [key,v] of attempts)if(v.window!==window)attempts.delete(key);
+  if(valid){let b=attempts.get(u);if(!b){b={window,count:0};attempts.set(u,b);}if(b.count>=12)return null;b.count++;}
   active++;
   try{
    const hash=await new Promise((resolve,reject)=>crypto.scrypt(p,Buffer.from(valid?a.salt:"0".repeat(32),"hex"),32,{N:16384,r:8,p:1},(e,b)=>e?reject(e):resolve(b)));
    if(!valid||!crypto.timingSafeEqual(hash,Buffer.from(a.hash,"hex"))||accounts()?.users?.[u]?.version!==a.version)return false;
    for(const [k,v] of tokens)if(v.until<=now())tokens.delete(k);
    if(tokens.size>=10000)return null;
-   tokens.delete(cookie(req));const token=crypto.randomBytes(32).toString("hex");tokens.set(token,{username:u,version:a.version,until:now()+TTL});setCookie(res,token,TTL/1000);return true;
+   attempts.delete(u);tokens.delete(cookie(req));const token=crypto.randomBytes(32).toString("hex");tokens.set(token,{username:u,version:a.version,until:now()+TTL});setCookie(res,token,TTL/1000);return true;
   }finally{active--;}
  }
  function canRead(req,id){const d=classification(id);return d.exists&&(!d.locked||!!member(req));}

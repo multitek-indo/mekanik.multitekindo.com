@@ -20,3 +20,32 @@ test("Restricted access checks content revision, filters evidence and revokes me
   users.tech01.active=false;put("member-accounts.json",{schema:1,users});assert.equal(access.canRead(member,id),false);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("HTTP restrictions enforce login, safe cover, direct page and search denial, and account revocation",async()=>{
+ const {createServer}=require("../server"),dir=fs.mkdtempSync(path.join(os.tmpdir(),"mtk-http-access-")),index=path.join(dir,"manuals.sqlite"),id="c".repeat(64);
+ const save=(name,obj)=>{const tmp=path.join(dir,"tmp");fs.writeFileSync(tmp,JSON.stringify(obj));fs.renameSync(tmp,path.join(dir,name));};
+ const db=new DatabaseSync(index);db.exec("CREATE TABLE docs(id,sha,brand,model,title,pages,missing,config)");db.prepare("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)").run(id,id,"JACK","A4","PCB repair",3,0,"ocr-v1");db.close();
+ save("document-access.json",{schema:1,checked:{[id+":"+id]:["JACK","A4","PCB repair",3,0,"ocr-v1"]},matches:[id],manual:[],covers:[],verified_incomplete:[]});
+ const salt=crypto.randomBytes(16),users={tech01:{active:true,version:"1",salt:salt.toString("hex"),hash:crypto.scryptSync("long-password-123",salt,32).toString("hex")}};
+ save("member-accounts.json",{schema:1,users});
+ const server=createServer({access:createAccess(index)});await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+ const base="http://127.0.0.1:"+server.address().port;
+ try{
+  const session=await fetch(base+"/api/session"),read=session.headers.get("set-cookie").split(";")[0];
+  const call=(p,cookie=read)=>fetch(base+p,{headers:{cookie}});
+  const cover=await call("/api/cover/"+id);assert.equal(cover.status,200);assert.match(cover.headers.get("content-type"),/svg/);assert.match(await cover.text(),/DOKUMEN TERBATAS/);
+  const grant=await call("/api/view/"+id);assert.equal(grant.status,403);assert.equal((await grant.json()).error,"member_required");
+  assert.equal((await call("/api/page/"+id+"/1")).status,403);
+  assert.equal((await call("/api/document/"+id+"/search?q=resistor")).status,403);
+  const body=JSON.stringify({username:"tech01",password:"long-password-123"}),headers={cookie:read,"content-type":"application/json"};
+  assert.equal((await fetch(base+"/api/member/login",{method:"POST",headers,body})).status,403);
+  const login=await fetch(base+"/api/member/login",{method:"POST",headers:{...headers,origin:"https://mekanik.multitekindo.com"},body});assert.equal(login.status,200);
+  const member=read+"; "+login.headers.get("set-cookie").split(";")[0];
+  assert.equal((await call("/api/view/"+id,member)).status,204);
+  assert.equal((await (await call("/api/member/status",member)).json()).username,"tech01");
+  users.tech01.active=false;save("member-accounts.json",{schema:1,users});
+  assert.equal((await call("/api/page/"+id+"/1",member)).status,403);
+  assert.equal((await call("/api/document/"+id+"/search?q=resistor",member)).status,403);
+  assert.equal((await (await call("/api/member/status",member)).json()).username,null);
+ }finally{await new Promise(resolve=>server.close(resolve));fs.rmSync(dir,{recursive:true,force:true});}
+});

@@ -174,6 +174,7 @@ def prepare_public_search(c,live):
     """Connection-local allowlist, constructed before FTS result limits."""
     if os.environ.get("MTK_PUBLIC_SEARCH")!="1":return
     policy=load(live.with_name("document-access.json"),EMPTY)
+    c.execute("PRAGMA temp_store=MEMORY")
     c.execute("CREATE TEMP TABLE mtk_public_docs(id TEXT PRIMARY KEY)")
     matches=set(policy["matches"]);manual=set(policy["manual"]);verified=set(policy["verified_incomplete"])
     allowed=[]

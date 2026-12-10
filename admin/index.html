@@ -150,7 +150,7 @@ function drawAnalytics(s){
 $("analytics-period").onchange=()=>{if(last)drawAnalytics(last)};
 let accessOffset=0,accessBusy=false,accessLoaded=false;
 async function accessCall(action,data){const r=await fetch("api/access/"+action,{method:"POST",headers:{"Content-Type":"application/json","X-MTK-Admin":"1"},body:JSON.stringify(data),cache:"no-store"});const x=await r.json();if(!r.ok)throw Error(x.error||"HTTP "+r.status);return x;}
-async function accessChange(action,data){if(accessBusy)return;accessBusy=true;set("access-message","Memproses...");try{const x=await accessCall(action,{...data,confirmed:true});set("access-message",x.checked!==undefined?x.checked+" revisi diperiksa; "+x.matched_hashes+" hash cocok keyword":"Tersimpan");}catch(e){set("access-message",e.message);return;}finally{accessBusy=false;}await loadAccess();}
+async function accessChange(action,data){if(accessBusy)return;accessBusy=true;set("access-message","Memproses...");try{const x=await accessCall(action,{...data,confirmed:true});if(action==="classify")accessLoaded=false;set("access-message",x.checked!==undefined?x.checked+" revisi diperiksa; "+x.matched_hashes+" hash cocok keyword":"Tersimpan");}catch(e){set("access-message",e.message);return;}finally{accessBusy=false;}await loadAccess();}
 function actionButton(label,fn){const b=node("button",label);b.type="button";b.className="secondary";b.onclick=fn;return b;}
 async function loadAccess(){if(accessBusy)return;accessBusy=true;try{
  const source=$("access-source").value,x=await accessCall("list",{source,q:$("access-q").value,mode:$("access-mode").value,offset:accessOffset});

@@ -43,3 +43,23 @@ class RestrictedTest(unittest.TestCase):
             data=a.load(live.with_name("member-accounts.json"),{})
             self.assertFalse(data["users"]["tech01"]["active"])
             self.assertNotEqual(data["users"]["tech01"]["version"],version)
+
+    def test_public_search_excludes_locked_before_limit(self):
+        import manual_index as m
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            live=Path(d)/"manuals.sqlite"
+            with closing(sqlite3.connect(live)) as c:
+                c.executescript(m.SCHEMA)
+                for n,title in ((1,"A locked"),(2,"Z public")):
+                    k=str(n)*64
+                    c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(k,title+".pdf","JACK","A4",title,1,"1","1","1",k,40,0,"ocr-v1"))
+                    for page in range(1,41):
+                        c.execute("INSERT INTO page_fts VALUES(?,?,?,?,?)",(k,page,"encoder "+("resistor" if n==1 else "setting"),"","text"))
+                c.commit()
+            a.handle(live,live.with_name("stage"),live.with_name("work"),"classify",{"keywords":["resistor"],"confirmed":True})
+            with patch.dict("os.environ",{"MTK_PUBLIC_SEARCH":"1"}),closing(m.connect_read(live)) as c:
+                a.prepare_public_search(c,live)
+                rows=m.search(c,"encoder","JACK")["results"]
+                self.assertEqual(len(rows),30)
+                self.assertTrue(all(r["id"]=="2"*64 for r in rows))
