@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.1] — 2026-12-10
+- Online reader renders one approved PDF page on the server using Poppler; no direct PDF/static snapshot routes, page navigation and zoom, maximum two concurrent renders.
+- Progress lines on stderr for inventory and indexing; JSON reports on stdout unchanged. No durable checkpoint/resume yet.
+- Existing SQLite schema and source paths unchanged; no reindex required for reader. PNG images can still be saved or captured.
+
 ## [0.3.0] — 2026-12-09
 - Direct read-only recursive manual source with explicit SHA-256-bound approval inventory, private SQLite FTS5 page index and SHA-256 dedup/reuse.
 - Poppler text extraction, optional Tesseract fallback, evidence search with brand/model filter and page links for error/parameter tabs.

@@ -80,7 +80,10 @@ def signature(s):
 def inventory(root, output):
     # Review is explicit. Never overwrite an existing approval file.
     rows = []
-    for rel in sorted(candidates(root)):
+    paths = sorted(candidates(root))
+    for i, rel in enumerate(paths, 1):
+        if i == 1 or i % 25 == 0 or i == len(paths):
+            print(f"[inventory] {i}/{len(paths)} {rel}", file=sys.stderr, flush=True)
         p = Path(rel)
         try:
             sha = digest(safe_path(root, rel))
@@ -172,8 +175,9 @@ def build(root, approval, db, ocr=False, lang="eng"):
     seen = set()
     try:
         c.executescript(SCHEMA)
-        for x in approved:
+        for i, x in enumerate(approved, 1):
             rel = x.get("path")
+            print(f"[index] {i}/{len(approved)} {rel}", file=sys.stderr, flush=True)
             try:
                 f = safe_path(root, rel)
                 before = signature(f.stat())
@@ -230,7 +234,7 @@ def build(root, approval, db, ocr=False, lang="eng"):
 
 def public_doc(r):
     return {"id":r["id"],"brand":r["brand"],"model":r["model"],"title":r["title"],
-            "bytes":r["bytes"],"pages":r["pages"],"kind":"manual","url":"api/pdf/"+r["id"]}
+            "bytes":r["bytes"],"pages":r["pages"],"kind":"manual","url":"api/page/"+r["id"]}
 
 def catalog(c):
     return {"documents":[public_doc(r) for r in c.execute("SELECT * FROM docs ORDER BY brand,model,title")]}
