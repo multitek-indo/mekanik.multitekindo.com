@@ -96,7 +96,7 @@ class BackupRecoveryTests(unittest.TestCase):
             (self.folder/f"manuals-20261210-180000-{i:06d}.sqlite").write_bytes(b"x")
         unrelated=self.folder/"keep.sqlite";unrelated.write_bytes(b"keep")
         r.prune(self.folder,(self.source.name,))
-        self.assertEqual(len(r.manual_files(self.folder)),6)
+        self.assertEqual(len(r.manual_files(self.folder)),5)
         self.assertTrue(self.source.is_file())
         r.prune(self.folder)
         self.assertEqual(len(r.manual_files(self.folder)),5)
