@@ -1,4 +1,6 @@
-# Private Admin Center v0.4.3
+# Private Admin Center — historical release notes (v0.4.3 onward)
+
+> Historical instructions below describe behavior at their respective versions. For v1.0.0 use [Production Operations](PRODUCTION-OPERATIONS.md), [Admin rev.2 recovery](ADMIN-RECOVERY.md), and [saved-rule publishing](ADMIN-SIMPLE-WORKFLOW.md). Manual/prepublication backups now retain five; daily sets retain seven. Current publish is one confirmation, not typed PUBLISH or re-entered keywords. Empty keyword draft is not OFF. The current guarded index restore UI supersedes historical manual-only restore guidance.
 
 This service binds only 127.0.0.1:8081. Do not add a public Cloudflare tunnel route, reverse proxy, firewall opening, or port forward to it. Basic auth is transported inside an authorized SSH tunnel. Cloudflare Access is not configured here.
 

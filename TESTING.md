@@ -1,15 +1,29 @@
-# QA v0.3.0
+# QA — Multitek Mechanic Hub v1.0.0
 
-Jalankan npm test (unit tests kalkulator, pencarian, URL, HTTP, import PDF). Belum ada hasil eksekusi CI untuk commit ini.
+Acuan stable app commit 4e53af604749f9293909d312a304af583260a983, Admin rev2 043ce14a21841bf0162f2b1c1b561b1b84e9666c. Baseline rev2 lulus 44 Node +65 Python (109/109), 8 acceptance browser dinyatakan lulus. Final server quick_check ok, six services active, public HTTP 200. 122/122 pada PR #4 bukan stable release. QA code baru wajib diulang sesuai scope.
 
-Manual QA:
-1. npm start / Live Server, lihat logo, menu dan mobile 390px.
-2. Tanpa library, katalog menampilkan status kosong/tidak tersedia dan request manual, bukan link produsen.
-3. Salin PDF yang berizin ke staging manual-public-approved/Merek/Model; npm run library:publish -- --approved <folder>.
-4. Refresh, cari merek/model/judul, Baca PDF, Unduh, cek fallback tab baru.
-5. Pastikan software hanya metadata, tombol request membuka WhatsApp tanpa mengirim otomatis, tidak ada link ke APK/ZIP/private storage.
-6. Cek visual JUKI, fallback saat gambar tidak dapat diakses, dan jangan gunakan screenshot yang tidak terverifikasi.
-7. Cek kalkulator, form konsultasi, navigasi keyboard dan layout tanpa overflow.
+## Regression terisolasi
+Sebagai mekanik, gunakan worktree terpisah (commit yang direview), tidak mengubah production env/database, MTK_PRERENDER_ENABLED=0:
+~~~bash
+node --check server.js
+node --check js/main.js
+python3 -m py_compile scripts/admin_server.py scripts/backup_recovery.py scripts/config_recovery.py
+npm test
+npm run test:index
+~~~
+Jangan arahkan fixture ke database produksi. Node SQLite experimental warning dan ResourceWarning Python tercatat; investigate jika perlu, bukan alasan melewati test. Uji restore pada fixture/copy, bukan live.
 
-## Index QA
-Run npm run test:index. See docs/VPS-INSTALL.md for real-corpus benchmark. Validate root-level and nested PDFs, approval exclusion, code normalization, PDF ranges, changed file rejection, and source page accuracy. Python unit fixtures are not a real corpus benchmark.
+## Final acceptance
+1. Search merek/model.
+2. Search kode error/isi manual dan verifikasi halaman sumber.
+3. Watermarked PNG reader, pindah halaman dan zoom.
+4. Guest dan direct URL restricted ditolak, raw PDF/database/.git tidak tersedia.
+5. Login akun teknisi, logout/revoke dan hak sesuai.
+6. Admin Access + Basic, sidebar, keyword aktif, backup list dan status; restore disabled saat busy.
+7. Mobile dan desktop, navigasi keyboard.
+8. Kontak bisnis WhatsApp, website, YouTube tanpa auto-send.
+
+Jangan memakai Live Server untuk tes backend. Jangan menguji dengan export/download PDF raw. Static export script merupakan legacy/offline. Katalog metadata publik, dokumen restricted tetap terkunci; no index/source directory exposure. Uji akses incognito dan login canonical HTTPS. Jangan disable protection untuk sekadar tes.
+
+## Server dan migrasi
+Ikuti [operasi](docs/PRODUCTION-OPERATIONS.md) untuk counts, timers, mount, quick_check, backup, public/local health. Ikuti [migrasi](docs/VPS-MIGRATION.md) untuk restore rehearsal dan hash-rebind live + full-stage. Belum ada hasil end-to-end pada VPS baru. Load smoke lokal hanya pada jam sepi; cek argumen script, ukur p50/p95, error, resource dan dokumen unik; bukan SLA atau benchmark public. OCR coverage bukan akurasi; sampel 30–50 query yang diketahui bila mengevaluasi kualitas, jangan klaim akurasi tanpa bukti.

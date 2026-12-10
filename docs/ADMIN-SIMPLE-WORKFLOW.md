@@ -1,4 +1,6 @@
-# Admin Center usability revision 1 (portal v0.8.4)
+# Admin Center saved-rule publishing (v1.0.0)
+
+> Rev.1 workflow remains in rev.2. Sidebar and recovery features: [Admin rev.2](ADMIN-RECOVERY.md). For deployment/operation follow [production guide](PRODUCTION-OPERATIONS.md); historical deployment instructions apply only to the original rev.1 code change.
 
 ## Daily document workflow
 1. Place an authorized PDF in the configured MANUAL BOOK source folder. Do not overwrite indexed files. A scheduled read-only scan detects additions, usually hourly if the scan timer is enabled.

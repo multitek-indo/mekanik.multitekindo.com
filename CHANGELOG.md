@@ -1,5 +1,8 @@
 # Changelog
 
+## Documentation revision — 2026-12-11
+- Consolidate v1.0.0 operational runbook, fresh VPS installation, offline migration/rebind and disaster recovery, troubleshooting and final acceptance. Historical feature notes explicitly subordinate to current runbook. Documentation only; no runtime, database, systemd or release version change.
+
 ## [1.0.0] — 2026-12-11
 - Stable launch baseline: searchable garment machine manuals, watermarked reader, document access controls, technician accounts, engineering tools and business contact links.
 - Admin Center revision 2: separate sidebar screens, reviewed incremental publication, bounded database backups, guarded index restore, historical keyword drafts and root-only configuration snapshot helper.
