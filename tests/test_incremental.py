@@ -43,8 +43,16 @@ class IncrementalTests(unittest.TestCase):
                 self.assertEqual(a.db_status(live)["documents"],1)
                 with self.assertRaises(ValueError):
                     i.request("publish",{"batch":job["batch"],"confirmed":False})
+                with self.assertRaisesRegex(ValueError,"Save document access policy"):
+                    i.request("publish",{"batch":job["batch"],"confirmed":True})
+                import restricted_access as access
+                access.handle(live,data/"missing-stage",data/"missing-work","classify",{"keywords":["sample"],"confirmed":True})
                 i.request("publish",{"batch":job["batch"],"confirmed":True})
                 i.run()
+                with closing(access.open_index(live)) as c:
+                    row=c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs WHERE rel='new.pdf'").fetchone()
+                    policy=access.load(live.with_name("document-access.json"),access.EMPTY)
+                    self.assertIn("Keyword",access.reasons(policy,row))
                 self.assertEqual(i.state()["status"],"published")
                 self.assertEqual(a.db_status(live)["documents"],2)
                 self.assertEqual(len(list((data/"backup").glob("manuals-*.sqlite"))),1)

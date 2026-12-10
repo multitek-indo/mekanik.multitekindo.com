@@ -121,6 +121,15 @@ def handle(live,stage,work,action,data):
         policy=load(policy_path,EMPTY)
         accounts=load(account_path,{"schema":1,"users":{}})
         sources={"live":live,"stage":stage,"work":work}
+        incremental_stage=live.with_name("incremental-stage.sqlite")
+        # Only a complete incremental snapshot may be classified or manually reviewed.
+        job_path=live.with_name("incremental-job.json")
+        try:
+            job=json.loads(job_path.read_text())
+            if job.get("status") in ("ready","publish_requested") and incremental_stage.is_file():
+                sources["incremental"]=incremental_stage
+        except (OSError,ValueError,AttributeError):
+            pass
         if action=="list":
             source=data.get("source","live")
             q=data.get("q","")
@@ -156,7 +165,7 @@ def handle(live,stage,work,action,data):
                 save(policy_path,policy)
                 return {"enabled":False,"checked":0,"matched_hashes":0}
             if not any(p.is_file() for p in sources.values()):raise ValueError("No index available")
-            policy=classify(policy,[live,stage,work],terms)
+            policy=classify(policy,list(sources.values()),terms)
             policy["enabled"]=True
             policy["lock_incomplete"]=strict
             save(policy_path,policy)

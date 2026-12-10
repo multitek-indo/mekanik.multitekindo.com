@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.1] — 2026-12-10
+- Reviewable recovery import plan (max 20 PDFs), SHA-256 approval, append-only atomic import, scoped duplicate detection and optional approved OCR queue. Never replace indexed or reserved paths; no automatic publication.
+- Add ready incremental staging to sensitive-document review and enforce classification before incremental publication when protection is enabled.
+
 ## [0.8.0] — 2026-12-10
 - Render Poppler RGB raster directly into the watermark pipeline, avoiding intermediate PNG compression; external watermarked PNG, source checks and access controls unchanged.
 - Bounded settings MTK_RENDER_WORKERS (2–8, default 4), MTK_RENDER_CACHE_MIB (64–512, default 128). Loopback load smoke accepts 1–100 sessions with per-stage timings. No OCR change or persistent disk cache.

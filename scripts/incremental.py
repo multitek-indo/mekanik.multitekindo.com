@@ -101,6 +101,20 @@ def approve(payload):
         write(job)
         return job
 
+def require_classification(stage,batch):
+    # A deliberate empty-keyword policy remains supported; missing policy is not consent.
+    import restricted_access as access
+    path=a.LIVE.with_name("document-access.json")
+    if not path.is_file():
+        raise ValueError("Save document access policy before publication")
+    policy=access.load(path,access.EMPTY)
+    if access.protection_disabled(policy):
+        return
+    with closing(access.open_index(stage)) as c:
+        rows=c.execute("SELECT d.id,d.sha,d.brand,d.model,d.title,d.pages,d.missing,d.config FROM docs d JOIN incremental_done j ON j.rel=d.rel WHERE j.batch=? AND j.status='indexed'",(batch,))
+        if any(not access.is_checked(policy,row) for row in rows):
+            raise ValueError("Classify the ready incremental batch before publication")
+
 def request(action,payload):
     if not isinstance(payload,dict) or set(payload)!={"batch","confirmed"} or payload["confirmed"] is not True:
         raise ValueError("Explicit confirmation required")
@@ -109,6 +123,7 @@ def request(action,payload):
         if s.get("batch")!=payload["batch"]:
             raise ValueError("Batch changed; refresh")
         if action=="publish" and s["status"]=="ready":
+            require_classification(paths()[1],s["batch"])
             s["status"]="publish_requested"
         elif action=="discard" and s["status"] in ("queued","ready","failed"):
             paths()[1].unlink(missing_ok=True);s["status"]="discarded"
@@ -186,6 +201,7 @@ def publish(s,root):
         assert_source(root,row)
     if any(Path(str(a.LIVE)+x).exists() for x in ("-wal","-shm","-journal")):
         raise ValueError("Live SQLite sidecar exists")
+    require_classification(stage,s["batch"])
     backup=a.backup_live()
     s["backup"]=backup;write(s)
     a.copy_snapshot(stage,a.LIVE)
