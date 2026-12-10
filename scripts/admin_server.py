@@ -130,7 +130,12 @@ def status():
     except (OSError,ValueError,KeyError,TypeError):
         out["maintenance_scan"]=None
     out["scheduled_backups"]=sorted(p.name for p in (DATA/"backup/scheduled").glob("????-??-??") if p.is_dir() and (p/"manifest.json").is_file())[-7:]
-    out["backups"]=sorted(({"name":p.name,"bytes":p.stat().st_size} for p in (DATA/"backup").glob("manuals-*.sqlite") if p.is_file() and not p.is_symlink()),key=lambda x:x["name"],reverse=True)[:10]
+    import backup_recovery as recovery
+    try:
+        out["backup_info"]=recovery.listing(DATA/"backup")
+        out["backups"]=out["backup_info"]["items"]
+    except OSError:
+        out["backup_info"]=None
     return out
 
 def copy_snapshot(source,destination):
@@ -156,13 +161,20 @@ def copy_snapshot(source,destination):
     finally:
         tmp.unlink(missing_ok=True)
 
-def backup_live():
+def backup_live(preserve=()):
     storage_guard()
     if not LIVE.is_file():
         raise ValueError("Production database unavailable")
+    import backup_recovery as recovery
+    if shutil.disk_usage(DATA/"backup").free < LIVE.stat().st_size + recovery.RESERVE:
+        raise ValueError("Ruang penyimpanan tidak cukup untuk cadangan.")
     stamp=datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     backup=DATA/"backup"/("manuals-"+stamp+".sqlite")
     copy_snapshot(LIVE,backup)
+    try:
+        recovery.prune(DATA/"backup",(*preserve,backup.name))
+    except OSError as e:
+        print("Backup retention deferred:",type(e).__name__,flush=True)
     return backup.name
 
 def validate_stage():
@@ -220,6 +232,50 @@ def perform(action):
                 copy_snapshot(STAGE,LIVE)
                 return {"backup":backup,**counts}
             raise ValueError("Unknown action")
+    finally:
+        ACTION.release()
+
+def perform_restore(payload):
+    """Restore only the portal index; never restore credentials or execute OS commands."""
+    import incremental as inc
+    import restricted_access as access
+    import backup_recovery as recovery
+    if not isinstance(payload,dict) or set(payload)!={"confirm","backup"} or payload["confirm"]!="RESTORE":
+        raise ValueError("Konfirmasi pemulihan diperlukan.")
+    if not ACTION.acquire(blocking=False):
+        raise ValueError("Tindakan lain sedang berjalan.")
+    try:
+        storage_guard()
+        with inc.lock(LIVE.parent/".incremental.lock"),inc.lock(LIVE.parent/".bulk-index.lock"),access.LOCK:
+            job=inc.state()
+            if job["status"] not in ("idle","published","discarded","failed") or WORK.exists() or LIVE.with_name("incremental-stage.sqlite").exists():
+                raise ValueError("Selesaikan pekerjaan dokumen sebelum memulihkan cadangan.")
+            if not LIVE.is_file() or any(Path(str(LIVE)+x).exists() for x in ("-wal","-shm","-journal")):
+                raise ValueError("Data aktif tidak siap untuk pemulihan; hubungi teknisi.")
+            policy=LIVE.with_name("document-access.json")
+            if not policy.is_file():
+                raise ValueError("Aturan perlindungan tidak tersedia.")
+            access.load(policy,access.EMPTY)
+            source=recovery.select(DATA/"backup",payload["backup"])
+            root=m.root_path(os.environ.get("MTK_MANUAL_ROOT"))
+            approved,fingerprint=manifest_info(MANIFEST)
+            counts=recovery.validate(source,root,approved,fingerprint)
+            if shutil.disk_usage(DATA/"backup").free < LIVE.stat().st_size+source.stat().st_size+recovery.RESERVE:
+                raise ValueError("Ruang penyimpanan tidak cukup untuk cadangan pengaman dan pemulihan.")
+            # Keep selected source even when making a new backup triggers retention.
+            safety=backup_live(preserve=(source.name,) if source.parent==DATA/"backup" else ())
+            copy_snapshot(source,LIVE)
+            # Do not restore old job manifests or access policy. Only reset completed history.
+            warning=None
+            try:
+                inc.write({"status":"idle","restored_from":payload["backup"],"restore_safety_backup":safety})
+            except OSError:
+                warning="Data dipulihkan, tetapi catatan pekerjaan belum diperbarui; hubungi teknisi."
+            try:
+                recovery.prune(DATA/"backup",(safety,))
+            except OSError:
+                pass
+            return {"restored":payload["backup"],"safety_backup":safety,"warning":warning,**counts}
     finally:
         ACTION.release()
 
@@ -290,6 +346,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=="/api/access/list" and data=={"settings_only":True}:
                     import admin_workflow
                     self.send_json(200,admin_workflow.settings(LIVE))
+                elif self.path=="/api/access/list" and isinstance(data,dict) and set(data)=={"backup_keywords"}:
+                    import backup_recovery
+                    self.send_json(200,backup_recovery.saved_keywords(DATA/"backup",data["backup_keywords"]))
                 else:
                     self.send_json(200,restricted_access.handle(LIVE,STAGE,WORK,self.path.rsplit("/",1)[1],data))
             except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
@@ -361,9 +420,13 @@ class Handler(BaseHTTPRequestHandler):
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=256:
                 raise ValueError("Invalid request size")
-            if json.loads(self.rfile.read(n))!={"confirm":action.upper()}:
-                raise ValueError("Confirmation required")
-            self.send_json(200,perform(action))
+            data=json.loads(self.rfile.read(n))
+            if action=="backup" and isinstance(data,dict) and data.get("confirm")=="RESTORE":
+                self.send_json(200,perform_restore(data))
+            else:
+                if data!={"confirm":action.upper()}:
+                    raise ValueError("Confirmation required")
+                self.send_json(200,perform(action))
         except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
             self.send_json(409,{"error":str(e)[:250]})
 

@@ -16,3 +16,15 @@ test("Admin dashboard script parses and all literal element references exist",()
  assert.match(script,/use_saved_policy:true/);
  assert.match(script,/NONAKTIFKAN/);
 });
+
+test("Sidebar has separate screens and closes on navigation, restore requires typed confirmation",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ assert.match(html,/id="side-menu"[^>]*hidden/);
+ assert.match(html,/id="menu-toggle"[^>]*aria-expanded="false"/);
+ assert.match(html,/id="backups-page"/);
+ assert.match(html,/id="restore"[^>]*disabled/);
+ assert.match(script,/el\.hidden=id!==key/);
+ assert.match(script,/hashchange",showScreen/);
+ assert.match(script,/PULIHKAN/);
+ assert.match(script,/confirm:"RESTORE",backup/);
+});
