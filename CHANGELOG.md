@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.6.2] — 2026-12-10
+- Fluid desktop public/admin layout, wide-screen two-column catalog, metadata revision cache, debounced filtering, retry and more visible direct channels on SEO pages.
+
 ## [0.6.1] — 2026-12-10
 - Prioritize direct contact and remove manual lead form from dashboard.
 

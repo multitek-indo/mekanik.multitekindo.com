@@ -19,7 +19,9 @@ $("global-search").addEventListener("submit",e=>{e.preventDefault();localMode=""
 function validRecord(x){return x&&typeof x.title==="string"&&typeof x.brand==="string"&&typeof x.model==="string"&&/^api\/page\/[a-f0-9]{64}$/.test(x.url)&&Number.isInteger(x.pages)&&x.pages>0;}
 function syncModels(){options($("model"),manuals.filter(x=>!$("brand").value||x.brand===$("brand").value).map(x=>x.displayModel),"Semua model");}
 function countBy(rows,key){const map=new Map();for(const x of rows)map.set(x[key],(map.get(x[key])||0)+1);return [...map].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));}
+let directoryKey=null;
 function renderDirectories(){
+ const key=JSON.stringify([manuals.length,$("brand").value,$("model").value]);if(key===directoryKey)return;directoryKey=key;
  const brands=$("brand-directory"),models=$("model-directory");brands.replaceChildren();models.replaceChildren();const selected=$("brand").value;
  for(const [name,count] of [["",manuals.length],...countBy(manuals,"brand")]){
   const btn=el("button","","directory-tile");btn.type="button";btn.setAttribute("aria-pressed",String(selected===name));btn.append(el("strong",name||"Semua merek"),el("small",count+" PDF"));
@@ -55,7 +57,7 @@ function resetCovers(){
 }
 function renderManuals(){
  const box=$("results");box.replaceChildren();resetCovers();
- if(libraryState!=="ready"){$("count").textContent=libraryState==="loading"?"Memuat katalog...":"Katalog belum tersedia";$("catalog-pagination").hidden=true;box.append(el("div",libraryState==="loading"?"Memuat koleksi Multitek...":"Koleksi manual belum tersedia. Silakan request referensi.","empty"));return;}
+ if(libraryState!=="ready"){$("count").textContent=libraryState==="loading"?"Memuat katalog...":"Katalog belum tersedia";$("catalog-pagination").hidden=true;const empty=el("div",libraryState==="loading"?"Memuat koleksi Multitek...":"Koleksi manual belum tersedia. Silakan coba lagi atau request referensi.","empty");if(libraryState==="offline"){const retry=el("button","Coba lagi","primary");retry.type="button";retry.onclick=()=>{libraryState="loading";renderManuals();loadCatalog();};empty.append(retry);}box.append(empty);return;}
  renderDirectories();
  let rows=MTK.catalogRows(manuals,{q:$("search").value,brand:$("brand").value,model:$("model").value,type:$("doc-type").value,sort:$("catalog-sort").value});
  if(localMode==="favorite")rows=rows.filter(x=>favorites.includes(x.id));if(localMode==="recent")rows=rows.filter(x=>recent.includes(x.id)).sort((a,b)=>recent.indexOf(a.id)-recent.indexOf(b.id));
@@ -245,8 +247,9 @@ $("pdf-find-form").onsubmit=async e=>{
 };
 dialog.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="f"){e.preventDefault();if(dialog.classList.contains("reader-focus"))setFocusMode(false);setFindPanel(true,true);}else if(e.key==="Escape"&&!panel.hidden){e.preventDefault();setFindPanel(false);$("pdf-find-toggle").focus({preventScroll:true});}});
 
-function resetCatalog(){catalogPage=1;renderManuals();}
-$("search").addEventListener("input",resetCatalog);
+let catalogInputTimer;
+function resetCatalog(){clearTimeout(catalogInputTimer);catalogPage=1;renderManuals();}
+$("search").addEventListener("input",()=>{clearTimeout(catalogInputTimer);catalogInputTimer=setTimeout(resetCatalog,160);});
 $("brand").addEventListener("change",()=>{syncModels();$("model").value="";resetCatalog();});
 for(const id of ["model","doc-type","catalog-sort"])$(id).addEventListener("change",resetCatalog);
 function paginate(delta){catalogPage+=delta;renderManuals();$("count").scrollIntoView({block:"start"});}
@@ -255,7 +258,7 @@ $("catalog-reset").onclick=()=>{localMode="";updateLocalButtons();$("search").va
 async function loadCatalog(){
  let data;
  try{const r=await fetch("api/catalog",{cache:"no-store"});if(!r.ok)throw Error("API unavailable");data=await r.json();if(!Array.isArray(data.documents))throw Error("Invalid catalog");indexed=true;}catch{libraryState="offline";renderManuals();}
- if(data){manuals=data.documents.filter(validRecord).map(x=>{const model=MTK.modelLabel(x);const label=MTK.manualLabel(x);return {...x,displayModel:model.name,modelSource:model.source,docType:MTK.documentType(x),displayTitle:label.title,originalTitle:label.original,typeLabel:label.type};});options($("brand"),manuals.map(x=>x.brand),"Semua merek");syncModels();options($("doc-type"),manuals.map(x=>x.docType),"Semua kategori");libraryState="ready";const params=new URLSearchParams(location.search),brand=params.get("brand"),modelName=params.get("model");if(brand&&[...$("brand").options].some(o=>o.value===brand)){$("brand").value=brand;syncModels();if(modelName&&[...$("model").options].some(o=>o.value===modelName))$("model").value=modelName;}renderManuals();const id=params.get("manual");if(id){const doc=manuals.find(x=>x.id===id);if(doc){location.hash="library";navigate();view(doc);}else $("count").textContent="Manual yang diminta tidak tersedia.";}}
+ if(data){directoryKey=null;manuals=data.documents.filter(validRecord).map(x=>{const model=MTK.modelLabel(x);const label=MTK.manualLabel(x);return {...x,displayModel:model.name,modelSource:model.source,docType:MTK.documentType(x),displayTitle:label.title,originalTitle:label.original,typeLabel:label.type};});options($("brand"),manuals.map(x=>x.brand),"Semua merek");syncModels();options($("doc-type"),manuals.map(x=>x.docType),"Semua kategori");libraryState="ready";const params=new URLSearchParams(location.search),brand=params.get("brand"),modelName=params.get("model");if(brand&&[...$("brand").options].some(o=>o.value===brand)){$("brand").value=brand;syncModels();if(modelName&&[...$("model").options].some(o=>o.value===modelName))$("model").value=modelName;}renderManuals();const id=params.get("manual");if(id){const doc=manuals.find(x=>x.id===id);if(doc){location.hash="library";navigate();view(doc);}else $("count").textContent="Manual yang diminta tidak tersedia.";}}
  for(const mode of ["errors","parameters","assistant"]){const form=$(mode+"-form");options(form.elements.brand,manuals.map(x=>x.brand),"Pilih merek");if(!indexed)$(mode+"-status").textContent="Indeks isi PDF belum tersedia. Jalankan npm start pada server dengan indeks aktif.";}
 }
 const FIELD_LABELS={error:"Kode error",parameter:"Nomor parameter",description:"Deskripsi / fungsi asli",cause:"Penyebab (teks sumber)",action:"Tindakan (teks sumber)",range:"Rentang",minimum:"Minimum",maximum:"Maksimum",default:"Default",unit:"Satuan",number:"Nomor",remark:"Catatan asli",unlabeled:"Kolom sumber (fungsi belum dipastikan)",unlabeled_value:"Nilai setelah rentang (belum pasti default)"};

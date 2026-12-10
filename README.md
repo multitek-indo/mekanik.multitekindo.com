@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.6.1
+# Multitek Mechanic Hub — v0.6.2
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -85,3 +85,6 @@ Private manual lead register in Admin Center: record received consultations, com
 
 ## v0.6.1 direct channel conversion
 Direct WhatsApp, company website and YouTube links. Remove manual lead form from dashboard, retain existing data and backups. Optional message preparation.
+
+## v0.6.2 desktop and catalog readiness
+Fluid public/admin layouts above 900px, two-column manual catalog from 1600px, unchanged phone layout rules. Public catalog metadata requests are coalesced and cached against the current production SQLite revision; WAL/journal presence disables caching; page/source validation stays unchanged. Debounced search, directory redraw only on selection changes, retry for unavailable catalog, direct contact channels above SEO detail/directory content. No new service or OCR changes.
