@@ -115,10 +115,14 @@ def status():
     try:
         import incremental
         out["incremental"]=incremental.state()
-        out["incremental_candidates"]=incremental.list_candidates()[:50]
+        import admin_workflow
+        pending=admin_workflow.pending_candidates()
+        out["incremental_candidates"]=pending[:50]
+        out["incremental_pending_count"]=len(pending)
     except (OSError,ValueError,TypeError,KeyError):
         out["incremental"]={"status":"unavailable"}
         out["incremental_candidates"]=[]
+        out["incremental_pending_count"]=None
     try:
         scan=json.loads((DATA/"inventory/maintenance-scan.json").read_text())
         out["maintenance_scan"]={k:scan[k] for k in ("scanned_at","candidates","pending_baseline","counts")}
