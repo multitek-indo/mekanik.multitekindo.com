@@ -273,6 +273,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!="http://"+self.headers.get("Host","") or self.headers.get("X-MTK-Admin")!="1" or self.headers.get("Content-Type")!="application/json":
             self.send_json(403,{"error":"Invalid request origin"})
             return
+        if self.path in tuple("/api/access/"+x for x in ("list","classify","document","account")):
+            try:
+                import restricted_access
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=16384:raise ValueError("Invalid request size")
+                data=json.loads(self.rfile.read(n))
+                storage_guard()
+                self.send_json(200,restricted_access.handle(LIVE,STAGE,WORK,self.path.rsplit("/",1)[1],data))
+            except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
+                self.send_json(409,{"error":str(e)[:250]})
+            return
         if self.path in ("/api/incremental/approve","/api/incremental/publish","/api/incremental/discard"):
             try:
                 import incremental

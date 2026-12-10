@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.7.0] — 2026-12-10
+- Admin keyword and manual document locks, fail-closed unclassified OCR, safe cover placeholders, invited member accounts, server-side restrictions on pages and technical evidence, access-file backups.
+
 ## [0.6.4] — 2026-12-10
 - Signed anonymous reading sessions and document grants, rate budgets by session and trusted network, bounded work queues and same-page coalescing, server-rendered Multitek watermark, aggregate denied-request analytics. No OCR changes.
 

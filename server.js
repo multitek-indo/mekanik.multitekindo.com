@@ -2,7 +2,7 @@
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFile}=require("node:child_process");
 const {gateway}=require("./js/admin_gateway");
 const {createAnalytics}=require("./js/analytics"),seo=require("./js/seo"),{catalogCache,revision}=require("./js/catalog_cache");
-const {createGuard}=require("./js/content_guard"),{workQueue}=require("./js/work_queue");
+const {createGuard}=require("./js/content_guard"),{workQueue}=require("./js/work_queue"),{createAccess}=require("./js/restricted_access");
 const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","js/outbound.js","assets/emblem.webp","manifest.webmanifest"]);
 const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp",".webmanifest":"application/manifest+json; charset=utf-8"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
@@ -24,17 +24,17 @@ function sendImage(req,res,out){
  res.end(req.method==="HEAD"?undefined:out);
 }
 const renderPending=new Map();
-function renderPage(req,res,id,page,cover=false){
+function renderPage(req,res,id,page,cover=false,allowed=()=>true){
  // Every request group validates the source, and every new render is checked again.
  const rev=revision(process.env.MTK_INDEX_DB),jobKey=JSON.stringify([rev,id,page,cover]);
  const prior=renderPending.get(jobKey);
- if(prior){if(prior.length>=160){res.setHeader("Retry-After","3");return json(res,503,{error:"Viewer busy; retry"});}prior.push({req,res});return;}
+ if(prior){if(prior.length>=160){res.setHeader("Retry-After","3");return json(res,503,{error:"Viewer busy; retry"});}prior.push({req,res,allowed});return;}
  if(renderPending.size>=160){res.setHeader("Retry-After","3");return json(res,503,{error:"Viewer busy; retry"});}
- const clients=[{req,res}];renderPending.set(jobKey,clients);
+ const clients=[{req,res,allowed}];renderPending.set(jobKey,clients);
  function finish(status,out){
   renderPending.delete(jobKey);
   for(const c of clients){if(c.res.destroyed||c.res.writableEnded)continue;
-   if(status===200)sendImage(c.req,c.res,out);
+   if(status===200){if(!c.allowed())json(c.res,403,{error:"Restricted document"});else sendImage(c.req,c.res,out);}
    else{if(status===503)c.res.setHeader("Retry-After","3");json(c.res,status,{error:status===404?"Page unavailable":"Viewer busy; retry"});}
   }
  }
@@ -58,10 +58,12 @@ function renderPage(req,res,id,page,cover=false){
   },()=>finish(503),cover);
  });
 }
-function createServer(){
+function createServer({access=createAccess()}={}){
  const analytics=createAnalytics(), catalogMeta=new Map();
  const guard=createGuard({onDenied:reason=>analytics.record("security",reason)});
  function blocked(req,res,kind,doc){const d=guard.check(req,res,kind,doc);if(!d)return false;if(d.retry)res.setHeader("Retry-After",String(d.retry));json(res,d.status,{error:d.reason});return true;}
+ function accessDenied(req,res,id){if(access.canRead(req,id))return false;const d=access.classification(id);json(res,d.exists?403:404,{error:d.exists?"member_required":"Document unavailable"});return true;}
+ function protectedResult(req,res,start,result,callback){if(!start||access.indexRevision()!==start)return json(res,503,{error:"Index changed; retry"});const filtered=access.filter(req,result);callback(filtered);}
  const readCatalog=catalogCache(()=>process.env.MTK_INDEX_DB,cb=>query(["catalog"],cb));
  let lastCatalog=null,catalogBody="";
  function remember(data){if(data===lastCatalog)return;lastCatalog=data;catalogBody=JSON.stringify(data);catalogMeta.clear();for(const doc of data.documents||[])if(/^[a-f0-9]{64}$/.test(doc.id))catalogMeta.set(doc.id,doc);}
@@ -70,8 +72,17 @@ function createServer(){
  let url,file;try{url=new URL(req.url,"http://localhost");file=decodeURIComponent(url.pathname).replace(/^\//,"")||"index.html";}catch{res.writeHead(400);return res.end("Bad request");}
  if(file==="admin"||file.startsWith("admin/")){gateway(req,res).catch(()=>{if(!res.headersSent)json(res,503,{error:"Admin unavailable"});else res.destroy();});return;}
  if(file==="api/session"&&req.method==="GET"&&!url.search){const d=guard.issue(req,res);if(d){if(d.retry)res.setHeader("Retry-After",String(d.retry));return json(res,d.status,{error:d.reason});}res.writeHead(204,{"Cache-Control":"no-store"});return res.end();}
+ const account=/^api\/member\/(login|logout|status)$/.exec(file);
+ if(account){
+  if(url.search)return json(res,400,{error:"Invalid request"});
+  if(account[1]==="status"&&req.method==="GET")return json(res,200,{username:access.member(req)});
+  if(req.method!=="POST"||req.headers.origin!=="https://mekanik.multitekindo.com"||req.headers["sec-fetch-site"]==="cross-site"||req.headers["sec-fetch-site"]==="same-site"||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"])return json(res,403,{error:"Invalid request"});
+  const n=Number(req.headers["content-length"]||0);if(!Number.isInteger(n)||n<2||n>2048)return json(res,413,{error:"Invalid request size"});
+  if(account[1]==="login"&&blocked(req,res,"login"))return;
+  let size=0;const chunks=[];req.setTimeout(10000,()=>req.destroy());req.on("data",b=>{size+=b.length;if(size>2048)req.destroy();else chunks.push(b);});req.on("end",async()=>{if(size!==n||res.destroyed)return;try{const data=JSON.parse(Buffer.concat(chunks));if(account[1]==="logout"){access.logout(req,res);return json(res,200,{ok:true});}if(account[1]!=="login")return json(res,405,{error:"Method not allowed"});const ok=await access.login(req,res,data);return json(res,ok===null?503:ok?200:401,ok?{ok:true}:{error:ok===null?"Login busy":"Username atau password salah"});}catch{return json(res,400,{error:"Invalid login request"});}});return;
+ }
  const grant=/^api\/view\/([a-f0-9]{64})$/.exec(file);
- if(grant&&req.method==="GET"&&!url.search){if(blocked(req,res,"grant",grant[1]))return;res.writeHead(204,{"Cache-Control":"no-store"});return res.end();}
+ if(grant&&req.method==="GET"&&!url.search){if(blocked(req,res,"grant",grant[1])||accessDenied(req,res,grant[1]))return;res.writeHead(204,{"Cache-Control":"no-store"});return res.end();}
  const event=/^api\/event\/(whatsapp(?:\/(?:library|reader|errors|parameters|software|repair|manual|consultation|assistant|landing))?|company|youtube|share|service_panel|manual\/[a-f0-9]{64})$/.exec(file);
  if(event){
   if(req.method!=="POST"||req.headers.origin!=="https://mekanik.multitekindo.com"||url.search||req.headers["transfer-encoding"]||Number(req.headers["content-length"]||0)!==0)return json(res,403,{error:"Invalid event"});
@@ -91,11 +102,10 @@ function createServer(){
    let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return json(res,400,{error:"Invalid JSON"});}
    if(!data||Object.keys(data).sort().join(",")!=="brand,mode,model,question"||Object.values(data).some(x=>typeof x!=="string")||!["auto","errors","parameters","reference"].includes(data.mode)||!data.brand.trim()||data.brand.length>100||data.model.length>160||!data.question.trim()||data.question.length>300)return json(res,400,{error:"Invalid question"});
    if(blocked(req,res,"search"))return;
-   query(["--mode="+data.mode,"--question="+data.question,"--brand="+data.brand,"--model="+data.model],(err,result)=>{
+   const start=access.indexRevision();query(["--mode="+data.mode,"--question="+data.question,"--brand="+data.brand,"--model="+data.model],(err,result)=>{
     if(err)return json(res,503,{error:"Reference assistant unavailable"});
     if(result.invalid)return json(res,400,result);
-    analytics.record("assistant");analytics.search(result.mode,result.query,result);
-    return json(res,200,result);
+    return protectedResult(req,res,start,result,filtered=>{analytics.record("assistant");analytics.search(filtered.mode,filtered.query,filtered);json(res,200,filtered);});
    },"reference_assistant.py");
   });return;
  }
@@ -106,7 +116,7 @@ function createServer(){
   if(err)return json(res,503,{error:"Manual unavailable"});
   if(!data.document)return json(res,404,{error:"Manual not found"});
   if(req.method==="GET")analytics.record("page","manual-detail");
-  sendText(req,res,seo.detail(data.document),"text/html; charset=utf-8");
+  sendText(req,res,seo.detail(access.annotate(data.document)),"text/html; charset=utf-8");
  },"seo_catalog.py");
  const directory=/^(?:directory|(?:brand|model)\/[a-f0-9]{64})$/.test(file);
  if(directory&&blocked(req,res,"seo"))return;
@@ -122,28 +132,29 @@ function createServer(){
   if(err&&process.env.MTK_INDEX_DB){res.setHeader("Retry-After","60");return json(res,503,{error:"Sitemap temporarily unavailable"});}
   sendText(req,res,seo.sitemap(err?[]:data.documents||[]),"application/xml; charset=utf-8");
  });
- if(file==="api/catalog"){if(blocked(req,res,"catalog"))return;return readCatalog((err,data)=>{if(err)return json(res,503,{error:"Index unavailable"});remember(data);return sendText(req,res,catalogBody,"application/json; charset=utf-8");});}
+ if(file==="api/catalog"){if(blocked(req,res,"catalog"))return;return readCatalog((err,data)=>{if(err)return json(res,503,{error:"Index unavailable"});remember(data);return json(res,200,{documents:data.documents.map(access.annotate)});});}
  if(file==="api/technical"){
   const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"",mode=url.searchParams.get("mode")||"";
   if(!["errors","parameters"].includes(mode)||!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter mode, brand and code/keyword"});
   if(blocked(req,res,"search"))return;
-  return query(["--mode="+mode,"--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Technical search unavailable"});if(req.method==="GET")analytics.search(mode,q,data);return json(res,200,data);},"technical_tables.py");
+  const start=access.indexRevision();return query(["--mode="+mode,"--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Technical search unavailable"});return protectedResult(req,res,start,data,filtered=>{if(req.method==="GET")analytics.search(mode,q,filtered);json(res,200,filtered);});},"technical_tables.py");
  }
  if(file==="api/search"){const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"";
  if(!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter brand and code/keyword"});
  if(blocked(req,res,"search"))return;
- return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Search unavailable"});if(req.method==="GET")analytics.search("reference",q,data);return json(res,200,data);},"search_technical.py");}
+ const start=access.indexRevision();return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Search unavailable"});return protectedResult(req,res,start,data,filtered=>{if(req.method==="GET")analytics.search("reference",q,filtered);json(res,200,filtered);});},"search_technical.py");}
  const docSearch=/^api\/document\/([a-f0-9]{64})\/search$/.exec(file);
  if(docSearch){
   const q=url.searchParams.get("q")||"";
   if(!q.trim()||q.length>100||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter a keyword or code"});
-  if(blocked(req,res,"search",docSearch[1]))return;
-  return query([docSearch[1],q],(err,data)=>err?json(res,err.code===2?404:503,{error:"Document search unavailable"}):json(res,200,data),"search_document.py",15000);
+  if(blocked(req,res,"search",docSearch[1])||accessDenied(req,res,docSearch[1]))return;
+  const start=access.indexRevision();
+  return query([docSearch[1],q],(err,data)=>{if(err)return json(res,err.code===2?404:503,{error:"Document search unavailable"});if(!start||access.indexRevision()!==start)return json(res,503,{error:"Index changed; retry"});if(accessDenied(req,res,docSearch[1]))return;json(res,200,data);},"search_document.py",15000);
  }
  const coverMatch=/^api\/cover\/([a-f0-9]{64})$/.exec(file);
- if(coverMatch){if(blocked(req,res,"cover"))return;return renderPage(req,res,coverMatch[1],"1",true);}
+ if(coverMatch){if(blocked(req,res,"cover"))return;const id=coverMatch[1],d=access.classification(id);if(!d.exists)return json(res,404,{error:"Document unavailable"});if(!access.canCover(id)){res.writeHead(200,{"Content-Type":"image/svg+xml","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, noimageindex"});return res.end(req.method==="HEAD"?undefined:'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320" viewBox="0 0 240 320"><rect width="240" height="320" fill="#173d50"/><rect x="94" y="105" width="52" height="43" rx="6" fill="#f1c76e"/><path d="M103 105V91a17 17 0 0 1 34 0v14" fill="none" stroke="#f1c76e" stroke-width="8"/><g fill="white" text-anchor="middle" font-family="sans-serif"><text x="120" y="53" font-size="23" font-weight="bold">MULTITEK</text><text x="120" y="177" font-size="17">DOKUMEN TERBATAS</text><text x="120" y="202" font-size="13">Akses akun terdaftar</text><text x="120" y="294" font-size="13">multitekindo.com</text></g></svg>');}return renderPage(req,res,id,"1",true,()=>access.canCover(id));}
  const pageMatch=/^api\/page\/([a-f0-9]{64})\/([1-9][0-9]{0,3})$/.exec(file);
- if(pageMatch){if(blocked(req,res,"page",pageMatch[1]))return;return renderPage(req,res,pageMatch[1],pageMatch[2]);}
+ if(pageMatch){const id=pageMatch[1];if(blocked(req,res,"page",id)||accessDenied(req,res,id))return;return renderPage(req,res,id,pageMatch[2],false,()=>access.canRead(req,id));}
  if(!files.has(file)){res.writeHead(404);return res.end("Not found");}
  const full=path.join(__dirname,file);try{const real=fs.realpathSync(full),stat=fs.statSync(real);if(real!==full||!stat.isFile())throw Error("invalid file");res.writeHead(200,{"Content-Type":mime[path.extname(file)],"Content-Length":stat.size,"X-Content-Type-Options":"nosniff","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});if(req.method==="HEAD")return res.end();if(file==="index.html")analytics.record("page","portal");const stream=fs.createReadStream(real);stream.on("error",()=>res.destroy());res.on("close",()=>stream.destroy());stream.pipe(res);}catch{res.writeHead(404);res.end("Not found");}
  });server.on("close",()=>analytics.close());return server;}

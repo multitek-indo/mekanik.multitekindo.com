@@ -121,7 +121,11 @@ def backup(live,review,folder,leads=None):
     try:
         for src in sources:
             a.copy_snapshot(src,tmp/src.name)
-        atomic_json(tmp/"manifest.json",{"created_at":now(),"files":[p.name for p in sources]})
+        access_files=[live.with_name(name) for name in ("document-access.json","member-accounts.json") if live.with_name(name).is_file()]
+        for src in access_files:
+            shutil.copyfile(src,tmp/src.name)
+            (tmp/src.name).chmod(0o600)
+        atomic_json(tmp/"manifest.json",{"created_at":now(),"files":[p.name for p in sources+access_files]})
         os.rename(tmp,dest)
         fd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
         try:
@@ -135,11 +139,11 @@ def backup(live,review,folder,leads=None):
     sets=sorted(p for p in folder.iterdir() if re.fullmatch(r"\d{4}-\d{2}-\d{2}",p.name) and p.is_dir() and not p.is_symlink() and (p/"manifest.json").is_file())
     for p in sets[:-7]:
         names={x.name for x in p.iterdir()}
-        if names<= {"manuals.sqlite","technical-reviews.sqlite","business-leads.sqlite","manifest.json"} and {"manuals.sqlite","manifest.json"}<=names:
+        if names<= {"manuals.sqlite","technical-reviews.sqlite","business-leads.sqlite","document-access.json","member-accounts.json","manifest.json"} and {"manuals.sqlite","manifest.json"}<=names:
             for x in p.iterdir():
                 x.unlink()
             p.rmdir()
-    return {"status":"created","date":stamp,"files":[p.name for p in sources]}
+    return {"status":"created","date":stamp,"files":[p.name for p in sources+access_files]}
 
 def main():
     parser=argparse.ArgumentParser()

@@ -15,7 +15,7 @@ test("Full-resolution manual pages require a session and a document grant",async
   assert.equal((await fetch(base+"/api/catalog")).status,401);
   const s=await fetch(base+"/api/session");assert.equal(s.status,204);const cookie=s.headers.get("set-cookie").split(";")[0];
   assert.equal((await fetch(base+"/api/page/"+id+"/1",{headers:{cookie}})).status,403);
-  assert.equal((await fetch(base+"/api/view/"+id,{headers:{cookie}})).status,204);
+  assert.equal((await fetch(base+"/api/view/"+id,{headers:{cookie}})).status,404);
   assert.equal((await fetch(base+"/api/page/"+id+"/1",{headers:{cookie,"sec-fetch-site":"cross-site"}})).status,403);
   assert.equal((await fetch(base+"/api/document/"+"b".repeat(64)+"/search?q=encoder",{headers:{cookie}})).status,403);
  }finally{await new Promise(resolve=>server.close(resolve));}

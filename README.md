@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.6.4
+# Multitek Mechanic Hub — v0.7.0
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -96,3 +96,6 @@ Remove repeated footer CTAs and duplicated SEO contact sections, retain three di
 Anonymous signed session cookie, per-document reading grants, per-session and network budgets, bounded query/render queues, shared rendering of identical pages and 128 MiB image cache. Server-side watermark MULTITEK | multitekindo.com on PNG pages and covers; requires python3-pil and fonts-dejavu-core, fail closed if missing. Screenshots remain allowed. Only enable MTK_TRUST_CF_IP=1 if loopback origin is exclusively reached through trusted Cloudflare Tunnel/local administration. No raw IP persisted by limiter; counters reset on process restart. Public SEO metadata/catalog remain discoverable, no claim of DRM or protection from distributed bots. Verify load before launch.
 
 The controlled 100-user smoke test includes session creation, catalog retrieval, document grant and a PNG page for each visitor. Cold catalog coalescing supports up to 192 waiters. Reader branding remains visible in focus mode; original document attribution is unchanged.
+
+## v0.7.0 restricted documents
+Admin-only keyword classification over indexed text and metadata, manual hash locks, safe cover placeholder unless original cover explicitly approved, and invited member accounts with scrypt password hashes. Unclassified or incomplete OCR documents are restricted by default; run classification after full OCR and incremental batches. Public catalog metadata remains discoverable. Restricted images and evidence are enforced server-side, including cached renders and reviewed search results. No self-registration; members cannot access admin. Separate atomic policy/account files are included in future scheduled backups. No source OCR or PDF modification.
