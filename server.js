@@ -57,6 +57,24 @@ function createServer(){
   else {const doc=catalogMeta.get(event[1].slice(7));if(doc)analytics.manual(doc);}
   res.writeHead(204,{"Cache-Control":"no-store"});return res.end();
  }
+ if(file==="api/assistant"){
+  if(req.method!=="POST"||req.headers.origin!=="https://mekanik.multitekindo.com"||url.search||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"])return json(res,403,{error:"Invalid request"});
+  const length=Number(req.headers["content-length"]||0);
+  if(!Number.isInteger(length)||length<1||length>4096)return json(res,413,{error:"Question too large"});
+  let body="",bytes=0,aborted=false;req.setTimeout(10000,()=>req.destroy());
+  req.on("data",chunk=>{bytes+=chunk.length;if(bytes>4096){aborted=true;req.destroy();}else body+=chunk.toString("utf8");});
+  req.on("end",()=>{
+   if(aborted)return;
+   let data;try{data=JSON.parse(body);}catch{return json(res,400,{error:"Invalid JSON"});}
+   if(!data||Object.keys(data).sort().join(",")!=="brand,mode,model,question"||Object.values(data).some(x=>typeof x!=="string")||!["auto","errors","parameters","reference"].includes(data.mode)||!data.brand.trim()||data.brand.length>100||data.model.length>160||!data.question.trim()||data.question.length>300)return json(res,400,{error:"Invalid question"});
+   query(["--mode="+data.mode,"--question="+data.question,"--brand="+data.brand,"--model="+data.model],(err,result)=>{
+    if(err)return json(res,503,{error:"Reference assistant unavailable"});
+    if(result.invalid)return json(res,400,result);
+    analytics.record("assistant");analytics.search(result.mode,result.query,result);
+    return json(res,200,result);
+   },"reference_assistant.py");
+  });return;
+ }
  if(!["GET","HEAD"].includes(req.method)){res.writeHead(405);return res.end();}
  const manual=/^manual\/([a-f0-9]{64})$/.exec(file);
  if(manual)return query(["--id="+manual[1]],(err,data)=>{

@@ -14,3 +14,8 @@ test("SEO emits canonical document links and escapes source metadata",()=>{
  const id="a".repeat(64),doc={id,title:'<script>alert(1)</script>',brand:"JACK",model:"A&B",pages:5};
  const html=seo.detail(doc);assert.ok(html.includes("/manual/"+id));assert.ok(html.includes("/?manual="+id));assert.ok(html.includes("&lt;script&gt;"));assert.ok(!html.includes("<script>"));assert.ok(seo.sitemap([doc,{id:"invalid"}]).includes("/manual/"+id));assert.ok(!seo.sitemap([{id:"invalid"}]).includes("invalid"));
 });
+
+test("Consultation message includes optional company and selected service",()=>{
+ const m=require("../js/core");const msg=m.repairMessage({kind:"manual",machine:"JACK 1790G",symptom:"Instruction manual",city:"",company:"Workshop A"});
+ assert.match(msg,/request manual book/);assert.match(msg,/Perusahaan \/ workshop: Workshop A/);assert.match(msg,/Sumber: Mechanic Hub/);
+});

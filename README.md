@@ -72,3 +72,5 @@ Optional local SQLite aggregates, no stored IP/session/cookie or raw free-text s
 
 ## v0.5.0 business conversion
 Contextual WhatsApp consultation, company website referral, request categories, optional company/workshop in locally generated messages, browser-only favorites and recent documents, share links and aggregate conversion source analytics. Free access remains unchanged; click counts are not confirmed leads or sales.
+
+The source-grounded reference assistant accepts a natural-language question, derives a bounded exact code or symptom query, prioritizes administrator-reviewed results, and returns up to six validated source pages. It uses the production index, no generative model or external API, and does not store free-text questions in analytics. No results means no technical conclusion. Generative LLM and CRM/TosBot synchronization require separate integration.

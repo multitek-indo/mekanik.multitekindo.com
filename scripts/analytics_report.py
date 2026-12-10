@@ -14,7 +14,7 @@ def report(file,live):
         periods={}
         for days in (1,7,30):
             start=(today-timedelta(days=days-1)).isoformat()
-            periods[str(days)]={k:n for k,n in c.execute("SELECT kind,sum(n) FROM counts WHERE day>=? AND day<=? AND kind IN ('page','manual','technical','no_result','whatsapp','company','share','service_panel') GROUP BY kind",(start,today.isoformat()))}
+            periods[str(days)]={k:n for k,n in c.execute("SELECT kind,sum(n) FROM counts WHERE day>=? AND day<=? AND kind IN ('page','manual','technical','no_result','whatsapp','company','share','service_panel','assistant') GROUP BY kind",(start,today.isoformat()))}
         start=(today-timedelta(days=29)).isoformat()
         top={}
         for kind in ("manual","brand","model","code","no_result_code","lead_source"):

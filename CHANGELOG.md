@@ -2,6 +2,7 @@
 
 ## [0.5.0] — 2026-12-10
 - Brand positioning, contextual consultation and manual requests, company referral, favorites and recent documents, sharing, aggregate conversion source metrics.
+- Source-grounded reference assistant with natural-language rule extraction, exact-code search, reviewed evidence priority, source validation, and explicit no-result fallback. No external LLM or credential required.
 
 ## [0.4.11] — 2026-12-10
 - Aggregate visitor activity, manual/brand/model counts, technical code/no-result counts and WhatsApp clicks; private admin report. Server-rendered manual detail URLs, canonical metadata and dynamic sitemap. No changes to OCR or raw-PDF access.
