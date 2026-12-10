@@ -1,10 +1,10 @@
 "use strict";
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFile}=require("node:child_process");
-const files=new Set(["index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","assets/emblem.webp"]);
-const mime={".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp"};
+const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","assets/emblem.webp"]);
+const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
 let active=0;
-function query(args,cb){if(active>=4)return cb(new Error("busy"));active++;execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts/manual_index.py"),...args],{timeout:10000,maxBuffer:8*1024*1024,windowsHide:true},(err,out)=>{active--;if(err)return cb(err);try{cb(null,JSON.parse(out));}catch(e){cb(e);}});}
+function query(args,cb,script="manual_index.py"){if(active>=4)return cb(new Error("busy"));active++;execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts",script),...args],{timeout:10000,maxBuffer:8*1024*1024,windowsHide:true},(err,out)=>{active--;if(err)return cb(err);try{cb(null,JSON.parse(out));}catch(e){cb(e);}});}
 let rendering=0;
 function renderPage(req,res,id,page){
  if(rendering>=2){res.setHeader("Retry-After","3");return json(res,503,{error:"Viewer busy; retry"});}
@@ -24,7 +24,7 @@ function createServer(){return http.createServer((req,res)=>{
  if(file==="api/catalog"){return query(["catalog"],(err,data)=>err?json(res,503,{error:"Index unavailable"}):json(res,200,data));}
  if(file==="api/search"){const q=url.searchParams.get("q")||"",brand=url.searchParams.get("brand")||"",model=url.searchParams.get("model")||"";
  if(!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter brand and code/keyword"});
- return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>err?json(res,503,{error:"Search unavailable"}):json(res,200,data));}
+ return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>err?json(res,503,{error:"Search unavailable"}):json(res,200,data),"search_technical.py");}
  const docSearch=/^api\/document\/([a-f0-9]{64})\/search$/.exec(file);
  if(docSearch){
   const q=url.searchParams.get("q")||"";

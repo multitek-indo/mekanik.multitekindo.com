@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.3.4
+# Multitek Mechanic Hub — v0.3.5
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -31,3 +31,6 @@ Scroll through pages with on-demand PNG rendering, bounded image retention, zoom
 
 ## Full-viewport reader (v0.3.4)
 Compact responsive toolbar, optional overlay keyword search and excerpts, fit-page/fit-width and focus mode. Defaults to fit page on desktop and fit width on mobile. No PDF streaming, database migration or reindex.
+
+## v0.3.5 catalogue and search
+24 items per catalogue page (client-side), brand/model directory, heuristic category/model labels, sorting, contextual consultation link. Technical search expands a small Indonesian/English synonym dictionary (exact codes remain exact). Visual watermark overlay, not embedded in images; homepage metadata, robots and sitemap. No migration or reindex.

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.5] — 2026-12-10
+- Brand/model directory, 24-item client-side pagination, heuristic classification, filters, sorting and consultation links.
+- Bounded synonym expansion for technical search, exact code matching retained; visual watermark overlay and homepage metadata/robots/sitemap. No indexer changes or schema migration.
+
 ## [0.3.4] — 2026-12-10
 - Full-viewport responsive reader with compact toolbar, focus mode, fit-page / fit-width, and optional search/excerpt overlay. Search closes after successful match and leaves compact navigation. Preserve relative page anchor when images load or layout changes. No changes to backend/indexing.
 
