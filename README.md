@@ -2,6 +2,10 @@
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
+## Dokumentasi administrator — v0.7.4
+
+Gunakan [Runbook Instalasi, Migrasi VPS & Troubleshooting](docs/MECHANIC-HUB-RUNBOOK.md) sebagai panduan utama (16 bab, bahasa Indonesia), menggantikan petunjuk versi lama apabila berbeda. Mencakup setup VPS, systemd, Cloudflare, OCR, backup/restore, akses dokumen, migrasi, rollback dan troubleshooting. Alat pendamping offline: [`scripts/mtk_rebind_index.py`](scripts/mtk_rebind_index.py), untuk membuat salinan indeks yang telah diverifikasi SHA-256 pada storage baru. Uji pada salinan data sebelum cutover; belum divalidasi pada koleksi produksi. Jangan commit kredensial, konfigurasi privat, database atau manual book asli.
+
 ## Preview
 Node.js 22+. `git pull`, lalu `npm start` (localhost:8080). Atau VS Code Live Server seperti sebelumnya (port 2222). Gunakan HTTP lokal, bukan file://. `npm test` untuk pengujian.
 
