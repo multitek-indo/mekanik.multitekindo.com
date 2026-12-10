@@ -2,6 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 import re
+import json
 import sqlite3
 
 import manual_index as m
@@ -65,6 +66,25 @@ def listing(folder):
     return {"manual_count":len(manual),"manual_bytes":sum(p.stat().st_size for p in manual),
             "manual_limit":KEEP,"daily_count":len(daily),"daily_limit":7,
             "items":[{"name":p.name,"bytes":p.stat().st_size,"kind":"manual"} for p in manual[:KEEP+5]]+daily[:7]}
+
+def saved_keywords(folder,name):
+    """Return a historical keyword draft, never apply historical access decisions."""
+    import restricted_access as access
+    if not isinstance(name,str) or not name.startswith("daily:"):
+        raise ValueError("Pilih cadangan harian.")
+    db=select(folder,name)
+    p=db.parent/"document-access.json"
+    if p.is_symlink() or not p.is_file() or p.stat().st_size>16*1024*1024:
+        raise ValueError("Aturan kata kunci tidak tersedia pada cadangan ini.")
+    with p.open("rb") as f:
+        raw=f.read(16*1024*1024+1)
+    if len(raw)>16*1024*1024:
+        raise ValueError("Cadangan aturan terlalu besar.")
+    policy=json.loads(raw)
+    if not isinstance(policy,dict) or policy.get("schema")!=1:
+        raise ValueError("Format aturan tidak kompatibel.")
+    return {"keywords":access.keywords(policy["keywords"]),
+            "enabled":not access.protection_disabled(policy)}
 
 def validate(path,root,approved,fingerprint):
     """Reject pre-full-index/incompatible backups and changed/missing source files."""
