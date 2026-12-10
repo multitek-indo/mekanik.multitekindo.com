@@ -3,14 +3,18 @@
 <title>Multitek Admin Center</title>
 <style>
 :root{font-family:system-ui,sans-serif;color:#173d50;background:#edf3f6}*{box-sizing:border-box}body{margin:0}header{background:#173d50;color:white;padding:20px}header h1{margin:0;font-size:22px}header p{margin:4px 0;color:#d4e5ec}main{max-width:1100px;margin:auto;padding:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{background:white;border:1px solid #d6e3e9;border-radius:12px;padding:16px;min-width:0}h2{font-size:16px;margin:0 0 12px}h3{font-size:13px;color:#607583;margin:0 0 7px}.big{font-size:25px;font-weight:700;overflow-wrap:anywhere}.muted{color:#607583;font-size:13px}section{margin-bottom:16px}progress{width:100%;height:20px;accent-color:#176f92}button{background:#176f92;color:white;border:0;border-radius:8px;padding:10px 15px;font:inherit;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}button.secondary{background:#e5eef3;color:#173d50}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:9px;text-align:left;border-bottom:1px solid #e5eef3;overflow-wrap:anywhere}#message{min-height:24px}#actions{display:flex;gap:8px;flex-wrap:wrap}input{padding:10px;border:1px solid #b9cbd5;border-radius:7px;font:inherit;max-width:100%}@media(max-width:500px){main{padding:10px}header{padding:15px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:12px}.big{font-size:20px}}
-</style>
-<header><h1>Multitek Admin Center</h1><p>Private · Library & server monitoring</p><a href="#account" style="color:white">Pengaturan akun</a></header>
+select,textarea{font:inherit;max-width:100%;width:100%;padding:8px;border:1px solid #b9cbd5;border-radius:7px}textarea{min-height:70px;resize:vertical}.review-item{border:1px solid #d6e3e9;border-radius:8px;margin:8px 0;padding:12px}.review-item a{display:inline-block;margin:6px 8px 6px 0}.review-item button{margin:4px}.review-item pre{background:#edf3f6;padding:8px;border-radius:6px}[hidden]{display:none!important}#review-edit{border-top:1px solid #d6e3e9;margin-top:14px;padding-top:14px}</style>
+<header><h1>Multitek Admin Center</h1><p>Private · Library & server monitoring</p><a href="#review" style="color:white">Verifikasi teknis</a> · <a href="#account" style="color:white">Pengaturan akun</a></header>
 <main>
 <p class="muted" id="updated">Memuat data...</p>
 <section class="grid" aria-label="Server"><div class="card"><h3>Web service</h3><div class="big" id="service">—</div></div><div class="card"><h3>CPU load 1 / 5 / 15 menit</h3><div class="big" id="cpu">—</div><div class="muted" id="cores"></div></div><div class="card"><h3>RAM terpakai</h3><div class="big" id="ram">—</div><progress id="ram-bar" max="100" value="0"></progress></div><div class="card"><h3>Storage manual</h3><div class="big" id="disk">—</div><progress id="disk-bar" max="100" value="0"></progress><div class="muted" id="mount"></div></div></section>
 <section class="card"><h2>Indexing seluruh koleksi</h2><div class="big" id="pct">—</div><progress id="progress" max="100" value="0"></progress><p id="index-state"></p><p class="muted" id="index-count"></p><p class="muted">Checkpoint menghitung dokumen selesai, termasuk duplikat. Halaman kosong/parsial bukan ukuran akurasi OCR.</p></section>
 <section class="grid"><div class="card"><h2>Database produksi</h2><div class="big" id="live-docs">—</div><p id="live-meta" class="muted"></p></div><div class="card"><h2>Database staging</h2><div class="big" id="stage-docs">—</div><p id="stage-meta" class="muted"></p></div></section>
 <section class="card"><h2>Backup dan publikasi</h2><p class="muted">Publikasi memerlukan indeks lengkap, manifest cocok, integritas SQLite, sumber tidak berubah, dan semua dokumen produksi lama tetap tersedia. Backup otomatis dibuat sebelum penggantian atomik.</p><div id="actions"><button id="backup" disabled>Backup database</button><button id="publish" disabled>Publikasikan full OCR</button></div><p id="message" role="status"></p><h3>Backup terbaru</h3><table><thead><tr><th>Nama</th><th>Ukuran</th></tr></thead><tbody id="backups"></tbody></table><p class="muted">Backup lokal berada pada disk yang sama; bukan disaster recovery. Tidak ada akses PDF asli di dashboard.</p></section>
+<section class="card" id="review"><h2>Verifikasi data teknis</h2><p class="muted">Cari pada indeks produksi. Periksa gambar halaman PDF asli sebelum mengisi data; kolom yang tidak pasti harus dikosongkan. Data yang disimpan muncul pada hasil publik dengan label ditinjau administrator, bukan sertifikasi pabrikan.</p>
+<form id="review-search"><div class="grid"><label>Jenis<br><select id="review-mode"><option value="errors">Error code</option><option value="parameters">Parameter</option></select></label><label>Merek (sesuai katalog)<br><input id="review-brand" required maxlength="100" placeholder="JACK"></label><label>Model<br><input id="review-model" maxlength="160" placeholder="1790G"></label><label>Kode / kata kunci<br><input id="review-query" required maxlength="100" placeholder="E-013"></label></div><p><button type="submit">Cari kandidat &amp; data ditinjau</button></p></form><p id="review-message" role="status"></p><div id="review-results"></div>
+<form id="review-edit" hidden><h3 id="review-source"></h3><p><a id="review-page" target="_blank" rel="noopener noreferrer">Buka halaman sumber</a></p><div id="review-fields" class="grid"></div><p><label><input type="checkbox" id="review-confirm" required> Saya sudah mencocokkan setiap kolom dengan halaman asli dan model/revisi mesin yang sesuai.</label></p><button type="submit">Simpan hasil verifikasi</button> <button type="button" id="review-cancel" class="secondary">Batal</button></form>
+</section>
 <section class="card" id="account"><h2>Pengaturan akun</h2><p class="muted">Username: admin. Ganti password Multitek tanpa mengubah login Cloudflare. Password baru minimal 8 karakter.</p><form id="password-form"><div class="grid"><label>Password lama<br><input id="current-password" type="password" required autocomplete="current-password" maxlength="128"></label><label>Password baru<br><input id="new-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><label>Ulangi password baru<br><input id="confirm-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label></div><p><button type="submit" id="save-password">Ganti password</button></p></form><p id="password-message" role="status"></p></section>
 </main>
 <script>
@@ -52,5 +56,49 @@ $("password-form").addEventListener("submit",async e=>{
   $("save-password").disabled=true;return;
  }catch(e){set("password-message","Gagal: "+e.message);$("password-form").reset();busy=false;$("save-password").disabled=false;refresh();}
 });
+const reviewKeys={errors:["error","description","cause","action","remark"],parameters:["parameter","description","range","minimum","maximum","default","unit","remark"]};
+const reviewLabels={error:"Kode error",parameter:"Nomor parameter",description:"Deskripsi / fungsi",cause:"Penyebab",action:"Tindakan",remark:"Catatan",range:"Rentang",minimum:"Minimum",maximum:"Maksimum",default:"Default",unit:"Satuan"};
+let selectedReview=null,reviewBusy=false;
+function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
+function pageUrl(x){return "https://mekanik.multitekindo.com/api/page/"+x.id+"/"+x.page}
+async function reviewCall(action,data){
+ const r=await fetch("api/review/"+action,{method:"POST",headers:{"Content-Type":"application/json","X-MTK-Admin":"1"},body:JSON.stringify(data)});
+ const result=await r.json();if(!r.ok)throw Error(result.error||"HTTP "+r.status);return result;
+}
+function editReview(x,mode,fields={}){
+ selectedReview={id:x.id,sha:x.sha,page:x.page,mode};
+ $("review-fields").replaceChildren();set("review-source",x.brand+" "+x.model+" · "+x.title+" · halaman "+x.page);
+ $("review-page").href=pageUrl(x);
+ for(const key of reviewKeys[mode]){
+  const label=node("label",reviewLabels[key]),input=document.createElement("textarea");input.name=key;input.maxLength=1500;input.value=fields[key]||"";input.required=key===reviewKeys[mode][0]||key==="description";label.append(input);$("review-fields").append(label);
+ }
+ $("review-confirm").checked=false;$("review-edit").hidden=false;$("review-edit").scrollIntoView({block:"start"});
+}
+function reviewCard(x,mode,fields,reviewed,excerpt){
+ const card=node("article","");card.className="review-item";
+ card.append(node("strong",x.brand+" "+x.model+" · halaman "+x.page),node("p",x.title));
+ if(fields)card.append(node("pre",Object.entries(fields).map(([k,v])=>(reviewLabels[k]||k)+": "+v).join("\n")));
+ if(excerpt){const detail=node("details","");detail.append(node("summary","Cuplikan sumber"),node("pre",excerpt));card.append(detail);}
+ const a=node("a","Buka gambar halaman asli");a.href=pageUrl(x);a.target="_blank";a.rel="noopener noreferrer";card.append(a);
+ const button=node("button",reviewed?"Edit hasil verifikasi":"Periksa & isi data");button.type="button";button.onclick=()=>editReview(x,mode,fields||{});card.append(button);
+ if(reviewed){const revoke=node("button","Cabut verifikasi");revoke.className="secondary";revoke.type="button";revoke.onclick=async()=>{if(reviewBusy||!confirm("Cabut status verifikasi data ini?"))return;reviewBusy=true;try{await reviewCall("revoke",{id:x.id,sha:x.sha,page:x.page,mode,code:fields[reviewKeys[mode][0]],confirmed:true});card.remove();set("review-message","Verifikasi dicabut.");}catch(e){set("review-message",e.message)}finally{reviewBusy=false}};card.append(revoke);}
+ return card;
+}
+$("review-search").onsubmit=async e=>{
+ e.preventDefault();if(reviewBusy||busy)return;reviewBusy=true;$("review-results").replaceChildren();$("review-edit").hidden=true;selectedReview=null;
+ const mode=$("review-mode").value;set("review-message","Mencari...");
+ try{
+  const data=await reviewCall("search",{mode,brand:$("review-brand").value.trim(),model:$("review-model").value.trim(),q:$("review-query").value.trim()});
+  const result=$("review-results");set("review-message",(data.reviewed_results||[]).length+" ditinjau · "+data.results.length+" halaman kandidat");
+  if(data.reviewed_results?.length){result.append(node("h3","Sudah ditinjau administrator"));for(const x of data.reviewed_results)result.append(reviewCard(x,mode,x.fields,true,""));}
+  result.append(node("h3","Kandidat otomatis"));
+  for(const x of data.results){if(!x.sha)continue;const rows=x.technical_rows||[];if(!rows.length)result.append(reviewCard(x,mode,null,false,x.excerpt));else for(const row of rows)result.append(reviewCard(x,mode,row.fields,false,[row.source_header,row.source_row].filter(Boolean).join("\n")));}
+ }catch(e){set("review-message","Gagal: "+e.message)}finally{reviewBusy=false}
+};
+$("review-edit").onsubmit=async e=>{
+ e.preventDefault();if(reviewBusy||busy||!selectedReview)return;reviewBusy=true;
+ try{const fields=Object.fromEntries(new FormData(e.target));await reviewCall("save",{...selectedReview,fields,confirmed:$("review-confirm").checked});$("review-edit").hidden=true;selectedReview=null;set("review-message","Tersimpan. Cari kembali untuk melihat hasil verifikasi.");}catch(e){set("review-message","Gagal: "+e.message)}finally{reviewBusy=false}
+};
+$("review-cancel").onclick=()=>{$("review-edit").hidden=true;selectedReview=null};
 $("backup").onclick=()=>action("backup");$("publish").onclick=()=>action("publish");refresh();setInterval(refresh,5000);
 </script></html>

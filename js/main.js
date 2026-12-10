@@ -248,18 +248,18 @@ async function loadCatalog(){
 }
 const FIELD_LABELS={error:"Kode error",parameter:"Nomor parameter",description:"Deskripsi / fungsi asli",cause:"Penyebab (teks sumber)",action:"Tindakan (teks sumber)",range:"Rentang",minimum:"Minimum",maximum:"Maksimum",default:"Default",unit:"Satuan",number:"Nomor",remark:"Catatan asli",unlabeled:"Kolom sumber (fungsi belum dipastikan)",unlabeled_value:"Nilai setelah rentang (belum pasti default)"};
 function technicalRow(row,mode){
- const fields=row?.fields;if(!fields||typeof fields!=="object"||row.verification!=="unverified")return null;
+ const fields=row?.fields;if(!fields||typeof fields!=="object"||!["unverified","reviewed"].includes(row.verification))return null;
  const primary=mode==="errors"?"error":"parameter";
  if(typeof fields[primary]!=="string"||typeof fields.description!=="string")return null;
  const section=el("section","","technical-row");
- const top=el("div","","technical-row-head");top.append(el("strong",fields[primary],"technical-code"),el("span",row.method==="layout-table-candidate"?"Kandidat tabel · belum terverifikasi":"Kandidat baris · kolom belum terverifikasi","technical-tag"));section.append(top,el("p",fields.description,"technical-description"));
+ const top=el("div","","technical-row-head");top.append(el("strong",fields[primary],"technical-code"),el("span",row.verification==="reviewed"?"Ditinjau administrator":row.method==="layout-table-candidate"?"Kandidat tabel · belum terverifikasi":"Kandidat baris · kolom belum terverifikasi",row.verification==="reviewed"?"technical-tag reviewed-tag":"technical-tag"));section.append(top,el("p",fields.description,"technical-description"));
  const dl=el("dl","","technical-fields");
  for(const key of ["cause","action","range","minimum","maximum","default","unit","remark","unlabeled_value","unlabeled"]){
   if(typeof fields[key]==="string"&&fields[key]){const group=el("div");group.append(el("dt",FIELD_LABELS[key]),el("dd",fields[key]));dl.append(group);}
  }
  if(dl.children.length)section.append(dl);
  if(typeof fields.context_note==="string")section.append(el("small",fields.context_note,"muted"));
- const raw=el("details","","technical-source");raw.append(el("summary","Lihat baris tabel asli"),el("pre",[row.source_header,row.source_row].filter(x=>typeof x==="string").join("\n"),"excerpt"));section.append(raw);
+ if(row.verification==="reviewed"){section.append(el("small","Ditinjau: "+String(row.reviewed_at||"").slice(0,10)+" · Cocokkan revisi mesin sebelum mengubah setting.","muted"));}else{const raw=el("details","","technical-source");raw.append(el("summary","Lihat baris tabel asli"),el("pre",[row.source_header,row.source_row].filter(x=>typeof x==="string").join("\n"),"excerpt"));section.append(raw);}
  return section;
 }
 for(const mode of ["errors","parameters"]){
@@ -275,7 +275,9 @@ for(const mode of ["errors","parameters"]){
    const structured=rows.filter(x=>Array.isArray(x.technical_rows)&&x.technical_rows.length);
    const fallback=rows.filter(x=>!structured.includes(x));
    status.textContent=rows.length+" halaman kandidat · "+(result.structured_rows||0)+" baris tabel belum terverifikasi"+(result.expanded?.length?" · sinonim: "+result.expanded.join(", "):"");
-   if(!rows.length){box.append(el("div","Tidak ditemukan dalam indeks. Periksa ejaan, model, atau manual yang belum terbaca OCR.","empty"));return;}
+   const reviewed=(result.reviewed_results||[]).filter(x=>validRecord(x)&&Number.isInteger(x.page)&&x.page>0&&x.page<=x.pages&&x.verification==="reviewed");
+   if(reviewed.length){status.textContent=reviewed.length+" data ditinjau administrator · "+status.textContent;box.append(el("h3","Ditinjau administrator Multitek","technical-section-title"));for(const x of reviewed){const card=el("article","","card evidence technical-card reviewed-card");card.append(el("h3",x.title),el("p",[x.brand,x.model,"Halaman PDF "+x.page].filter(Boolean).join(" · ")));const node=technicalRow({fields:x.fields,verification:"reviewed",reviewed_at:x.reviewed_at},mode);if(node)card.append(node);const open=el("button","Baca halaman sumber","primary");open.type="button";open.onclick=()=>view(x);card.append(open);box.append(card);}}
+   if(!rows.length){if(!reviewed.length)box.append(el("div","Tidak ditemukan dalam indeks. Periksa ejaan, model, atau manual yang belum terbaca OCR.","empty"));return;}
    if(structured.length)box.append(el("h3","Kandidat tabel teknis","technical-section-title"));
    for(const x of [...structured,...fallback]){
     if(x===fallback[0])box.append(el("h3","Halaman referensi lainnya","technical-section-title"));

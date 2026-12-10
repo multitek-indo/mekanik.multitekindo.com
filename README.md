@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.7
+# Multitek Mechanic Hub — v0.4.8
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -57,3 +57,6 @@ After successful Access JWT validation, canonicalize exact `/admin` and `/admin/
 
 ## v0.4.6 admin account settings
 Change the administrator password in the authenticated dashboard, using the current password and a confirmed new password (8–128 characters as of v0.4.7). A private systemd StateDirectory stores a salted PBKDF2-SHA256 credential, initialized from the existing bootstrap password only when no credential file exists. No source or index changes. See docs/ADMIN.md for migration and recovery.
+
+## v0.4.8 human technical verification
+Admin can search production candidates, open the exact source page, edit fields, explicitly confirm and save or revoke a review. A separate technical-reviews.sqlite stores review records keyed by document ID, source SHA, page, type and normalized code. Public technical search distinguishes reviewed records from automated candidates; missing/changed sources suppress reviewed records. Review data is not a manufacturer certification and is not included in manual index backup. Back it up separately. No full index migration or reindex.

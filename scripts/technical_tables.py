@@ -254,5 +254,16 @@ if __name__=="__main__":
     p.add_argument("--brand",required=True)
     p.add_argument("--model",default="")
     a=p.parse_args()
-    with closing(m.connect_read(Path(os.environ.get("MTK_INDEX_DB",str(m.DEFAULT_DB))))) as c:
-        m.emit(search(c,a.q,a.brand,a.model,a.mode))
+    import technical_reviews as reviews
+    import sqlite3
+    live=Path(os.environ.get("MTK_INDEX_DB",str(m.DEFAULT_DB)))
+    with closing(m.connect_read(live)) as c:
+        result=search(c,a.q,a.brand,a.model,a.mode)
+        result["reviewed_results"]=[]
+        if reviews.path_for(live).is_file():
+            try:
+                root=m.root_path(os.environ.get("MTK_MANUAL_ROOT"))
+                result["reviewed_results"]=reviews.find(c,live,root,a.mode,a.brand,a.model,[a.q,*result.get("expanded",[])])
+            except (ValueError,OSError,sqlite3.Error):
+                result["review_notice"]="Reviewed records temporarily unavailable; automatic candidates remain unverified."
+        m.emit(result)

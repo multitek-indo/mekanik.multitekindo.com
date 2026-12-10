@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.8] — 2026-12-10
+- Human technical review editor, authenticated search/save/revoke routes, separate revision-bound review database, and distinct public reviewed results. Preserve automatic candidates and prevent stale source records from appearing. No indexer changes.
+
 ## [0.4.7] — 2026-12-10
 - Set administrator password minimum to 8 characters in UI and backend, retain 128-character maximum, existing hashing and Cloudflare Access. Regression test covers 7-character rejection and 8-character acceptance.
 

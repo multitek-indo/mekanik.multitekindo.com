@@ -19,6 +19,8 @@ import threading
 import manual_index as m
 import bulk_index as bulk
 from admin_credentials import Credentials
+import technical_tables as tables
+import technical_reviews as reviews
 
 MOUNT = Path("/home/office.multititekindo.com")
 DATA = Path(os.environ.get("MTK_DATA_ROOT",str(MOUNT/"mechanic-hub-data")))
@@ -251,6 +253,31 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("Origin")!="http://"+self.headers.get("Host","") or self.headers.get("X-MTK-Admin")!="1" or self.headers.get("Content-Type")!="application/json":
             self.send_json(403,{"error":"Invalid request origin"})
+            return
+        if self.path in ("/api/review/search","/api/review/save","/api/review/revoke"):
+            try:
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=16384:
+                    raise ValueError("Invalid request size")
+                data=json.loads(self.rfile.read(n))
+                storage_guard()
+                root=m.root_path(os.environ.get("MTK_MANUAL_ROOT"))
+                if self.path=="/api/review/search":
+                    if not isinstance(data,dict) or set(data)!={"mode","q","brand","model"} or not all(isinstance(v,str) for v in data.values()):
+                        raise ValueError("Invalid search")
+                    with closing(m.connect_read(LIVE)) as c:
+                        result=tables.search(c,data["q"],data["brand"],data["model"],data["mode"])
+                        for row in result["results"]:
+                            doc=c.execute("SELECT sha FROM docs WHERE id=?",(row["id"],)).fetchone()
+                            row["sha"]=doc["sha"] if doc else ""
+                        result["reviewed_results"]=reviews.find(c,LIVE,root,data["mode"],data["brand"],data["model"],[data["q"],*result.get("expanded",[])])
+                    self.send_json(200,result)
+                elif self.path=="/api/review/save":
+                    self.send_json(200,reviews.save(LIVE,root,data))
+                else:
+                    self.send_json(200,reviews.revoke(LIVE,data))
+            except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
+                self.send_json(409,{"error":str(e)[:250]})
             return
         if self.path=="/api/password":
             try:
