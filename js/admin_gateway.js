@@ -1,7 +1,7 @@
 "use strict";
 const http=require("node:http"),crypto=require("node:crypto");
 const HOST="mekanik.multitekindo.com",ORIGIN="https://"+HOST;
-const ROUTES=new Map([["/admin/","/"],["/admin/api/status","/api/status"],["/admin/api/backup","/api/backup"],["/admin/api/publish","/api/publish"],["/admin/api/password","/api/password"],["/admin/api/review/search","/api/review/search"],["/admin/api/review/save","/api/review/save"],["/admin/api/review/revoke","/api/review/revoke"],["/admin/api/incremental/approve","/api/incremental/approve"],["/admin/api/incremental/publish","/api/incremental/publish"],["/admin/api/incremental/discard","/api/incremental/discard"],["/admin/api/leads/list","/api/leads/list"],["/admin/api/leads/save","/api/leads/save"],["/admin/api/leads/delete","/api/leads/delete"]]);
+const ROUTES=new Map([["/admin/","/"],["/admin/api/status","/api/status"],["/admin/api/backup","/api/backup"],["/admin/api/publish","/api/publish"],["/admin/api/password","/api/password"],["/admin/api/review/search","/api/review/search"],["/admin/api/review/save","/api/review/save"],["/admin/api/review/revoke","/api/review/revoke"],["/admin/api/incremental/approve","/api/incremental/approve"],["/admin/api/incremental/publish","/api/incremental/publish"],["/admin/api/incremental/discard","/api/incremental/discard"]]);
 const configured=()=>process.env.MTK_ADMIN_WEB==="1";
 function config(){
  const issuer=(process.env.MTK_CF_TEAM_DOMAIN||"").replace(/\/$/,""),aud=process.env.MTK_CF_ADMIN_AUD||"";
@@ -45,7 +45,7 @@ async function gateway(req,res){
  // Ignore query strings only on the exact landing paths. API routes remain exact.
  // Never normalize or decode raw paths, forward query parameters, or trust a redirect target from the client.
  if((p!=="/admin"&&!ROUTES.has(p))||(!landing&&raw!==p))return deny(res,404,"Not found");
- const target=ROUTES.get(p),post=target==="/api/backup"||target==="/api/publish"||target==="/api/password"||target?.startsWith("/api/review/")||target?.startsWith("/api/incremental/")||target?.startsWith("/api/leads/");
+ const target=ROUTES.get(p),post=target==="/api/backup"||target==="/api/publish"||target==="/api/password"||target?.startsWith("/api/review/")||target?.startsWith("/api/incremental/");
  if(req.method!==(post?"POST":"GET"))return deny(res,405,"Method not allowed");
  if(req.headers.host!==HOST)return deny(res,403,"Forbidden host");
  let conf,token=req.headers["cf-access-jwt-assertion"];
@@ -55,7 +55,7 @@ async function gateway(req,res){
  const headers={host:"127.0.0.1:8081"};
  if(typeof req.headers.authorization==="string")headers.authorization=req.headers.authorization;
  if(post){
-  const n=req.headers["content-length"], max=target.startsWith("/api/leads/")?8192:target.startsWith("/api/incremental/")?65536:target.startsWith("/api/review/")?16384:target==="/api/password"?2048:256;
+  const n=req.headers["content-length"], max=target.startsWith("/api/incremental/")?65536:target.startsWith("/api/review/")?16384:target==="/api/password"?2048:256;
   if(req.headers.origin!==ORIGIN||req.headers["x-mtk-admin"]!=="1"||req.headers["content-type"]!=="application/json"||
      req.headers["transfer-encoding"]||typeof n!=="string"||!/^\d{1,5}$/.test(n)||Number(n)<1||Number(n)>max)return deny(res,403,"Invalid admin request");
   Object.assign(headers,{"origin":"http://127.0.0.1:8081","x-mtk-admin":"1","content-type":"application/json","content-length":n});

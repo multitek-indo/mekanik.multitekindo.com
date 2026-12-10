@@ -273,21 +273,6 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!="http://"+self.headers.get("Host","") or self.headers.get("X-MTK-Admin")!="1" or self.headers.get("Content-Type")!="application/json":
             self.send_json(403,{"error":"Invalid request origin"})
             return
-        if self.path in ("/api/leads/list","/api/leads/save","/api/leads/delete"):
-            try:
-                import business_leads
-                n=int(self.headers.get("Content-Length","0"))
-                if not 0<n<=8192:
-                    raise ValueError("Invalid request size")
-                data=json.loads(self.rfile.read(n))
-                storage_guard()
-                result=business_leads.handle(LIVE.with_name("business-leads.sqlite"),self.path.rsplit("/",1)[1],data)
-                self.send_json(200,result)
-            except (ValueError,TypeError,KeyError):
-                self.send_json(409,{"error":"Data tidak valid atau sudah berubah; muat ulang dan periksa kolom"})
-            except (OSError,sqlite3.Error):
-                self.send_json(503,{"error":"Database lead tidak tersedia"})
-            return
         if self.path in ("/api/incremental/approve","/api/incremental/publish","/api/incremental/discard"):
             try:
                 import incremental

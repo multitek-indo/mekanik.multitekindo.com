@@ -24,7 +24,7 @@ test("Admin gateway disabled by default and denies forged identity header",async
   process.env.MTK_ADMIN_WEB="1";process.env.MTK_CF_TEAM_DOMAIN="https://example.cloudflareaccess.com";process.env.MTK_CF_ADMIN_AUD="a".repeat(64);
   const result=await fetch(base+"/admin/api/status",{headers:{"host":"mekanik.multitekindo.com","cf-access-authenticated-user-email":"admin@example.com"}});
   assert.equal(result.status,403);
-  for(const p of ["list","save","delete"])assert.equal((await fetch(base+"/admin/api/leads/"+p,{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,403);
+  for(const p of ["list","save","delete"])assert.equal((await fetch(base+"/admin/api/leads/"+p,{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,404);
   for(const p of ["approve","publish","discard"])assert.equal((await fetch(base+"/admin/api/incremental/"+p,{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,403);
   for(const p of ["search","save","revoke"])assert.equal((await fetch(base+"/admin/api/review/"+p,{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,403);
   assert.equal((await fetch(base+"/admin/api/password",{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,403);
