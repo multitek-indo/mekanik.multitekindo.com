@@ -1,0 +1,21 @@
+[Unit]
+Description=Multitek Mechanic Hub scheduled scan
+RequiresMountsFor=/home/office.multititekindo.com
+
+[Service]
+Type=oneshot
+User=mekanik
+Group=mekanik
+WorkingDirectory=/home/mekanik/mekanik.multitekindo.com
+EnvironmentFile=/etc/multitek-mechanic-hub.env
+ExecStartPre=/usr/bin/mountpoint -q /home/office.multititekindo.com
+ExecStart=/usr/bin/python3 /home/mekanik/mekanik.multitekindo.com/scripts/maintenance.py scan
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/office.multititekindo.com/mechanic-hub-data/inventory
+UMask=0077

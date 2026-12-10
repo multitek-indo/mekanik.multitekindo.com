@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.9] — 2026-12-10
+- Hourly source discovery and daily scheduled SQLite backup of production and technical reviews, independent of running OCR. Report pending baseline and unapproved candidates; dashboard summary, seven-day scheduled retention and timer units. No automatic approval, indexing or publication.
+
 ## [0.4.8] — 2026-12-10
 - Human technical review editor, authenticated search/save/revoke routes, separate revision-bound review database, and distinct public reviewed results. Preserve automatic candidates and prevent stale source records from appearing. No indexer changes.
 

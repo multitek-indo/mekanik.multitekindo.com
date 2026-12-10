@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.8
+# Multitek Mechanic Hub — v0.4.9
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -60,3 +60,6 @@ Change the administrator password in the authenticated dashboard, using the curr
 
 ## v0.4.8 human technical verification
 Admin can search production candidates, open the exact source page, edit fields, explicitly confirm and save or revoke a review. A separate technical-reviews.sqlite stores review records keyed by document ID, source SHA, page, type and normalized code. Public technical search distinguishes reviewed records from automated candidates; missing/changed sources suppress reviewed records. Review data is not a manufacturer certification and is not included in manual index backup. Back it up separately. No full index migration or reindex.
+
+## v0.4.9 scheduled maintenance
+Hourly read-only discovery compares approved paths with available live and bulk checkpoint signatures; new/changed PDF hashes are proposed without approval. Missing, invalid and unprocessed-baseline counts are explicit. Daily SQLite snapshots of the production and review DBs are retained for seven completed UTC dates in backup/scheduled; manual backups are untouched. Separate systemd timers, low priority, mount guard and dashboard summary. No automatic OCR of new files, approval or publication yet. See docs/ADMIN.md.

@@ -104,6 +104,13 @@ def status():
     except (OSError,ValueError,KeyError,TypeError):
         pass
     out["report_ready"]=ready_report()[0]
+    try:
+        scan=json.loads((DATA/"inventory/maintenance-scan.json").read_text())
+        out["maintenance_scan"]={k:scan[k] for k in ("scanned_at","candidates","pending_baseline","counts")}
+        out["maintenance_scan"]["sample"]=scan.get("documents",[])[:20]
+    except (OSError,ValueError,KeyError,TypeError):
+        out["maintenance_scan"]=None
+    out["scheduled_backups"]=sorted(p.name for p in (DATA/"backup/scheduled").glob("????-??-??") if p.is_dir() and (p/"manifest.json").is_file())[-7:]
     out["backups"]=sorted(({"name":p.name,"bytes":p.stat().st_size} for p in (DATA/"backup").glob("manuals-*.sqlite") if p.is_file() and not p.is_symlink()),key=lambda x:x["name"],reverse=True)[:10]
     return out
 
