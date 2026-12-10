@@ -65,12 +65,12 @@ async function reviewCall(action,data){
  const r=await fetch("api/review/"+action,{method:"POST",headers:{"Content-Type":"application/json","X-MTK-Admin":"1"},body:JSON.stringify(data)});
  const result=await r.json();if(!r.ok)throw Error(result.error||"HTTP "+r.status);return result;
 }
-function editReview(x,mode,fields={}){
+function editReview(x,mode,fields={},reviewed=false){
  selectedReview={id:x.id,sha:x.sha,page:x.page,mode};
  $("review-fields").replaceChildren();set("review-source",x.brand+" "+x.model+" · "+x.title+" · halaman "+x.page);
  $("review-page").href=pageUrl(x);
  for(const key of reviewKeys[mode]){
-  const label=node("label",reviewLabels[key]),input=document.createElement("textarea");input.name=key;input.maxLength=1500;input.value=fields[key]||"";input.required=key===reviewKeys[mode][0]||key==="description";label.append(input);$("review-fields").append(label);
+  const label=node("label",reviewLabels[key]),input=document.createElement("textarea");input.name=key;input.maxLength=1500;input.value=fields[key]||"";input.required=key===reviewKeys[mode][0]||key==="description";if(reviewed&&key===reviewKeys[mode][0])input.readOnly=true;label.append(input);$("review-fields").append(label);
  }
  $("review-confirm").checked=false;$("review-edit").hidden=false;$("review-edit").scrollIntoView({block:"start"});
 }
@@ -80,7 +80,7 @@ function reviewCard(x,mode,fields,reviewed,excerpt){
  if(fields)card.append(node("pre",Object.entries(fields).map(([k,v])=>(reviewLabels[k]||k)+": "+v).join("\n")));
  if(excerpt){const detail=node("details","");detail.append(node("summary","Cuplikan sumber"),node("pre",excerpt));card.append(detail);}
  const a=node("a","Buka gambar halaman asli");a.href=pageUrl(x);a.target="_blank";a.rel="noopener noreferrer";card.append(a);
- const button=node("button",reviewed?"Edit hasil verifikasi":"Periksa & isi data");button.type="button";button.onclick=()=>editReview(x,mode,fields||{});card.append(button);
+ const button=node("button",reviewed?"Edit hasil verifikasi":"Periksa & isi data");button.type="button";button.onclick=()=>editReview(x,mode,fields||{},reviewed);card.append(button);
  if(reviewed){const revoke=node("button","Cabut verifikasi");revoke.className="secondary";revoke.type="button";revoke.onclick=async()=>{if(reviewBusy||!confirm("Cabut status verifikasi data ini?"))return;reviewBusy=true;try{await reviewCall("revoke",{id:x.id,sha:x.sha,page:x.page,mode,code:fields[reviewKeys[mode][0]],confirmed:true});card.remove();set("review-message","Verifikasi dicabut.");}catch(e){set("review-message",e.message)}finally{reviewBusy=false}};card.append(revoke);}
  return card;
 }
