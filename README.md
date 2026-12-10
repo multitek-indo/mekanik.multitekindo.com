@@ -1,4 +1,6 @@
-# Multitek Mechanic Hub — v0.8.4
+# Multitek Mechanic Hub — v1.0.0
+
+Stable launch baseline: existing tested portal and Admin Center revision 2. Pre-rendering remains opt-in and disabled in the launch deployment; experimental PDF replacement work is not included. Content imports continue separately with explicit approval.
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
