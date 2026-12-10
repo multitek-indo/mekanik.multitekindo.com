@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.7] — 2026-12-10
+- Set administrator password minimum to 8 characters in UI and backend, retain 128-character maximum, existing hashing and Cloudflare Access. Regression test covers 7-character rejection and 8-character acceptance.
+
 ## [0.4.6] — 2026-12-10
 - Admin account password change protected by existing Access JWT, Basic authentication and POST origin checks; persistent salted PBKDF2-SHA256 hash in private systemd state directory. New password takes effect without service restart. Regression tests.
 

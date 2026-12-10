@@ -11,7 +11,7 @@ import threading
 ITERATIONS = 600_000
 
 def valid_new(password):
-    return (isinstance(password,str) and 16<=len(password)<=128
+    return (isinstance(password,str) and 8<=len(password)<=128
             and len(password.encode("utf-8"))<=512
             and not any(ord(c)<32 or ord(c)==127 for c in password))
 
@@ -64,7 +64,7 @@ class Credentials:
 
     def change(self,current,new):
         if not valid_new(new):
-            raise ValueError("Password baru minimal 16 dan maksimal 128 karakter")
+            raise ValueError("Password baru minimal 8 dan maksimal 128 karakter")
         with self.lock:
             if not self.verify(current):
                 raise ValueError("Password lama salah")

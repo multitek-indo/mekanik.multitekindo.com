@@ -10,14 +10,14 @@ class CredentialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"password.json"
             old="a"*32
-            new="b"*24
+            new="b"*8
             store=Credentials(path,old)
             self.assertTrue(store.verify(old))
             self.assertFalse(store.verify(new))
             with self.assertRaises(ValueError):
                 store.change("wrong-password-123",new)
             with self.assertRaises(ValueError):
-                store.change(old,"short")
+                store.change(old,"1234567")
             with self.assertRaises(ValueError):
                 store.change(old,old)
             store.change(old,new)
