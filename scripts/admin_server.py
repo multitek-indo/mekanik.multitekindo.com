@@ -115,10 +115,14 @@ def status():
     try:
         import incremental
         out["incremental"]=incremental.state()
-        out["incremental_candidates"]=incremental.list_candidates()[:50]
+        import admin_workflow
+        pending=admin_workflow.pending_candidates()
+        out["incremental_candidates"]=pending[:50]
+        out["incremental_pending_count"]=len(pending)
     except (OSError,ValueError,TypeError,KeyError):
         out["incremental"]={"status":"unavailable"}
         out["incremental_candidates"]=[]
+        out["incremental_pending_count"]=None
     try:
         scan=json.loads((DATA/"inventory/maintenance-scan.json").read_text())
         out["maintenance_scan"]={k:scan[k] for k in ("scanned_at","candidates","pending_baseline","counts")}
@@ -283,7 +287,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0<n<=16384:raise ValueError("Invalid request size")
                 data=json.loads(self.rfile.read(n))
                 storage_guard()
-                self.send_json(200,restricted_access.handle(LIVE,STAGE,WORK,self.path.rsplit("/",1)[1],data))
+                if self.path=="/api/access/list" and data=={"settings_only":True}:
+                    import admin_workflow
+                    self.send_json(200,admin_workflow.settings(LIVE))
+                else:
+                    self.send_json(200,restricted_access.handle(LIVE,STAGE,WORK,self.path.rsplit("/",1)[1],data))
             except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
                 self.send_json(409,{"error":str(e)[:250]})
             return
@@ -296,7 +304,11 @@ class Handler(BaseHTTPRequestHandler):
                 data=json.loads(self.rfile.read(n))
                 storage_guard()
                 action=self.path.rsplit("/",1)[1]
-                result=incremental.approve(data) if action=="approve" else incremental.request(action,data)
+                if action=="publish" and isinstance(data,dict) and data.get("use_saved_policy") is True:
+                    import admin_workflow
+                    result=admin_workflow.publish_saved(data)
+                else:
+                    result=incremental.approve(data) if action=="approve" else incremental.request(action,data)
                 self.send_json(200,result)
             except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
                 self.send_json(409,{"error":str(e)[:250]})
