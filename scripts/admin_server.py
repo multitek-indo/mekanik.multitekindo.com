@@ -172,7 +172,7 @@ def backup_live(preserve=()):
     backup=DATA/"backup"/("manuals-"+stamp+".sqlite")
     copy_snapshot(LIVE,backup)
     try:
-        recovery.prune(DATA/"backup",preserve)
+        recovery.prune(DATA/"backup",(*preserve,backup.name))
     except OSError as e:
         print("Backup retention deferred:",type(e).__name__,flush=True)
     return backup.name
@@ -272,7 +272,7 @@ def perform_restore(payload):
             except OSError:
                 warning="Data dipulihkan, tetapi catatan pekerjaan belum diperbarui; hubungi teknisi."
             try:
-                recovery.prune(DATA/"backup")
+                recovery.prune(DATA/"backup",(safety,))
             except OSError:
                 pass
             return {"restored":payload["backup"],"safety_backup":safety,"warning":warning,**counts}
