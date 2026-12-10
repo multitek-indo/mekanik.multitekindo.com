@@ -136,6 +136,11 @@ def status():
         out["backups"]=out["backup_info"]["items"]
     except OSError:
         out["backup_info"]=None
+    import replacement_audit
+    try:
+        out["replacement_audits"]=replacement_audit.report_status(DATA/"inventory",LIVE)
+    except (OSError,ValueError,TypeError):
+        out["replacement_audits"]=[]
     return out
 
 def copy_snapshot(source,destination):

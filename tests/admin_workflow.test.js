@@ -28,3 +28,13 @@ test("Sidebar has separate screens and closes on navigation, restore requires ty
  assert.match(script,/PULIHKAN/);
  assert.match(script,/confirm:"RESTORE",backup/);
 });
+
+test("PDF review is a separate read-only screen",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ assert.match(html,/href="#pdf-check"/);
+ assert.match(html,/id="pdf-check"/);
+ assert.match(script,/"pdf-check":"Periksa PDF rusak"/);
+ assert.match(script,/drawPdfAudit\(s\)/);
+ assert.match(script,/report\.stale/);
+ assert.doesNotMatch(script,/fetch\(["']api\/replacement/);
+});
