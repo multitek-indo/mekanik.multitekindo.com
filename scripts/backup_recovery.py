@@ -19,7 +19,10 @@ def prune(folder,preserve=()):
     """Only after a verified new snapshot. Keep selected restore source until done."""
     paths=manual_files(folder)
     protected=set(preserve)
-    keep={p.name for p in paths[:KEEP]}|protected
+    keep={p.name for p in paths if p.name in protected}
+    for p in paths:
+        if len(keep)>=KEEP:break
+        keep.add(p.name)
     for p in paths:
         if p.name not in keep:
             try:
