@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0] — 2026-12-11
+- Stable launch baseline: searchable garment machine manuals, watermarked reader, document access controls, technician accounts, engineering tools and business contact links.
+- Admin Center revision 2: separate sidebar screens, reviewed incremental publication, bounded database backups, guarded index restore, historical keyword drafts and root-only configuration snapshot helper.
+- Owner acceptance: all eight browser checks passed. Server check: SQLite quick_check OK, six services/timers active, public HTTP 200, 3,984 indexed PDFs / 170,742 pages (879 incomplete pages). Counts describe the launch baseline, not permanent limits or OCR accuracy.
+- Release-only metadata changes; no new runtime logic, database migrations, service configuration, or privileges. Keep pre-rendering OFF at launch. Experimental v0.8.5 replacement branch and remaining recovery imports are deferred.
+
 ## [0.8.4] — development
 - Opt-in, single-task low-priority public cover and first-page cache warming using existing renderer and source/access checks. Pause for resource pressure, OCR or foreground traffic.
 - Non-evicting background budget and private, freshness-checked progress monitoring. Control via systemd; no new public routes or database changes. Popularity ordering, UI controls and durable cursor deferred. Tests added; deployment pending review.
