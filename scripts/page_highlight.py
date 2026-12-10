@@ -75,13 +75,13 @@ def page_dimensions(raw):
 def parse_bbox(raw,q,dimensions=None):
     if len(raw)>8*1024*1024:raise ValueError("Page layout too large")
     root=ET.fromstring(raw)
-    page=next(iter(root.iter("{*}page")),None)
+    page=root.find(".//{*}page")
     if page is None:return {"boxes":[],"ratio":0,"method":"unavailable"}
     width,height=dimensions or (float(page.attrib["width"]),float(page.attrib["height"]))
     lines=[]
-    for line in page.iter("{*}line"):
+    for line in page.findall(".//{*}line"):
         words=[]
-        for w in line.iter("{*}word"):
+        for w in line.findall(".//{*}word"):
             text="".join(w.itertext())
             try:coords=[float(w.attrib[k]) for k in ("xMin","yMin","xMax","yMax")]
             except (ValueError,KeyError):continue
