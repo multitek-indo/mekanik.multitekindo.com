@@ -1,6 +1,7 @@
 "use strict";
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFile}=require("node:child_process");
 const {gateway}=require("./js/admin_gateway");
+const crypto=require("node:crypto"),{createDiskCache}=require("./js/render_disk_cache");
 const {createAnalytics}=require("./js/analytics"),seo=require("./js/seo"),{catalogCache,revision}=require("./js/catalog_cache");
 const {createGuard}=require("./js/content_guard"),{workQueue}=require("./js/work_queue"),{createAccess}=require("./js/restricted_access");
 const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","js/outbound.js","assets/emblem.webp","manifest.webmanifest"]);
@@ -17,6 +18,9 @@ let cacheBytes=0;
 function boundedEnv(name,fallback,min,max){const n=Number(process.env[name]);return Number.isInteger(n)&&n>=min&&n<=max?n:fallback;}
 const renderWorkers=boundedEnv("MTK_RENDER_WORKERS",4,2,8);
 const renderCache=new Map(), CACHE_MAX=boundedEnv("MTK_RENDER_CACHE_MIB",128,64,512)*1024*1024, renderWork=workQueue({workers:renderWorkers,lowWorkers:2,maxPending:128,maxWait:45000});
+const rendererFingerprint=crypto.createHash("sha256").update("render-cache-v1:"+String(process.env.MTK_RENDER_CACHE_EPOCH||"1")).update(fs.readFileSync(path.join(__dirname,"scripts/render_page.py"))).digest("hex");
+const diskCache=createDiskCache({dir:process.env.MTK_RENDER_DISK_CACHE_DIR,maxBytes:boundedEnv("MTK_RENDER_DISK_CACHE_GIB",10,1,20)*1024**3});
+function cacheKey(id,page,cover,record){return JSON.stringify([rendererFingerprint,id,page,cover,record.sha,record.pages,record.path,record.dev,record.ino,record.mtime,record.bytes]);}
 function getCached(key){const b=renderCache.get(key);if(b){renderCache.delete(key);renderCache.set(key,b);}return b;}
 function putCached(key,b){
  if(b.length>CACHE_MAX)return;
@@ -47,20 +51,34 @@ function renderPage(req,res,id,page,cover=false,allowed=()=>true){
  query(["resolve","--id="+id],(err,record)=>{
   if(err)return finish(err.code===1?404:503);
   if(!unchanged())return finish(503);
-  const key=JSON.stringify([rev,id,page,cover,record.dev,record.ino,record.mtime,record.bytes]);
-  const cached=getCached(key);if(cached)return finish(200,cached);
-  renderWork(done=>{
+  if(!Number.isInteger(record.pages)||Number(page)<1||Number(page)>record.pages||Number(page)>5000||!(/^[a-f0-9]{64}$/.test(record.sha)))return finish(404);
+  const key=cacheKey(id,page,cover,record);
+  const cached=rev&&getCached(key);if(cached)return finish(200,cached);
+  function recheck(out,fromDisk=false){
+   query(["resolve","--id="+id],(e,now)=>{
+    if(e||!unchanged()||cacheKey(id,page,cover,now)!==key)return finish(503);
+    if(rev){putCached(key,out);if(!fromDisk)void diskCache.put(key,out);}
+    finish(200,out);
+   });
+  }
+  function render(){
+   if(!unchanged())return finish(503);
+   renderWork(done=>{
    if(!unchanged()||clients.every(c=>c.res.destroyed)){done();return finish(503);}
    execFile(process.env.MTK_PYTHON||"python3",[path.join(__dirname,"scripts/render_page.py"),id,page,...(cover?["cover"]:[])],{encoding:"buffer",timeout:30000,maxBuffer:16*1024*1024,windowsHide:true},(err,out)=>{
     done();
     if(err)return finish(err.code===2?404:503);
     if(!Buffer.isBuffer(out)||out.length<8||!out.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return finish(503);
-    query(["resolve","--id="+id],(e,now)=>{
-     if(e||!unchanged()||JSON.stringify([rev,id,page,cover,now.dev,now.ino,now.mtime,now.bytes])!==key)return finish(503);
-     putCached(key,out);finish(200,out);
-    });
+    recheck(out);
    });
   },()=>finish(503),cover);
+  }
+  if(!rev)return render();
+  diskCache.get(key).then(out=>{
+   if(!unchanged())return finish(503);
+   if(out)return recheck(out,true);
+   render();
+  },()=>render());
  });
 }
 function createServer({access=createAccess()}={}){

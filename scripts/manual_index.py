@@ -297,7 +297,7 @@ def resolve(c, root, doc_id):
     f = safe_path(root,r["rel"])
     if signature(f.stat()) != (r["bytes"],r["mtime"],r["dev"],r["ino"]):
         raise ValueError("PDF changed; re-index required")
-    return {"path":str(f),"bytes":r["bytes"],"mtime":r["mtime"],"dev":r["dev"],"ino":r["ino"]}
+    return {"path":str(f),"bytes":r["bytes"],"mtime":r["mtime"],"dev":r["dev"],"ino":r["ino"],"sha":r["sha"],"pages":r["pages"]}
 
 def main():
     parser = argparse.ArgumentParser()

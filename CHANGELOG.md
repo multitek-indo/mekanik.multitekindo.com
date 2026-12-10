@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.2] — 2026-12-11
+- Optional private bounded disk cache of watermarked pages, SHA-256 integrity, eviction and source/access revalidation. Cache key includes document SHA, page count, source signature and renderer fingerprint; safe reuse across append-only publication and restart. Default disabled. No public cache endpoint.
+- Administrator-only reviewed recovery copy helper; regular importer still performs validation and queueing. No auto-publication.
+
 ## [0.8.1] — 2026-12-10
 - Reviewable recovery import plan (max 20 PDFs), SHA-256 approval, append-only atomic import, scoped duplicate detection and optional approved OCR queue. Never replace indexed or reserved paths; no automatic publication.
 - Add ready incremental staging to sensitive-document review and enforce classification before incremental publication when protection is enabled.
