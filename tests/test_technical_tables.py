@@ -55,3 +55,25 @@ class TechnicalTableTests(unittest.TestCase):
         rows=t.extract_rows("Code    Fault Meaning    Solution\nE07     Motor Stalled    Check motor", "errors", ["E07"])
         self.assertEqual(rows[0]["fields"]["action"],"Check motor")
         self.assertEqual(t.extract_rows("Code    Fault Meaning    Solution\nP01     Other    Test", "errors", ["P01"]),[])
+
+    def test_wrapped_error_description_and_no_shared_action(self):
+        body=(" E-013       Encoder error or      1、   Check the connection of Main motor cables (X4 & X5 Port\n"
+              "              unconnected               Cable on control box)\n"
+              " E-014     Motor running error     2、   Make sure the mechanical part is not blocked\n"
+              "                                   3、   Check the condition of main motor")
+        rows=t.extract_rows(body,"errors",["E013"])
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["fields"]["description"],"Encoder error or unconnected")
+        self.assertNotIn("action",rows[0]["fields"])
+        self.assertIn("Cable on control box)",rows[0]["source_row"])
+        self.assertNotIn("E-014",rows[0]["source_row"])
+    def test_wrapped_parameter_description(self):
+        body=("Parameter Description\n"
+              "40   Rear Presser Foot Lift 0 - 2000         120 Presser Foot Lift Speed After Thread Trimming\n"
+              "     Start Time                                  Completed\n"
+              "41   Presser Foot Full      10 - 990         100\n"
+              "     Output Time")
+        rows=t.extract_rows(body,"parameters",["speed"])
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["fields"]["description"],"Rear Presser Foot Lift Start Time")
+        self.assertNotIn("default",rows[0]["fields"])

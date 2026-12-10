@@ -72,7 +72,7 @@ def query_matches(row, queries, code_field):
                 return True
             continue
         terms=re.findall(r"[^\W_]+",q,flags=re.UNICODE)
-        hay=m.normalized(" ".join(row.values()))
+        hay=m.normalized(" ".join(v for k,v in row.items() if k!="context_note"))
         if terms and all(t in hay for t in terms):
             return True
     return False
@@ -88,6 +88,33 @@ def candidate(row,source_header,source_row,method):
     return {"fields":row,"source_header":source_header,"source_row":source_row,
             "verification":"unverified","method":method}
 
+def positioned_cells(line):
+    """Return text cells and their original start columns."""
+    return [(match.start(),match.group().strip()) for match in re.finditer(r"\S(?:.*?\S)?(?=\t| {2,}|$)",line.expandtabs(8))]
+
+ROW_BOUNDARY = re.compile(r"^\s*(?:[A-Za-z]{1,5}[\s_-]*)?\d{1,6}(?=\s|$)")
+def wrap_description(lines,i,desc_start,next_start,code_start):
+    # Only attach immediately following, indented description text.
+    # Do not attach merged troubleshooting/remark cells to a single code.
+    fragments=[]
+    raw=[]
+    for line in lines[i+1:i+4]:
+        if not line.strip() or ROW_BOUNDARY.match(line) or ERROR_SECTION.search(line):
+            break
+        cols=positioned_cells(line)
+        if not cols:
+            break
+        pos,text=cols[0]
+        if pos<=code_start or abs(pos-desc_start)>4 or (next_start is not None and pos>=next_start-2):
+            break
+        if not re.search(r"[^\W\d_]",text,re.UNICODE) or header_key(text):
+            break
+        if re.match(r"^\d+[、.)：:]",text):
+            break
+        fragments.append(text)
+        raw.append(line.rstrip())
+    return fragments,raw
+
 def layout_fallback(body,mode,queries,title=""):
     lines=body.splitlines()
     found=[]
@@ -97,17 +124,25 @@ def layout_fallback(body,mode,queries,title=""):
         matches=[(line,ERROR_START.match(line)) for line in lines]
         if sum(bool(match) for _,match in matches)<2:
             return []
-        for line,match in matches:
+        for i,(line,match) in enumerate(matches):
             if not match:
                 continue
             parts=cells(match.group(2))
             if not parts or not re.search(r"[^\W\d_]",parts[0],re.UNICODE):
                 continue
             row={"error":match.group(1),"description":parts[0]}
+            cols=positioned_cells(line)
+            fragments,raw=([],[])
+            if len(cols)>=3:
+                fragments,raw=wrap_description(lines,i,cols[1][0],cols[2][0],cols[0][0])
+            if fragments:
+                row["description"]=" ".join([row["description"],*fragments])
             if len(parts)>1:
                 row["unlabeled"]=" | ".join(parts[1:])
+            if raw:
+                row["context_note"]="Teks lanjutan diselaraskan menurut posisi kolom; kolom tindakan dapat tergabung dengan kode lain."
             if query_matches(row,queries,"error"):
-                found.append(candidate(row,"",line.strip(),"repeated-code-row"))
+                found.append(candidate(row,"","\n".join([line.strip(),*raw]),"wrapped-code-row" if raw else "repeated-code-row"))
     else:
         # Require explicit parameter context and repeated numeric/range rows.
         # Stop at the next fault-code table. Range is copied literally; the
@@ -122,17 +157,21 @@ def layout_fallback(body,mode,queries,title=""):
         matches=[(line,RANGE_ROW.match(line.replace("\u200b",""))) for line in section]
         if sum(bool(match) for _,match in matches)<2:
             return []
-        for line,match in matches:
+        for i,(line,match) in enumerate(matches):
             if not match:
                 continue
             number,desc,span,value,tail=match.groups()
             if not re.search(r"[^\W\d_]",desc,re.UNICODE):
                 continue
             row={"parameter":number,"description":desc.strip(),"range":span.strip(),"unlabeled_value":value}
+            fragments,raw=wrap_description(section,i,match.start(2),match.start(3),match.start(1))
+            if fragments:
+                row["description"]=" ".join([row["description"],*fragments])
+                row["context_note"]="Teks lanjutan diselaraskan menurut posisi kolom."
             if tail.strip():
                 row["unlabeled"]=tail.strip()
             if query_matches(row,queries,"parameter"):
-                found.append(candidate(row,"",line.strip(),"parameter-range-row"))
+                found.append(candidate(row,"","\n".join([line.strip(),*raw]),"wrapped-parameter-row" if raw else "parameter-range-row"))
     return found[:MAX_ROWS]
 
 def extract_rows(body, mode, queries, title=""):
@@ -178,8 +217,8 @@ def extract_rows(body, mode, queries, title=""):
         if len(found)>=MAX_ROWS:
             break
     # Supplement strict results with conservative single-line candidates.
-    seen={r["source_row"] for r in found}
-    found.extend(r for r in layout_fallback(body,mode,queries,title) if r["source_row"] not in seen)
+    seen={r["source_row"].splitlines()[0] for r in found}
+    found.extend(r for r in layout_fallback(body,mode,queries,title) if r["source_row"].splitlines()[0] not in seen)
     return found[:MAX_ROWS]
 
 def search(c,q,brand,model="",mode="errors"):

@@ -258,6 +258,7 @@ function technicalRow(row,mode){
   if(typeof fields[key]==="string"&&fields[key]){const group=el("div");group.append(el("dt",FIELD_LABELS[key]),el("dd",fields[key]));dl.append(group);}
  }
  if(dl.children.length)section.append(dl);
+ if(typeof fields.context_note==="string")section.append(el("small",fields.context_note,"muted"));
  const raw=el("details","","technical-source");raw.append(el("summary","Lihat baris tabel asli"),el("pre",[row.source_header,row.source_row].filter(x=>typeof x==="string").join("\n"),"excerpt"));section.append(raw);
  return section;
 }

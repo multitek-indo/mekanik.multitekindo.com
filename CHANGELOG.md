@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.2] — 2026-12-10
+- Recover wrapped descriptions in fallback table rows by column alignment, preserve continuation lines, stop at the next numbered row, and warn about potentially shared action cells. Regression fixtures for JACK E-013 and parameter 40. No indexer changes.
+
 ## [0.4.1] — 2026-12-10
 - Recover conservative table candidates on split-header and continuation pages, including repeated E-code rows and numeric parameter/range rows. Mark unlabeled cells explicitly; do not infer default or remedy. Regression tests based on actual JACK extraction snippets.
 
