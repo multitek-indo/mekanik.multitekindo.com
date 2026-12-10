@@ -24,6 +24,7 @@ test("Admin gateway disabled by default and denies forged identity header",async
   process.env.MTK_ADMIN_WEB="1";process.env.MTK_CF_TEAM_DOMAIN="https://example.cloudflareaccess.com";process.env.MTK_CF_ADMIN_AUD="a".repeat(64);
   const result=await fetch(base+"/admin/api/status",{headers:{"host":"mekanik.multitekindo.com","cf-access-authenticated-user-email":"admin@example.com"}});
   assert.equal(result.status,403);
+  assert.equal((await fetch(base+"/admin/api/password",{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,403);
   for(const p of ["/admin?utm_source=chatgpt.com","/admin/?utm_source=chatgpt.com","/admin?next=https://example.org"])assert.equal((await fetch(base+p,{headers:{"host":"mekanik.multitekindo.com"},redirect:"manual"})).status,403,p);
   for(const p of ["/admin/api/status?utm_source=chatgpt.com","/admin/api/publish?x=1","/admin/%2f"])assert.equal((await fetch(base+p,{headers:{"host":"mekanik.multitekindo.com"},redirect:"manual"})).status,404,p);
   assert.equal((await fetch(base+"/admin/api/unknown")).status,404);

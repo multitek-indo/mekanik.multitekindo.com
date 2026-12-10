@@ -4,13 +4,14 @@
 <style>
 :root{font-family:system-ui,sans-serif;color:#173d50;background:#edf3f6}*{box-sizing:border-box}body{margin:0}header{background:#173d50;color:white;padding:20px}header h1{margin:0;font-size:22px}header p{margin:4px 0;color:#d4e5ec}main{max-width:1100px;margin:auto;padding:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{background:white;border:1px solid #d6e3e9;border-radius:12px;padding:16px;min-width:0}h2{font-size:16px;margin:0 0 12px}h3{font-size:13px;color:#607583;margin:0 0 7px}.big{font-size:25px;font-weight:700;overflow-wrap:anywhere}.muted{color:#607583;font-size:13px}section{margin-bottom:16px}progress{width:100%;height:20px;accent-color:#176f92}button{background:#176f92;color:white;border:0;border-radius:8px;padding:10px 15px;font:inherit;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}button.secondary{background:#e5eef3;color:#173d50}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:9px;text-align:left;border-bottom:1px solid #e5eef3;overflow-wrap:anywhere}#message{min-height:24px}#actions{display:flex;gap:8px;flex-wrap:wrap}input{padding:10px;border:1px solid #b9cbd5;border-radius:7px;font:inherit;max-width:100%}@media(max-width:500px){main{padding:10px}header{padding:15px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:12px}.big{font-size:20px}}
 </style>
-<header><h1>Multitek Admin Center</h1><p>Private · Library & server monitoring</p></header>
+<header><h1>Multitek Admin Center</h1><p>Private · Library & server monitoring</p><a href="#account" style="color:white">Pengaturan akun</a></header>
 <main>
 <p class="muted" id="updated">Memuat data...</p>
 <section class="grid" aria-label="Server"><div class="card"><h3>Web service</h3><div class="big" id="service">—</div></div><div class="card"><h3>CPU load 1 / 5 / 15 menit</h3><div class="big" id="cpu">—</div><div class="muted" id="cores"></div></div><div class="card"><h3>RAM terpakai</h3><div class="big" id="ram">—</div><progress id="ram-bar" max="100" value="0"></progress></div><div class="card"><h3>Storage manual</h3><div class="big" id="disk">—</div><progress id="disk-bar" max="100" value="0"></progress><div class="muted" id="mount"></div></div></section>
 <section class="card"><h2>Indexing seluruh koleksi</h2><div class="big" id="pct">—</div><progress id="progress" max="100" value="0"></progress><p id="index-state"></p><p class="muted" id="index-count"></p><p class="muted">Checkpoint menghitung dokumen selesai, termasuk duplikat. Halaman kosong/parsial bukan ukuran akurasi OCR.</p></section>
 <section class="grid"><div class="card"><h2>Database produksi</h2><div class="big" id="live-docs">—</div><p id="live-meta" class="muted"></p></div><div class="card"><h2>Database staging</h2><div class="big" id="stage-docs">—</div><p id="stage-meta" class="muted"></p></div></section>
 <section class="card"><h2>Backup dan publikasi</h2><p class="muted">Publikasi memerlukan indeks lengkap, manifest cocok, integritas SQLite, sumber tidak berubah, dan semua dokumen produksi lama tetap tersedia. Backup otomatis dibuat sebelum penggantian atomik.</p><div id="actions"><button id="backup" disabled>Backup database</button><button id="publish" disabled>Publikasikan full OCR</button></div><p id="message" role="status"></p><h3>Backup terbaru</h3><table><thead><tr><th>Nama</th><th>Ukuran</th></tr></thead><tbody id="backups"></tbody></table><p class="muted">Backup lokal berada pada disk yang sama; bukan disaster recovery. Tidak ada akses PDF asli di dashboard.</p></section>
+<section class="card" id="account"><h2>Pengaturan akun</h2><p class="muted">Username: admin. Ganti password Multitek tanpa mengubah login Cloudflare. Password baru minimal 16 karakter.</p><form id="password-form"><div class="grid"><label>Password lama<br><input id="current-password" type="password" required autocomplete="current-password" maxlength="128"></label><label>Password baru<br><input id="new-password" type="password" required minlength="16" maxlength="128" autocomplete="new-password"></label><label>Ulangi password baru<br><input id="confirm-password" type="password" required minlength="16" maxlength="128" autocomplete="new-password"></label></div><p><button type="submit" id="save-password">Ganti password</button></p></form><p id="password-message" role="status"></p></section>
 </main>
 <script>
 "use strict";
@@ -36,5 +37,20 @@ async function action(name){if(busy)return;const word=name.toUpperCase();if(prom
  try{const r=await fetch("api/"+name,{method:"POST",headers:{"Content-Type":"application/json","X-MTK-Admin":"1"},body:JSON.stringify({confirm:word})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);set("message","Berhasil · "+JSON.stringify(data))}
  catch(e){set("message","Gagal: "+e.message)}finally{busy=false;refresh()}
 }
+$("password-form").addEventListener("submit",async e=>{
+ e.preventDefault();
+ if(busy)return;
+ const current=$("current-password").value,newPassword=$("new-password").value;
+ if(newPassword!==$("confirm-password").value){set("password-message","Konfirmasi password tidak sama.");return;}
+ if(newPassword===current){set("password-message","Password baru harus berbeda.");return;}
+ busy=true;$("save-password").disabled=true;if(last)draw(last);
+ try{
+  const r=await fetch("api/password",{method:"POST",headers:{"Content-Type":"application/json","X-MTK-Admin":"1"},body:JSON.stringify({current,new:newPassword})});
+  const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);
+  $("password-form").reset();set("password-message","Password berhasil diganti. Muat ulang halaman dan login dengan password baru. Jika browser menyimpan password lama, buka jendela Incognito baru.");
+  // Stop polling with obsolete browser Basic credentials until re-login.
+  $("save-password").disabled=true;return;
+ }catch(e){set("password-message","Gagal: "+e.message);$("password-form").reset();busy=false;$("save-password").disabled=false;refresh();}
+});
 $("backup").onclick=()=>action("backup");$("publish").onclick=()=>action("publish");refresh();setInterval(refresh,5000);
 </script></html>

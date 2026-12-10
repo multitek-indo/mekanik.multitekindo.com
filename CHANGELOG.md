@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.4.6] — 2026-12-10
+- Admin account password change protected by existing Access JWT, Basic authentication and POST origin checks; persistent salted PBKDF2-SHA256 hash in private systemd state directory. New password takes effect without service restart. Regression tests.
+
 ## [0.4.5] — 2026-12-10
 - Fix Access login return URLs containing tracking query parameters on the exact admin landing path; redirect to canonical `/admin/` after JWT validation. Keep administrative API paths strict and add regression assertions.
 

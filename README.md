@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.4.5
+# Multitek Mechanic Hub — v0.4.6
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -54,3 +54,6 @@ Optional `/admin/` gateway on existing public hostname; disabled by default. Clo
 
 ## v0.4.5 admin landing URL fix
 After successful Access JWT validation, canonicalize exact `/admin` and `/admin/` landing URLs with query strings to `/admin/`. Never forward query strings or allow them on administrative API routes. Authentication and CSRF checks remain unchanged.
+
+## v0.4.6 admin account settings
+Change the administrator password in the authenticated dashboard, using the current password and a confirmed new password (16–128 characters). A private systemd StateDirectory stores a salted PBKDF2-SHA256 credential, initialized from the existing bootstrap password only when no credential file exists. No source or index changes. See docs/ADMIN.md for migration and recovery.

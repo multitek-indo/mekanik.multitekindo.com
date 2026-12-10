@@ -18,6 +18,7 @@ import threading
 
 import manual_index as m
 import bulk_index as bulk
+from admin_credentials import Credentials
 
 MOUNT = Path("/home/office.multititekindo.com")
 DATA = Path(os.environ.get("MTK_DATA_ROOT",str(MOUNT/"mechanic-hub-data")))
@@ -221,8 +222,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(403,{"error":"Local SSH access only"})
             return False
         auth=self.headers.get("Authorization","")
-        expected="Basic "+base64.b64encode(("admin:"+self.server.password).encode()).decode()
-        if not hmac.compare_digest(auth.encode(),expected.encode()):
+        valid=False
+        if auth.startswith("Basic ") and len(auth)<=2048:
+            try:
+                user,sep,password=base64.b64decode(auth[6:],validate=True).decode("utf-8").partition(":")
+                if sep and user=="admin":
+                    valid=self.server.credentials.verify(password)
+            except (ValueError,UnicodeError):
+                pass
+        if not valid:
             self.send_json(401,{"error":"Authentication required"},True)
             return False
         return True
@@ -244,6 +252,21 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!="http://"+self.headers.get("Host","") or self.headers.get("X-MTK-Admin")!="1" or self.headers.get("Content-Type")!="application/json":
             self.send_json(403,{"error":"Invalid request origin"})
             return
+        if self.path=="/api/password":
+            try:
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=2048:
+                    raise ValueError("Invalid request size")
+                body=json.loads(self.rfile.read(n))
+                if not isinstance(body,dict) or set(body)!={"current","new"}:
+                    raise ValueError("Invalid password request")
+                self.server.credentials.change(body["current"],body["new"])
+                self.send_json(200,{"changed":True})
+            except (ValueError,TypeError,UnicodeError):
+                self.send_json(400,{"error":"Password lama salah atau password baru tidak memenuhi syarat"})
+            except OSError:
+                self.send_json(503,{"error":"Penyimpanan password gagal; periksa status login"})
+            return
         action={"/api/backup":"backup","/api/publish":"publish"}.get(self.path)
         if not action:
             self.send_json(404,{"error":"Not found"})
@@ -260,10 +283,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=="__main__":
     os.umask(0o077)
-    password=os.environ.get("MTK_ADMIN_PASSWORD","")
-    if len(password)<32:
-        raise SystemExit("MTK_ADMIN_PASSWORD must be at least 32 characters")
+    credentials=Credentials(Path("/var/lib/multitek-mechanic-admin/password.json"),os.environ.pop("MTK_ADMIN_PASSWORD",""))
     server=ThreadingHTTPServer(("127.0.0.1",PORT),Handler)
-    server.password=password
+    server.credentials=credentials
     print("Multitek Admin: http://127.0.0.1:8081 (loopback only)",flush=True)
     server.serve_forever()

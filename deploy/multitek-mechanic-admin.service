@@ -22,6 +22,8 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=/home/office.multititekindo.com/mechanic-hub-data/database /home/office.multititekindo.com/mechanic-hub-data/backup
+StateDirectory=multitek-mechanic-admin
+StateDirectoryMode=0700
 UMask=0077
 
 [Install]

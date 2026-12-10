@@ -1,7 +1,7 @@
 "use strict";
 const http=require("node:http"),crypto=require("node:crypto");
 const HOST="mekanik.multitekindo.com",ORIGIN="https://"+HOST;
-const ROUTES=new Map([["/admin/","/"],["/admin/api/status","/api/status"],["/admin/api/backup","/api/backup"],["/admin/api/publish","/api/publish"]]);
+const ROUTES=new Map([["/admin/","/"],["/admin/api/status","/api/status"],["/admin/api/backup","/api/backup"],["/admin/api/publish","/api/publish"],["/admin/api/password","/api/password"]]);
 const configured=()=>process.env.MTK_ADMIN_WEB==="1";
 function config(){
  const issuer=(process.env.MTK_CF_TEAM_DOMAIN||"").replace(/\/$/,""),aud=process.env.MTK_CF_ADMIN_AUD||"";
@@ -45,7 +45,7 @@ async function gateway(req,res){
  // Ignore query strings only on the exact landing paths. API routes remain exact.
  // Never normalize or decode raw paths, forward query parameters, or trust a redirect target from the client.
  if((p!=="/admin"&&!ROUTES.has(p))||(!landing&&raw!==p))return deny(res,404,"Not found");
- const target=ROUTES.get(p),post=target==="/api/backup"||target==="/api/publish";
+ const target=ROUTES.get(p),post=target==="/api/backup"||target==="/api/publish"||target==="/api/password";
  if(req.method!==(post?"POST":"GET"))return deny(res,405,"Method not allowed");
  if(req.headers.host!==HOST)return deny(res,403,"Forbidden host");
  let conf,token=req.headers["cf-access-jwt-assertion"];
@@ -55,9 +55,9 @@ async function gateway(req,res){
  const headers={host:"127.0.0.1:8081"};
  if(typeof req.headers.authorization==="string")headers.authorization=req.headers.authorization;
  if(post){
-  const n=req.headers["content-length"];
+  const n=req.headers["content-length"], max=target==="/api/password"?2048:256;
   if(req.headers.origin!==ORIGIN||req.headers["x-mtk-admin"]!=="1"||req.headers["content-type"]!=="application/json"||
-     req.headers["transfer-encoding"]||typeof n!=="string"||!/^\d{1,3}$/.test(n)||Number(n)<1||Number(n)>256)return deny(res,403,"Invalid admin request");
+     req.headers["transfer-encoding"]||typeof n!=="string"||!/^\d{1,4}$/.test(n)||Number(n)<1||Number(n)>max)return deny(res,403,"Invalid admin request");
   Object.assign(headers,{"origin":"http://127.0.0.1:8081","x-mtk-admin":"1","content-type":"application/json","content-length":n});
  }
  const upstream=http.request({host:"127.0.0.1",port:8081,path:target,method:req.method,headers,timeout:110000},reply=>{
