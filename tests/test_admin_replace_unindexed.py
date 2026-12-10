@@ -42,7 +42,6 @@ class UnindexedReplacementTests(unittest.TestCase):
         self.add_patch(patch.object(r,"safe_private"))
         self.add_patch(patch.object(r.os,"fchown"))
         self.add_patch(patch.object(r.os,"listxattr",return_value=[]))
-        self.add_patch(patch.object(r.pwd,"getpwnam",return_value=type("User",(),{"pw_gid":os.getgid()})()))
         self.add_patch(patch.object(r.shutil,"disk_usage",return_value=type("Disk",(),{"free":10*1024**3})()))
         self.report=self.inv/"replacement-audit-jack.json"
         self.refresh_report()
