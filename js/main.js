@@ -51,7 +51,10 @@ function updateReader(){
  slot.note.hidden=false;slot.note.textContent="Memuat halaman "+k+"...";
  img.alt=s.doc.title+" — halaman "+k;img.draggable=false;img.decoding="async";img.hidden=true;
  slot.paper.append(img);
+ let settled=false,deadline;
  const finish=ok=>{
+  if(settled)return;settled=true;clearTimeout(deadline);
+  img.onload=null;img.onerror=null;
   renderBusy=false;
   if(reader!==s){img.remove();queueReader();return;}
   if(ok&&img.naturalWidth>0&&img.naturalHeight>0){
@@ -68,6 +71,7 @@ function updateReader(){
   queueReader();
  };
  img.onload=()=>finish(true);img.onerror=()=>finish(false);
+ deadline=setTimeout(()=>finish(false),35000);
  img.src=s.doc.url+"/"+k;
 }
 content.addEventListener("scroll",queueReader,{passive:true});
