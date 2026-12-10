@@ -1,0 +1,9 @@
+# Performance and recovery — v0.8.0
+
+Production baseline reported by owner: 3,904 unique PDFs, 167,446 pages, nine failed candidates deferred. 100 local sessions succeeded 100/100, P50 19,756 ms, P95 34,201 ms. Not a sustained internet capacity test.
+
+Run npm test and npm run test:index before restart. Keep default 4 workers / 128 MiB cache for first benchmark, then optionally set MTK_RENDER_WORKERS=6 and MTK_RENDER_CACHE_MIB=256 in a systemd override and repeat. Compare same 100-session cold/warm conditions, allow network rate budgets to recover (fresh restart resets in-memory sessions). Use 10,25,50,100 tests separately. No reindex, no persistent cache. A service restart renews browser sessions. Roll back code or override if slower or resource pressure occurs.
+
+JUKI: HTTrack recovered 8 transfers, but 0 passed strict PDF audit, all sizes matched cache. Do not overwrite originals. Compare SHA-256, consult official source for damaged PDFs; repeated transfer alone is insufficient.
+
+JACK: scripts/recover_jack.py uses the original catalog endpoints and pack ID, encodes UTF-8 URLs, checks the same model/category/file paths, skips valid originals/recovered files, retries transient errors and saves only in httrack-recovery/JACK-api/files. Run with --plan-only to discover without PDF downloads. Only HTTPS chinajack.com hosts accepted; source denial and rate limiting stop the run. No bypass. Catalog is rediscovered on rerun. Validation checks header, EOF, pdfinfo and severe warnings, not every page or source checksum. Review summary.json and recovery-results.jsonl. Keep logs private. Run with low CPU/I/O priority in tmux under a user with read-only source access and write access to recovery. Do not run as root. No auto-import; validate rights and classify before publishing. New PDFs can be incrementally indexed; replacement of already-indexed PDFs requires a controlled index update.

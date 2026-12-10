@@ -119,3 +119,5 @@ Word positions from Poppler bounding boxes, with on-demand bounded Tesseract fal
 ## Performance tuning (v0.8.0)
 
 Run `node scripts/load_smoke.js 10` (then 25, 50, 100) sequentially after tests and restart. Compare page, catalog, grant and session timings. Defaults 4 render workers and 128 MiB cache; optional systemd overrides MTK_RENDER_WORKERS=6 and MTK_RENDER_CACHE_MIB=256 after baseline. Keep access controls and no-store unchanged. No OCR reindex. Roll back overrides if failures or resource pressure occur. Loopback smoke is not a sustained internet capacity test.
+
+See [Performance & Recovery](docs/PERFORMANCE-RECOVERY.md) for JUKI audit disposition and JACK API recovery.
