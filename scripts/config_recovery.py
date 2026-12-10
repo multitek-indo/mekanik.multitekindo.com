@@ -73,7 +73,10 @@ def snapshots():
 
 def prune(preserve=()):
     paths=snapshots()
-    keep={p.name for p in paths[:KEEP]}|set(preserve)
+    keep={p.name for p in paths if p.name in preserve}
+    for p in paths:
+        if len(keep)>=KEEP:break
+        keep.add(p.name)
     for p in paths:
         if p.name not in keep:
             # Only remove our exact, validated snapshot layout; never follow links.
@@ -109,7 +112,7 @@ def backup(preserve=()):
     finally:
         if temp.exists():
             shutil.rmtree(temp)
-    prune(preserve)
+    prune((*preserve,stamp))
     return stamp
 
 def load_manifest(folder):
@@ -161,7 +164,7 @@ def restore(snapshot,key,confirmed):
         sync_dir(p.parent)
     finally:
         tmp.unlink(missing_ok=True)
-    prune()
+    prune((safety,))
     return safety
 
 @contextmanager
