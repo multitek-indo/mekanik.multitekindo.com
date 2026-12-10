@@ -36,7 +36,7 @@ function createAccess(index=process.env.MTK_INDEX_DB||path.join(__dirname,"../pr
   for(const [id,d] of all){
    const key=id+":"+d.sha,entry=p?.checked?.[key],identity=JSON.stringify([d.brand,d.model,d.title,d.pages,d.missing,d.config]);
    const checked=valid&&(JSON.stringify(entry)===identity||(Array.isArray(entry)&&entry.some(v=>Array.isArray(v)&&JSON.stringify(v)===identity)));
-   states.set(id,{exists:true,locked:!checked||matches.has(d.sha)||manual.has(d.sha)||(d.missing>0&&!verified.has(key)),cover:!!checked&&covers.has(d.sha)});
+   states.set(id,{exists:true,locked:!checked||matches.has(d.sha)||manual.has(d.sha)||(p?.lock_incomplete!==false&&d.missing>0&&!verified.has(key)),cover:!!checked&&covers.has(d.sha)});
   }
   return states;
  }

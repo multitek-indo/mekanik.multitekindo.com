@@ -1,4 +1,4 @@
-# Multitek Mechanic Hub — v0.7.1
+# Multitek Mechanic Hub — v0.7.2
 
 Portal kerja mekanik garment. Mobile-first, logo asli Multitek, menu ringkas dan pencarian manual lokal. Tidak memerlukan dependency npm.
 
@@ -102,3 +102,6 @@ Admin-only keyword classification over indexed text and metadata, manual hash lo
 
 ## v0.7.1 classification revision fix
 Retain every classified OCR identity for each document ID/hash, including pilot production and full OCR checkpoint identities. Matches remain conservative across the same SHA. Admin shows public/locked counts and overlapping reason counts. Re-run classification once after upgrading to repair legacy overwritten identities. Unclassified and incomplete OCR remain restricted by default.
+
+## v0.7.2 optional incomplete OCR lock
+Admin can explicitly disable the extra incomplete OCR lock while saving keyword classification. Default remains strict for existing and new installations; unclassified, keyword-matched and manually locked documents remain restricted in both modes. Public search, viewer, cover and catalog use the same rule. Missing/partial page counts stay visible. Disabling the extra lock may expose sensitive content missed by OCR; review and manually lock such PDFs.

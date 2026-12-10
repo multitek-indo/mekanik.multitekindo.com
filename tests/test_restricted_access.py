@@ -97,3 +97,37 @@ class RestrictedTest(unittest.TestCase):
                 c.commit()
             a.handle(live,stage,work,"classify",{"keywords":["igbt"],"confirmed":True})
             self.assertEqual(a.handle(live,stage,work,"list",{})["rows"][0]["reasons"],["Keyword"])
+
+
+    def test_optional_incomplete_policy_preserves_keyword_manual_and_unclassified_locks(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            live=Path(d)/"manuals.sqlite";stage=Path(d)/"stage";work=Path(d)/"work"
+            with closing(sqlite3.connect(live)) as c:
+                c.executescript("CREATE TABLE docs(id,sha,brand,model,title,pages,missing,config); CREATE VIRTUAL TABLE page_fts USING fts5(doc_id UNINDEXED,body);")
+                for n,body in ((1,"resistor setting"),(2,"IGBT repair"),(3,"normal guide")):
+                    k=str(n)*64
+                    c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)",(k,k,"JACK","A4","Manual "+str(n),10,1,"ocr"))
+                    c.execute("INSERT INTO page_fts VALUES(?,?)",(k,body))
+                c.commit()
+            def classify(**opts):
+                return a.handle(live,stage,work,"classify",{"keywords":["igbt"],"confirmed":True,**opts})
+            classify()
+            self.assertEqual(a.handle(live,stage,work,"list",{})["locked"],3)
+            classify(lock_incomplete=False)
+            a.handle(live,stage,work,"document",{"source":"live","id":"3"*64,"sha":"3"*64,"operation":"lock","confirmed":True})
+            with closing(sqlite3.connect(live)) as c:
+                k="4"*64
+                c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)",(k,k,"JACK","A4","Manual 4",10,0,"ocr"))
+                c.commit()
+            result=a.handle(live,stage,work,"list",{})
+            self.assertFalse(result["lock_incomplete"])
+            self.assertEqual(result["incomplete"],3)
+            self.assertEqual(result["public"],1)
+            self.assertEqual([r["reasons"] for r in result["rows"]],[[],["Keyword"],["Manual"],["Belum diklasifikasi"]])
+            with patch.dict("os.environ",{"MTK_PUBLIC_SEARCH":"1"}),closing(a.open_index(live)) as c:
+                a.prepare_public_search(c,live)
+                self.assertEqual([r[0] for r in c.execute("SELECT id FROM mtk_public_docs")],["1"*64])
+            with self.assertRaises(ValueError):classify(lock_incomplete="false")
+            classify(lock_incomplete=True)
+            self.assertIn("OCR kosong/parsial",a.handle(live,stage,work,"list",{})["rows"][0]["reasons"])

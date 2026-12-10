@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.7.2] — 2026-12-10
+- Make incomplete OCR locking an explicit admin option with safe default; retain keyword, manual and unclassified locks. Show incomplete page counts and saved mode; cover/viewer and public search share the policy.
+
 ## [0.7.1] — 2026-12-10
 - Fix production/checkpoint classification collision for identical PDF IDs and hashes with differing OCR configurations. Preserve all checked identities and show lock reason counts. Rerun keyword classification after upgrade.
 

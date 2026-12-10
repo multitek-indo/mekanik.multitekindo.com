@@ -73,3 +73,6 @@ Invited-account login is limited per anonymous session/network and per existing 
 
 ## v0.7.1 classification repair
 After upgrade, load the saved keywords and select Simpan keyword & klasifikasi ulang. Previously classified identities could be overwritten by the same PDF in the full OCR checkpoint with a different extraction configuration. Both identities are now retained and checked consistently by admin, viewer and public technical searches. Reason totals can overlap. A keyword match from any scanned revision still locks the same SHA. Manual and incomplete OCR locks remain intact. No index rebuild is needed.
+
+## v0.7.2 optional incomplete OCR lock
+Load the saved policy, uncheck Kunci juga dokumen dengan OCR kosong/parsial only if accepting that OCR may miss sensitive text, then save keyword & classify. Classified nonmatching and non-manually-locked documents become public even if partial. New/unclassified PDFs and all keyword/manual locks remain restricted. Re-enable at any time by checking the option and saving classification. No OCR rebuild. Prefer manual review of incomplete documents containing schematics; the safe default is checked.

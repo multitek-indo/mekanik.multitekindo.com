@@ -14,7 +14,7 @@ import unicodedata
 LOCK=threading.Lock()
 ID=re.compile(r"[a-f0-9]{64}")
 USER=re.compile(r"[a-z0-9][a-z0-9_.-]{2,39}")
-EMPTY={"schema":1,"keywords":[],"checked":{},"matches":[],"manual":[],"covers":[],"verified_incomplete":[]}
+EMPTY={"schema":1,"lock_incomplete":True,"keywords":[],"checked":{},"matches":[],"manual":[],"covers":[],"verified_incomplete":[]}
 
 def load(path,default):
     if not path.exists():
@@ -95,12 +95,16 @@ def classify(policy,paths,terms):
                     matches.add(row["sha"])
     return {**policy,"keywords":terms,"checked":checked,"matches":sorted(matches)}
 
+def lock_incomplete(policy):
+    # Missing or malformed policy values retain the safer default.
+    return policy.get("lock_incomplete",True) is not False
+
 def reasons(policy,row):
     sha=row["sha"];why=[]
     if not is_checked(policy,row):why.append("Belum diklasifikasi")
     if sha in policy["matches"]:why.append("Keyword")
     if sha in policy["manual"]:why.append("Manual")
-    if row["missing"] and key(row) not in policy["verified_incomplete"]:why.append("OCR kosong/parsial")
+    if lock_incomplete(policy) and row["missing"] and key(row) not in policy["verified_incomplete"]:why.append("OCR kosong/parsial")
     return why
 
 def handle(live,stage,work,action,data):
@@ -122,22 +126,26 @@ def handle(live,stage,work,action,data):
             if path.is_file():
                 with closing(open_index(path)) as c:
                     rows=c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs ORDER BY brand,model,title").fetchall()
-            result=[];locked=0;filtered=0;reason_counts={"Belum diklasifikasi":0,"Keyword":0,"Manual":0,"OCR kosong/parsial":0}
+            result=[];locked=0;filtered=0;incomplete=0;reason_counts={"Belum diklasifikasi":0,"Keyword":0,"Manual":0,"OCR kosong/parsial":0}
             for row in rows:
                 why=reasons(policy,row)
                 locked+=bool(why)
+                incomplete+=bool(row["missing"])
                 for reason in why:reason_counts[reason]+=1
                 if q.casefold() not in " ".join(row[k] for k in ("brand","model","title")).casefold() or (mode=="locked" and not why) or (mode=="public" and why):continue
                 if offset<=filtered<offset+50:result.append({**dict(row),"reasons":why,"cover":row["sha"] in policy["covers"]})
                 filtered+=1
-            return {"initialized":policy_path.is_file(),"keywords":policy["keywords"],"total":len(rows),"locked":locked,"public":len(rows)-locked,"reason_counts":reason_counts,"filtered":filtered,"rows":result,"sources":{k:p.is_file() for k,p in sources.items()},"users":[{"username":k,"active":v["active"]} for k,v in sorted(accounts["users"].items())]}
+            return {"initialized":policy_path.is_file(),"keywords":policy["keywords"],"lock_incomplete":lock_incomplete(policy),"incomplete":incomplete,"total":len(rows),"locked":locked,"public":len(rows)-locked,"reason_counts":reason_counts,"filtered":filtered,"rows":result,"sources":{k:p.is_file() for k,p in sources.items()},"users":[{"username":k,"active":v["active"]} for k,v in sorted(accounts["users"].items())]}
         if data.get("confirmed") is not True:raise ValueError("Confirmation required")
         if action=="classify":
             terms=keywords(data.get("keywords"))
+            strict=data.get("lock_incomplete",lock_incomplete(policy))
+            if type(strict) is not bool:raise ValueError("Invalid incomplete OCR policy")
             # Finished staging and currently committed checkpoint rows can be examined
             # without modifying the running index or its approved manifest.
             if not any(p.is_file() for p in sources.values()):raise ValueError("No index available")
             policy=classify(policy,[live,stage,work],terms)
+            policy["lock_incomplete"]=strict
             save(policy_path,policy)
             return {"checked":sum(len(revs) for revs in policy["checked"].values()),"matched_hashes":len(policy["matches"])}
         if action=="document":
@@ -189,7 +197,7 @@ def prepare_public_search(c,live):
     matches=set(policy["matches"]);manual=set(policy["manual"]);verified=set(policy["verified_incomplete"])
     allowed=[]
     for row in c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs"):
-        if is_checked(policy,row) and row["sha"] not in matches and row["sha"] not in manual and (not row["missing"] or key(row) in verified):
+        if is_checked(policy,row) and row["sha"] not in matches and row["sha"] not in manual and (not lock_incomplete(policy) or not row["missing"] or key(row) in verified):
             allowed.append((row["id"],))
     c.executemany("INSERT INTO mtk_public_docs VALUES(?)",allowed)
 

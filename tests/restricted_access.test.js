@@ -69,3 +69,22 @@ test("Multiple classified OCR revisions retain access for production and staging
   assert.equal(a.canRead(guest,id),true);assert.equal(a.canRead(guest,secret),false);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test("Optional incomplete OCR mode changes only classified nonmatching documents",()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"mtk-ocr-policy-")),index=path.join(dir,"manuals.sqlite"),ids=["a","b","c","d"].map(x=>x.repeat(64)),file=path.join(dir,"document-access.json");
+ try{
+  const db=new DatabaseSync(index);db.exec("CREATE TABLE docs(id,sha,brand,model,title,pages,missing,config)");
+  for(const id of ids)db.prepare("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)").run(id,id,"JACK","A4","Manual",10,1,"ocr");db.close();
+  const p={schema:1,checked:Object.fromEntries(ids.slice(0,3).map(id=>[id+":"+id,[["JACK","A4","Manual",10,1,"ocr"]]])),matches:[ids[1]],manual:[ids[2]],covers:[],verified_incomplete:[]};
+  const a=createAccess(index),guest={headers:{}},catalog={documents:ids.map(id=>({id}))};
+  const write=()=>{fs.writeFileSync(file+".tmp",JSON.stringify(p));fs.renameSync(file+".tmp",file);};
+  write();assert.deepEqual(ids.map(id=>a.canRead(guest,id)),[false,false,false,false]);
+  p.lock_incomplete=false;write();assert.deepEqual(ids.map(id=>a.canRead(guest,id)),[true,false,false,false]);
+  assert.deepEqual(JSON.parse(a.catalog(catalog)).documents.map(d=>d.restricted),[false,true,true,true]);
+  assert.equal(a.canCover(ids[0]),true);assert.equal(a.canCover(ids[1]),false);
+  assert.deepEqual(a.filter(guest,{results:ids.map(id=>({id}))}).results.map(d=>d.id),[ids[0]]);
+  p.lock_incomplete="false";write();assert.equal(a.canRead(guest,ids[0]),false);
+  p.lock_incomplete=true;write();assert.equal(a.canRead(guest,ids[0]),false);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
