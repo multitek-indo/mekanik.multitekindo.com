@@ -36,16 +36,17 @@ class MaintenanceTests(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as d:
             base=Path(d);live=base/"manuals.sqlite";review=base/"technical-reviews.sqlite"
-            for p in (live,review):
+            leads=base/"business-leads.sqlite"
+            for p in (live,review,leads):
                 with closing(sqlite3.connect(p)) as c:
                     c.execute("CREATE TABLE demo(v)")
                     c.execute("INSERT INTO demo VALUES(42)")
                     c.commit()
             with patch.object(t.shutil,"disk_usage",return_value=type("Disk",(),{"free":10*1024**3})()):
-                result=t.backup(live,review,base/"scheduled")
+                result=t.backup(live,review,base/"scheduled",leads)
                 self.assertEqual(result["status"],"created")
                 dest=base/"scheduled"/result["date"]
-                self.assertEqual(set(p.name for p in dest.iterdir()),{"manuals.sqlite","technical-reviews.sqlite","manifest.json"})
+                self.assertEqual(set(p.name for p in dest.iterdir()),{"manuals.sqlite","technical-reviews.sqlite","business-leads.sqlite","manifest.json"})
                 self.assertEqual(t.backup(live,review,base/"scheduled")["status"],"already_exists")
 
     def test_incremental_ledger_prevents_reapproval(self):
