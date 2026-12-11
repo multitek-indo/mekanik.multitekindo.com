@@ -74,7 +74,7 @@ def save():
     counts={}
     for row in rows:counts[row["status"]]=counts.get(row["status"],0)+1
     # Never expose private absolute paths or network credentials.
-    public=[{k:r[k] for k in ("id","path","status","reason","attempts","updated","backup","candidate") if k in r}
+    public=[{k:r[k] for k in ("id","path","status","reason","attempts","updated","backup","candidate","exports","origin") if k in r}
             for r in rows[:2000]]
     atomic(CONTROL/"status.json",{"schema":1,"updated":time.time(),"counts":counts,"rows":public,
            "sources":[{"id":k,"status":v.get("status","idle"),"remaining":len(v.get("queue",[])),"error":v.get("error","")} for k,v in STATE["sources"].items()],
@@ -112,7 +112,13 @@ def copy_checked(src,dest,expected=None):
         st=os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size>MAX_BYTES:raise health.Hold("SIZE_OR_FILE_TYPE")
         with os.fdopen(fd,"rb",closefd=False) as a,dest.open("xb") as b:
-            shutil.copyfileobj(a,b,1024*1024);b.flush();os.fsync(b.fileno())
+            remaining=st.st_size
+            while remaining:
+                block=a.read(min(remaining,1024*1024))
+                if not block:raise Busy("Source shortened")
+                b.write(block);remaining-=len(block)
+            if a.read(1):raise Busy("Source grew")
+            b.flush();os.fsync(b.fileno())
         after=os.fstat(fd)
         if (st.st_size,st.st_mtime_ns,st.st_ino)!=(after.st_size,after.st_mtime_ns,after.st_ino):
             raise Busy("Source changed during copy")
@@ -281,7 +287,7 @@ def process_local(cfg):
                     if repaired:
                         dst=VAULT/"candidates"/(key+".pdf")
                         if not dst.exists():copy_checked(repaired[0],dst)
-                        mark(key,rel,"REVIEW","Structural repair candidate; completeness not proven",candidate=True,attempts=attempt)
+                        mark(key,rel,"REVIEW","Structural repair candidate; completeness not proven",candidate=True,candidate_sha=health.digest(dst),attempts=attempt)
                     else:
                         try:
                             candidate=redownload(rel,folder,run,cfg)
@@ -322,6 +328,11 @@ class Links(HTMLParser):
 
 def publish_new(rel,candidate):
     sha=health.digest(candidate)
+    try:
+        existing=path_for(rel)
+        if existing.exists() and health.digest(existing)==sha:return "DUPLICATE"
+    except ValueError:
+        pass
     with index_guard(rel):
         target=path_for(rel,create=True)
         if target.exists():
@@ -385,7 +396,7 @@ def process_sources(cfg):
                         mark(key,rel,status,"Registered source")
                     except health.Hold as exc:
                         backup_original(key,original,sha)
-                        mark(key,rel,"REVIEW","Downloaded source: "+str(exc),backup=True,sha=sha)
+                        mark(key,rel,"RETRY_DOWNLOAD" if str(exc).startswith(("PDFINFO_FAILED","QPDF_FATAL","INVALID_HEADER")) else "REVIEW","Downloaded source: "+str(exc),backup=True,sha=sha,origin="download",url=url,source_id=sid,attempts=1,due=time.time()+120)
                     source["seen"][url]=key
                 queue.pop(0);source.update(status="queued" if queue else "idle",error="",due=0,failures=0);save()
             return True
@@ -398,6 +409,50 @@ def process_sources(cfg):
                           due=time.time()+(86400 if paused else 300*count))
             save();return True
     return False
+
+def process_archived(cfg):
+    for key,row in list(STATE["records"].items()):
+        if row.get("origin")!="download" or row["status"]!="RETRY_DOWNLOAD" or row.get("due",0)>time.time():continue
+        conf=next((s for s in cfg.get("sources",[]) if s["id"]==row.get("source_id") and s.get("enabled") is True),None)
+        if not conf:
+            mark(key,row["path"],"REVIEW","Registered source disabled or missing");return True
+        attempt=row.get("attempts",0)+1
+        rel=row["path"]
+        try:
+            with scratch() as (folder,run,_):
+                url=row["url"];host=conf["host"]
+                robots(url,folder,run,host)
+                fresh=folder/"redownload.pdf";fetch(url,fresh,run,host)
+                candidate,_,_=health.normalize(fresh,folder,run)
+                status=publish_new(rel,candidate)
+                mark(key,rel,status,"Redownload validated; original archived",attempts=attempt)
+        except (Busy,health.Hold,subprocess.SubprocessError) as exc:
+            denied=any(x in str(exc) for x in ("HTTP 401","HTTP 403","HTTP 429","robots.txt disallows","PERMISSION"))
+            mark(key,rel,"REVIEW" if denied or attempt>=RETRIES else "RETRY_DOWNLOAD",str(exc),attempts=attempt,due=time.time()+120*2**min(attempt-1,2))
+        return True
+    return False
+
+def export_review(key,row,kind):
+    if kind=="original" and row.get("backup"):src=VAULT/"originals"/(key+".pdf");sha=row.get("sha")
+    elif kind=="candidate" and row.get("candidate"):src=VAULT/"candidates"/(key+".pdf");sha=row.get("candidate_sha")
+    else:raise ValueError("File not available for export")
+    if not sha or src.stat().st_size>32*1024*1024:raise ValueError("Use authorized SSH for files over 32 MiB")
+    directory=CONTROL/"exports"
+    if sum(p.stat().st_size for p in directory.glob("*.pdf"))+src.stat().st_size>128*1024*1024:raise ValueError("Export quota reached; retry after expiration")
+    target=directory/(key+"-"+kind+".pdf");tmp=directory/("."+key+"-"+kind+".tmp")
+    tmp.unlink(missing_ok=True)
+    try:
+        copy_checked(src,tmp,sha);os.chown(tmp,0,grp.getgrnam("mekanik").gr_gid);tmp.chmod(0o640)
+        os.replace(tmp,target);syncdir(directory)
+        row.setdefault("exports",{})[kind]={"sha":sha,"expires":time.time()+3600};save()
+    finally:tmp.unlink(missing_ok=True)
+
+def expire_exports():
+    for key,row in STATE["records"].items():
+        for kind,meta in list(row.get("exports",{}).items()):
+            if meta["expires"]<=time.time():
+                (CONTROL/"exports"/(key+"-"+kind+".pdf")).unlink(missing_ok=True)
+                del row["exports"][kind]
 
 def request_one():
     directory=CONTROL/"requests"
@@ -412,7 +467,7 @@ def request_one():
             req=json.loads(raw);key=req["id"]
             if set(req)!={"id","action"} or key!=path.stem or not ID.fullmatch(key):raise ValueError("Invalid request")
             row=STATE["records"][key];rel=row["path"]
-            if req["action"]=="restore" and row["status"]=="QUARANTINED":
+            if req["action"]=="restore" and row["status"] in ("QUARANTINED","QUARANTINE_PENDING") and row.get("backup"):
                 original=VAULT/"originals"/(key+".pdf")
                 with index_guard(rel):
                     target=path_for(rel,create=True)
@@ -420,7 +475,9 @@ def request_one():
                     install_bytes(original,target,row["sha"])
                     mark(key,rel,"RESTORED","Original restored; automatic quarantine suppressed",backup=True)
             elif req["action"]=="retry" and row["status"] in ("REVIEW","VALID","WAIT","RETRY","RESTORED"):
-                mark(key,rel,"RETRY","Administrator requested review",attempts=0,due=0)
+                mark(key,rel,"RETRY_DOWNLOAD" if row.get("origin")=="download" else "RETRY","Administrator requested review",attempts=0,due=0)
+            elif req["action"] in ("export_original","export_candidate"):
+                export_review(key,row,req["action"].split("_",1)[1])
             else:raise ValueError("Action unavailable")
         except Busy:return False
         except (OSError,ValueError,KeyError,TypeError) as exc:
@@ -438,14 +495,14 @@ def import_hikari():
     report=audit/"report.tsv"
     if report.is_symlink() or report.stat().st_uid!=0 or report.stat().st_mode&0o022:raise ValueError("Audit report not trusted")
     with (run/"publication.tsv").open(newline="",encoding="utf-8") as f:rows=list(csv.DictReader(f,delimiter="\t"))
-    by_sha={r["SHA256"]:r for r in rows if r["STATUS"]=="HOLD_QPDF"}
+    by_sha={(r["SHA256"],r["MODEL"],r["NAME"]):r for r in rows if r["STATUS"]=="HOLD_QPDF"}
     with report.open(newline="",encoding="utf-8") as f:audits=list(csv.DictReader(f,delimiter="\t"))
     source=STATE["sources"].setdefault("hikari",{"queue":[],"seen":{},"next":0})
     for item in rows:
         if item["STATUS"] in ("IMPORTED","DUPLICATE"):
             source["seen"][item["URL"]]="prior-download"
     for row in audits:
-        src=by_sha.get(row["ORIGINAL_SHA"])
+        src=by_sha.get((row["ORIGINAL_SHA"],row["MODEL"],row["NAME"]))
         if not src or src["MODEL"]!=row["MODEL"] or src["NAME"]!=row["NAME"]:raise ValueError("Audit provenance mismatch")
         rel="HIKARI/"+clean_name(row["MODEL"])+"/"+clean_name(row["NAME"])
         key=ident(rel,row["ORIGINAL_SHA"])
@@ -456,7 +513,7 @@ def import_hikari():
         if original.is_symlink() or health.digest(original)!=row["ORIGINAL_SHA"]:raise ValueError("Original changed")
         if row["STATUS"] not in ("PASS_NORMALIZED","PASS_ORIGINAL"):
             backup_original(key,original,row["ORIGINAL_SHA"])
-            mark(key,rel,"REVIEW",row["DETAIL"],backup=True,sha=row["ORIGINAL_SHA"]);source["seen"][src["URL"]]=key;save();continue
+            mark(key,rel,"REVIEW",row["DETAIL"],backup=True,sha=row["ORIGINAL_SHA"],origin="download",url=src["URL"],source_id="hikari");source["seen"][src["URL"]]=key;save();continue
         candidate=Path(row["CANDIDATE"])
         if candidate.parent!=audit/"candidates" or candidate.is_symlink() or candidate.stat().st_uid!=0 or candidate.stat().st_mode&0o022:raise ValueError("Untrusted audit candidate")
         with scratch() as (folder,tool,copy):
@@ -465,7 +522,7 @@ def import_hikari():
                 raise ValueError("Candidate failed revalidation")
             backup_original(key,original,row["ORIGINAL_SHA"])
             status=publish_new(rel,checked)
-            mark(key,rel,status,"Prior full-page audit + hash/structure revalidation",backup=True,sha=row["ORIGINAL_SHA"])
+            mark(key,rel,status,"Prior full-page audit + hash/structure revalidation",backup=True,sha=row["ORIGINAL_SHA"],origin="download",url=src["URL"],source_id="hikari")
             source["seen"][src["URL"]]=key;save()
     STATE["hikari_import_complete"]=True
     save()
@@ -477,7 +534,9 @@ def main():
     os.umask(0o077)
     if os.geteuid()!=0 or not MOUNT.is_mount() or ROOT.resolve()!=ROOT or DB.resolve()!=DB or VAULT.resolve()!=VAULT:
         raise RuntimeError("Storage/root preflight failed")
-    for d in (VAULT,CONTROL,VAULT/"originals",VAULT/"candidates",VAULT/"incoming"):trusted_dir(d)
+    for d in (VAULT,CONTROL,VAULT/"originals",VAULT/"candidates",VAULT/"incoming",CONTROL/"exports"):trusted_dir(d)
+    requests=CONTROL/"requests"
+    if requests.is_symlink() or not requests.is_dir() or requests.stat().st_uid!=0 or requests.stat().st_gid!=grp.getgrnam("mekanik").gr_gid or requests.stat().st_mode&0o007:raise RuntimeError("Unsafe request directory")
     if VAULT.stat().st_dev!=ROOT.stat().st_dev or shutil.disk_usage(VAULT).free<2*1024**3:raise RuntimeError("Storage unavailable")
     if CONFIG.is_symlink() or CONFIG.stat().st_uid!=0 or CONFIG.stat().st_mode&0o022:raise RuntimeError("Unsafe configuration")
     cfg=read(CONFIG)
@@ -489,10 +548,12 @@ def main():
         try:
             if args.import_hikari_audit:import_hikari()
             else:
+                expire_exports()
                 request_one()
                 if cfg.get("import_hikari_audit") is True and not STATE.get("hikari_import_complete"):
                     import_hikari()
                 process_local(cfg)
+                process_archived(cfg)
                 process_sources(cfg)
         except (Busy,subprocess.SubprocessError,OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
             STATE["error"]=str(exc)[:500];save();print("PIPELINE PAUSED:",exc,flush=True)
