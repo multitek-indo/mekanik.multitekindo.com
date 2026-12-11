@@ -158,7 +158,7 @@ def _tick():
                     handled = True
                 continue
             if rel == failed:
-                reason = job.get("error","Document extraction failed")
+                reason = job.get("error_detail") or job.get("error","Document extraction failed")
             else:
                 reason = check(current)
                 if not reason:
