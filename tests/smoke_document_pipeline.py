@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Root-only isolated smoke test; no production paths, DB, requests or network."""
+import csv
 import grp
 import hashlib
 import json
@@ -85,6 +86,37 @@ def main():
                 with p.index_guard(protected):raise AssertionError("Protected path mutable")
             except p.Busy:pass
         print("IMMUTABLE INDEXED PATHS: PASS",flush=True)
+        # Exercise actual import_hikari with two synthetic audit rows:
+        # one conflicting destination must not block the other.
+        p.MOUNT=root
+        work=root/"httrack-recovery/HIKARI";work.mkdir(parents=True)
+        audit=work/"AUDIT-fixture";audit.mkdir();(audit/"candidates").mkdir()
+        download=work/"CURL-fixture";download.mkdir();(download/"pdf").mkdir()
+        (work/"audit-latest").symlink_to(audit);(work/"curl-latest").symlink_to(download)
+        model=p.ROOT/"HIKARI/TEST";model.mkdir(parents=True)
+        occupied=model/"conflict.pdf";occupied.write_bytes(b"%PDF-1.4\nexisting fixture")
+        previous=occupied.read_bytes()
+        pubs=[];audits=[]
+        for name in ("conflict.pdf","valid.pdf"):
+            url="https://example.org/"+name
+            original=download/"pdf"/(hashlib.sha256(url.encode()).hexdigest()[:20]+".pdf")
+            original.write_bytes(("%PDF-1.4\nfixture original "+name).encode())
+            candidate=audit/"candidates"/name;candidate.write_bytes(pdf())
+            sha=h.digest(original)
+            pubs.append({"STATUS":"HOLD_QPDF","MODEL":"TEST","NAME":name,"URL":url,"SHA256":sha})
+            audits.append({"STATUS":"PASS_NORMALIZED","MODEL":"TEST","NAME":name,"PAGES":1,"ORIGINAL_SHA":sha,"CANDIDATE_SHA":h.digest(candidate),"CANDIDATE":str(candidate),"DETAIL":""})
+        for file,rows in ((download/"publication.tsv",pubs),(audit/"report.tsv",audits)):
+            with file.open("w",newline="") as f:
+                writer=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter="\t");writer.writeheader();writer.writerows(rows)
+        p.import_hikari()
+        assert occupied.read_bytes()==previous
+        assert (model/"valid.pdf").read_bytes()==pdf()
+        key=p.ident("HIKARI/TEST/conflict.pdf",pubs[0]["SHA256"])
+        assert p.STATE["records"][key]["status"]=="REVIEW" and p.STATE["records"][key]["candidate"]
+        assert p.STATE["hikari_import_complete"]
+        p.import_hikari()
+        assert len(list(model.glob("*.pdf")))==2
+        print("HIKARI MIGRATION / CONFLICT ISOLATION / IDEMPOTENCE: PASS",flush=True)
     print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
 
 if __name__=="__main__":main()
