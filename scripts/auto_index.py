@@ -54,9 +54,22 @@ def tick():
         return
     if status == "ready":
         for row in job["documents"]:
-            reason = preflight(root, row)
+            try:
+                reason = preflight(root, row)
+            except (ValueError, subprocess.TimeoutExpired) as exc:
+                reason = str(exc)
             if reason:
-                raise ValueError("Auto publication paused: "+row["path"]+": "+reason)
+                # A ready snapshot has not been published. Discard only that
+                # staging batch, never the live database or original source.
+                rel = row["path"]
+                observed.pop(rel, None)
+                if not reason.startswith("Source changed"):
+                    rejected[rel] = {"fingerprint":fingerprint(row),"reason":reason[:300]}
+                atomic_json(state_path, {"schema":1,"observed":observed,
+                                        "rejected":rejected,"updated_at":now})
+                inc.request("discard", {"batch":job["batch"],"confirmed":True})
+                print("AUTO INDEX HOLD:",rel,reason[:300],flush=True)
+                return
         settings = workflow.settings(inc.a.LIVE)
         if not settings["can_publish"]:
             raise ValueError("Auto index paused: saved access policy required")
