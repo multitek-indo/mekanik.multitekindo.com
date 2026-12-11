@@ -368,7 +368,14 @@ class Handler(BaseHTTPRequestHandler):
                     import backup_recovery
                     self.send_json(200,backup_recovery.saved_keywords(DATA/"backup",data["backup_keywords"]))
                 else:
-                    self.send_json(200,restricted_access.handle(LIVE,STAGE,WORK,self.path.rsplit("/",1)[1],data))
+                    action=self.path.rsplit("/",1)[1]
+                    if action=="list":
+                        result=restricted_access.handle(LIVE,STAGE,WORK,action,data)
+                    else:
+                        import incremental
+                        with incremental.policy_lock():
+                            result=restricted_access.handle(LIVE,STAGE,WORK,action,data)
+                    self.send_json(200,result)
             except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
                 self.send_json(409,{"error":str(e)[:250]})
             return
