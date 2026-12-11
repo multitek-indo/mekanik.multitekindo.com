@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 import time
 
 MAX_BYTES=200_000_000
@@ -15,7 +16,11 @@ class Hold(ValueError):
     """A document-specific refusal, not an infrastructure failure."""
 
 def digest(path):
-    with Path(path).open("rb") as f:
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as f:
+        st=os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_size>MAX_BYTES:
+            raise Hold("SIZE_OR_FILE_TYPE")
         return hashlib.file_digest(f,"sha256").hexdigest()
 
 def sig(path):
@@ -30,7 +35,12 @@ def inspect(path,run):
     with path.open("rb") as f:
         if f.read(5)!=b"%PDF-":raise Hold("INVALID_HEADER")
     r=run(["pdfinfo",str(path)],90)
-    if r.returncode:raise Hold("PDFINFO_FAILED: "+details(r))
+    if r.returncode:
+        message=details(r)
+        if any(x in message.lower() for x in ("password","encrypted","encryption","not authorized")):
+            raise Hold("PERMISSION: "+message)
+        if "permission denied" in message.lower():raise RuntimeError("PDFINFO infrastructure: "+message)
+        raise Hold("PDFINFO_FAILED: "+message)
     text=r.stdout.decode("utf-8","replace")
     if not re.search(r"^Encrypted:\s+no\s*$",text,re.M):
         raise Hold("PERMISSION: encrypted or extraction permission not confirmed")
@@ -55,8 +65,11 @@ def normalize(original,folder,run):
     pages=inspect(original,run)
     r=check(original,run)
     if r.returncode==0:return original,pages,"VALID"
-    if r.returncode!=3:raise Hold("QPDF_FATAL: "+details(r))
-    warnings=[x.lower() for x in details(r).splitlines() if x.startswith("WARNING:")]
+    if r.returncode!=3:
+        message=details(r)
+        if "permission denied" in message.lower():raise RuntimeError("QPDF infrastructure: "+message)
+        if any(x in message.lower() for x in ("password","encrypted","encryption","not authorized")):raise Hold("PERMISSION: "+message)
+        raise Hold("QPDF_FATAL: "+message)
     # Read the complete diagnostics, not a truncated warning list.
     warnings=[x.lower() for x in (r.stdout+r.stderr).decode("utf-8","replace").splitlines() if x.startswith("WARNING:")]
     if not warnings or not all(any(t in x for t in LINEAR) for x in warnings):
