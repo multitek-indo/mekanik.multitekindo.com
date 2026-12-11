@@ -436,4 +436,8 @@ if __name__=="__main__":
     server=ThreadingHTTPServer(("127.0.0.1",PORT),Handler)
     server.credentials=credentials
     print("Multitek Admin: http://127.0.0.1:8081 (loopback only)",flush=True)
+    if os.environ.get("MTK_AUTO_INDEX")=="1":
+        import auto_index
+        threading.Thread(target=auto_index.loop, name="auto-index", daemon=True).start()
+        print("Automatic append-only indexing enabled",flush=True)
     server.serve_forever()
