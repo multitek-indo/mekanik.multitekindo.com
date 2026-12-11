@@ -1,7 +1,7 @@
 "use strict";
 const http=require("node:http"),crypto=require("node:crypto");
 const HOST="mekanik.multitekindo.com",ORIGIN="https://"+HOST;
-const ROUTES=new Map([["/admin/","/"],["/admin/api/status","/api/status"],["/admin/api/backup","/api/backup"],["/admin/api/publish","/api/publish"],["/admin/api/password","/api/password"],["/admin/api/review/search","/api/review/search"],["/admin/api/review/save","/api/review/save"],["/admin/api/review/revoke","/api/review/revoke"],["/admin/api/incremental/approve","/api/incremental/approve"],["/admin/api/incremental/publish","/api/incremental/publish"],["/admin/api/incremental/discard","/api/incremental/discard"],...["list","manage","unblock","donation"].map(x=>["/admin/api/jobs/"+x,"/api/jobs/"+x]),...["list","classify","document","account"].map(x=>["/admin/api/access/"+x,"/api/access/"+x])]);
+const ROUTES=new Map([["/admin/","/"],["/admin/api/status","/api/status"],["/admin/api/backup","/api/backup"],["/admin/api/publish","/api/publish"],["/admin/api/password","/api/password"],["/admin/api/review/search","/api/review/search"],["/admin/api/review/save","/api/review/save"],["/admin/api/review/revoke","/api/review/revoke"],["/admin/api/incremental/approve","/api/incremental/approve"],["/admin/api/incremental/publish","/api/incremental/publish"],["/admin/api/incremental/discard","/api/incremental/discard"],...["list","manage","unblock","donation","poster"].map(x=>["/admin/api/jobs/"+x,"/api/jobs/"+x]),...["list","classify","document","account"].map(x=>["/admin/api/access/"+x,"/api/access/"+x])]);
 const configured=()=>process.env.MTK_ADMIN_WEB==="1";
 function config(){
  const issuer=(process.env.MTK_CF_TEAM_DOMAIN||"").replace(/\/$/,""),aud=process.env.MTK_CF_ADMIN_AUD||"";
