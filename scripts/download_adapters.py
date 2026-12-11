@@ -117,7 +117,7 @@ class Relay:
         if status==206:header["range"]=f"bytes {first}-{last}/{size}"
         return header,target,first,0 if method=="HEAD" else length
 
-def execute(p,j,tool,seed,folder,run,robot):
+def execute(p,j,tool,seed,folder,run,robot,*,diagnostics=False):
     """Execute a fixed adapter in a separate transient systemd service."""
     if tool not in TOOLS or not installed(tool):raise AdapterError("Adapter dependency unavailable: "+tool)
     if not RUNTIME.is_dir() or RUNTIME.is_symlink() or RUNTIME.stat().st_uid!=0 or RUNTIME.stat().st_mode&0o022:
@@ -146,6 +146,7 @@ def execute(p,j,tool,seed,folder,run,robot):
                 "ProtectControlGroups=yes","ProtectProc=invisible","CapabilityBoundingSet=","RestrictSUIDSGID=yes",
                 "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6","IPAddressDeny=any","IPAddressAllow=localhost",
                 "TemporaryFileSystem=/run:ro","BindPaths="+str(work)+":/run/mtk-adapter","BindReadOnlyPaths="+str(LIB)+":/run/mtk-code",
+                "ReadWritePaths=/run/mtk-adapter/out","StandardOutput=journal","StandardError=journal",
                 "InaccessiblePaths=/var/lib /var/log -/etc/multitek-document-pipeline.json -/etc/ssl/private",
                 "MemoryMax=768M","CPUQuota=80%","TasksMax=128","Nice=15","UMask=0077","LimitFSIZE=220000000",
                 "RuntimeMaxSec="+str(runtime),"TimeoutStopSec=10s"
@@ -153,7 +154,9 @@ def execute(p,j,tool,seed,folder,run,robot):
             cmd=["/usr/bin/systemd-run","--quiet","--wait","--collect","--unit="+unit,"--service-type=exec"]
             cmd.extend("--property="+prop for prop in properties)
             cmd.extend(["--setenv=PLAYWRIGHT_BROWSERS_PATH=/opt/multitek-download-adapters/browsers",interpreter,"-E","-s","/run/mtk-code/download_adapter_runner.py",tool,"/run/mtk-adapter"])
-            child=subprocess.Popen(cmd,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            # Capture systemd-run launch errors separately from the unit journal.
+            launch_log=tempfile.TemporaryFile()
+            child=subprocess.Popen(cmd,stdout=launch_log,stderr=subprocess.STDOUT)
             failure=None
             try:
                 while child.poll() is None and time.monotonic()<relay.deadline and not relay.blocked:
@@ -201,9 +204,25 @@ def execute(p,j,tool,seed,folder,run,robot):
                     subprocess.run(["/usr/bin/systemctl","stop",unit],timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                     try:child.wait(timeout=20)
                     except subprocess.TimeoutExpired:child.kill();child.wait()
+            launch_log.seek(0,os.SEEK_END)
+            launch_log.seek(max(0,launch_log.tell()-4000))
+            launch_text=launch_log.read(4000).decode("utf-8","replace")
+            launch_log.close()
+            summary=f"exit={child.returncode}; relay_requests={relay.requests}; links={len(relay.links)}"
+            if failure:summary+="; relay_error="+failure
+            if diagnostics:
+                print("ADAPTER "+tool+" "+summary,flush=True)
+                print("UNIT: "+unit,flush=True)
+                if launch_text.strip():print(launch_text,flush=True)
+                try:
+                    logs=subprocess.run(["/usr/bin/journalctl","-u",unit,"-n","30","--no-pager","-o","cat"],capture_output=True,timeout=10)
+                    print(logs.stdout[-8000:].decode("utf-8","replace"),flush=True)
+                    if logs.returncode:print("journalctl exit="+str(logs.returncode),flush=True)
+                except (OSError,subprocess.SubprocessError) as exc:
+                    print("Journal diagnostic unavailable: "+type(exc).__name__,flush=True)
             if relay.blocked:raise bulk.Refusal(relay.blocked)
             if tool=="aria2":
-                if child.returncode or (not relay.transfer and relay.seed not in relay.cache):raise AdapterError("aria2 transfer failed")
+                if child.returncode or (not relay.transfer and relay.seed not in relay.cache):raise AdapterError("aria2 transfer failed: "+summary)
                 if relay.transfer:
                     cached=None;ctype=relay.transfer.ctype;size=relay.transfer.total
                 else:cached,ctype,size=relay.cache[relay.seed]
@@ -231,4 +250,4 @@ def execute(p,j,tool,seed,folder,run,robot):
                             v=bulk.url(value,j["host"])
                             if robot.can_fetch(bulk.UA,v):relay.links.add(v)
                         except ValueError:pass
-            return {"links":sorted(relay.links),"status":"complete" if child.returncode==0 else "partial" if relay.links else "failed","detail":failure or ""}
+            return {"links":sorted(relay.links),"status":"complete" if child.returncode==0 else "partial" if relay.links else "failed","detail":summary}
