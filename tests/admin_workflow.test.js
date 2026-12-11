@@ -28,3 +28,12 @@ test("Sidebar has separate screens and closes on navigation, restore requires ty
  assert.match(script,/PULIHKAN/);
  assert.match(script,/confirm:"RESTORE",backup/);
 });
+
+test("Automatic mode hides manual queue and publication; failure review uses exact private route",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ assert.match(html,/id="index-failures"/);
+ assert.match(script,/inc-form"\)\.hidden=enabled\|\|!allowed/);
+ assert.match(script,/publish-panel"\)\.hidden=enabled\|\|job\.status/);
+ assert.match(script,/api\/auto-index\/review/);
+ assert.match(script,/data:image\/png;base64,/);
+});
