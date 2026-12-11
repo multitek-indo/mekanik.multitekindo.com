@@ -1,5 +1,7 @@
 # Multitek Mechanic Hub — v1.1.0
 
+**Auto Index rev.3 (development; QA and deployment required):** [Panduan automatic indexing dan laporan kegagalan](docs/AUTO-INDEX.md). Saat diaktifkan, PDF baru dari MANUAL BOOK diproses tanpa approval/publish manual. Riwayat rilis di bawah menjelaskan workflow versi lama.
+
 [Lowongan kerja dan Traktir Kopi — konfigurasi, QA dan operasi](docs/JOBS-DONATION.md). v1.0.0 runbooks remain the stable manual library baseline; apply the v1.1.0 addendum for the separate jobs database.
 
 Stable launch baseline: existing tested portal and Admin Center revision 2. Pre-rendering remains opt-in and disabled in the launch deployment; experimental PDF replacement work is not included. Content imports continue separately with explicit approval.
