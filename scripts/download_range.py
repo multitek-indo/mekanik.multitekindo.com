@@ -48,7 +48,11 @@ def prune(p):
             private_dir(folder);shutil.rmtree(folder)
 
 def headers(path):
-    raw=path.read_bytes()
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as f:
+        st=os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_size>65536:raise bulk.Retry("Unsafe remote headers")
+        raw=f.read(65537)
     if len(raw)>65536:raise bulk.Retry("Remote headers too large")
     sections=re.split(br"\r?\n\r?\n",raw)
     result={}
@@ -87,7 +91,9 @@ class Transfer:
         r=self.run(args+[self.url],110)
         status,_,ctype=r.stdout.decode("ascii","replace").partition("\n")
         if target.exists():
-            self.j["bytes"]+=target.stat().st_size
+            st=target.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_size>length:raise bulk.Retry("Unsafe range response")
+            self.j["bytes"]+=st.st_size
             self.p.save()
         if status in ("401","403","407","429","451"):raise bulk.Refusal("HTTP "+status+"; access/rate restriction")
         if status.startswith("3"):raise bulk.Refusal("Redirect requires explicit final public URL")
