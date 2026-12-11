@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,fmt,*args):
         # Only request path/status; never Authorization or body.
         super().log_message(fmt,*args)
-    def send(self,status,body,kind="application/json; charset=utf-8",challenge=False):
+    def send(self,status,body,kind="application/json; charset=utf-8",challenge=False,attachment=False):
         self.send_response(status)
         self.send_header("Content-Type",kind)
         self.send_header("Content-Length",str(len(body)))
@@ -299,6 +299,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if attachment:
+            self.send_header("Content-Disposition","attachment")
         if challenge:
             self.send_header("WWW-Authenticate",'Basic realm="Multitek Admin", charset="UTF-8"')
         self.end_headers()
@@ -387,7 +389,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid request size")
                 data=json.loads(self.rfile.read(n))
                 storage_guard()
-                self.send_json(200,auto_index_review.handle(data))
+                if isinstance(data,dict) and data.get("action")=="original":
+                    self.send(200,auto_index_review.original(data),"application/octet-stream",attachment=True)
+                else:
+                    self.send_json(200,auto_index_review.handle(data))
             except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError) as e:
                 self.send_json(409,{"error":str(e)[:2000]})
             return
