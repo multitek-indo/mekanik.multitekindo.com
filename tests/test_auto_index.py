@@ -68,7 +68,34 @@ class AutoIndexTests(unittest.TestCase):
                 approve.assert_called_once_with({"documents":[{"path":"good.pdf","sha256":rows[1]["sha256"]}],"confirmed":True})
                 import json
                 saved=json.loads((root/"auto-index-state.json").read_text())
-                self.assertIn("bad.pdf",saved["rejected"])
+                self.assertIn("bad.pdf",saved["retrying"])
+                self.assertEqual(saved["retrying"]["bad.pdf"]["attempts"],1)
+                self.assertNotIn("bad.pdf",saved["rejected"])
+                # Another candidate can queue without waiting for the bad PDF.
+                self.assertEqual(saved["retrying"]["bad.pdf"]["retry_at"],1241)
+
+    def test_retry_limit_and_backoff(self):
+        row={"path":"broken.pdf","sha256":"a"*64,"signature":[1,"2","3","4"]}
+        state={}
+        auto.record_failure(state,row,"first","preflight",100)
+        self.assertEqual(state["retrying"]["broken.pdf"]["retry_at"],220)
+        auto.record_failure(state,row,"second","indexing",220,"job1")
+        self.assertEqual(state["retrying"]["broken.pdf"]["retry_at"],460)
+        auto.record_failure(state,row,"second","indexing",221,"job1")
+        self.assertEqual(state["retrying"]["broken.pdf"]["attempts"],2)
+        auto.record_failure(state,row,"third","indexing",460,"job2")
+        self.assertEqual(state["rejected"]["broken.pdf"]["attempts"],3)
+        self.assertEqual(len(state["rejected"]["broken.pdf"]["history"]),3)
+        self.assertNotIn("broken.pdf",state["retrying"])
+
+    def test_permission_hold_and_changed_fingerprint(self):
+        row={"path":"restricted.pdf","sha256":"a"*64,"signature":[1,"2","3","4"]}
+        state={}
+        auto.record_failure(state,row,"HOLD: PDF extraction permission not confirmed","preflight",100)
+        self.assertEqual(state["rejected"]["restricted.pdf"]["attempts"],1)
+        auto.record_failure(state,{**row,"sha256":"b"*64},"new failure","preflight",200)
+        self.assertEqual(state["retrying"]["restricted.pdf"]["attempts"],1)
+        self.assertNotIn("restricted.pdf",state["rejected"])
 
     def test_ready_uses_saved_policy(self):
         with tempfile.TemporaryDirectory() as td:
