@@ -83,7 +83,7 @@ def enqueue(j,value,kind,depth,name="",model=""):
     if value in j["seen"] or any(x["url"]==value for x in j["queue"]):return
     if len(j["queue"])>=MAX_QUEUE or len(j["seen"])>=MAX_PAGES+MAX_FILES+20:
         j["limited"]=True;return
-    if kind=="page" and depth>MAX_DEPTH:return
+    if kind=="page" and depth>MAX_DEPTH:j["limited"]=True;return
     j["queue"].append({"url":value,"kind":kind,"depth":depth,"tries":0,"name":name[:200],"model":model[:160]})
 
 def submit(p):
@@ -181,13 +181,13 @@ class Links(HTMLParser):
 
 def discover(j,item,source,ctype,robot):
     value=item["url"];kind=item["kind"]
-    if kind=="direct":raise Refusal("Expected PDF; received other content")
+    if kind=="direct":raise ValueError("Expected PDF; received other content")
     if item["kind"]=="sitemap" or urlsplit(value).path.lower().endswith(".xml") or ctype in ("application/xml","text/xml"):
         if j["sitemaps"]>=8:j["limited"]=True;return
         data=source.read_text(encoding="utf-8-sig")
         if re.search(r"<!DOCTYPE|<!ENTITY",data,re.I):raise Refusal("Unsafe XML declarations")
         root=ET.fromstring(data);typ=root.tag.split("}")[-1]
-        if typ not in ("urlset","sitemapindex"):raise Refusal("Unsupported sitemap format")
+        if typ not in ("urlset","sitemapindex"):raise ValueError("Unsupported sitemap format")
         j["method"]="SITEMAP";j["sitemaps"]+=1
         for n in root.iter():
             if n.tag.split("}")[-1]!="loc" or not n.text:continue
@@ -204,10 +204,10 @@ def discover(j,item,source,ctype,robot):
         if item["kind"]=="seed":
             for sm in robot.site_maps() or ["https://"+j["host"]+"/sitemap.xml"]:
                 enqueue(j,sm,"sitemap",0)
-    else:raise Refusal("Unsupported non-PDF content")
+    else:raise ValueError("Unsupported non-PDF content")
 
 def pending_adapters(j):
-    return bool(j.get("adapters")) and (j["mode"] in ("deep",*DISCOVERY) or (j["mode"]=="auto" and j["files"]==0))
+    return bool(j.get("adapters")) and (j["mode"] in ("deep",*DISCOVERY) or (j["mode"]=="auto" and j["imported"]+j["duplicate"]==0))
 
 def completed_status(j):
     if j.get("limited"):return "limit"
@@ -248,7 +248,8 @@ def work(p):
             maximum=min(MAX_BYTES-j["bytes"],FILE_BYTES if kind in ("seed","direct") else HTML_BYTES)
             if j["mode"]=="aria2":
                 import download_adapters as adapters
-                result=adapters.execute(p,j,"aria2",value,folder,run,r)
+                try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
+                except adapters.AdapterError as e:raise Retry(str(e)) from e
                 source=result["path"];ctype=result["type"];j["method"]="ARIA2_RELAY"
             else:
                 ctype=raw(value,j["host"],source,run,maximum)
@@ -283,7 +284,7 @@ def work(p):
                     j["review"]+=1
                 j["files"]+=1
             else:
-                if source.stat().st_size>HTML_BYTES:raise Refusal("HTML/XML response size limit")
+                if source.stat().st_size>HTML_BYTES:raise ValueError("HTML/XML response size limit")
                 discover(j,item,source,ctype,r);j["pages"]+=1
             finish_item(j,item)
     except Refusal as e:
