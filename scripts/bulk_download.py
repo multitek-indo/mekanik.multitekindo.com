@@ -66,7 +66,7 @@ def request(data):
     return {"action":action,"id":data["id"]}
 
 def public(state):
-    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated")
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked")
     return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[]))}
             for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
@@ -113,7 +113,7 @@ def submit(p):
                     j.update(status="queued",due=0,error="")
                 j["updated"]=time.time()
             else:raise ValueError("Unknown job action")
-            p.save()
+            p.STATE["bulk_error"]="";p.save()
         except (ValueError,KeyError,TypeError,OSError) as e:
             p.STATE["bulk_error"]=str(e)[:250];p.save()
         finally:file.unlink(missing_ok=True)
@@ -130,7 +130,7 @@ def raw(value,host,target,run,maximum):
     time.sleep(3)
     target.unlink(missing_ok=True)
     r=run(args+[value],910 if maximum>HTML_BYTES else 100)
-    if r.returncode in (16,92):
+    if r.returncode in (16,92) and r.stdout.split(b"\n",1)[0] in (b"000",b"200",b""):
         # Only protocol failure, not access denial or a server response.
         time.sleep(3);target.unlink(missing_ok=True)
         r=run(args+["--http1.1",value],910 if maximum>HTML_BYTES else 100)
