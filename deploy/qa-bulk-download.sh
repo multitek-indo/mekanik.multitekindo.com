@@ -12,7 +12,7 @@ QA=$(mktemp -d /tmp/mtk-rev5-qa-XXXXXX)
 SMOKE=$(mktemp -d /run/mtk-rev5-code-XXXXXX)
 FIXTURE=$(mktemp -d /run/mtk-cross-mount-XXXXXX)
 LOG=$(mktemp -d /tmp/mtk-rev5-logs-XXXXXX)
-trap 'rm -rf -- "$QA" "$SMOKE" "$FIXTURE"' EXIT
+trap 'rc=$?; echo "QA LOG DIRECTORY: $LOG"; rm -rf -- "$QA" "$SMOKE" "$FIXTURE"; exit "$rc"' EXIT
 
 if [ "${2:-}" = "--install-deps" ]; then
     runuser -u mekanik -- git -C "$APP" show "$REV:deploy/install-download-adapters.sh" > "$SMOKE/install-deps.sh"
