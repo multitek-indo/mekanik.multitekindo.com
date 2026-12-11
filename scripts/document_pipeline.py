@@ -27,6 +27,7 @@ from urllib.robotparser import RobotFileParser
 import xml.etree.ElementTree as ET
 import document_health as health
 import bulk_download as bulk
+import download_range as ranges
 
 MOUNT=Path("/home/office.multititekindo.com")
 ROOT=MOUNT/"port3/MANUAL BOOK"
@@ -601,6 +602,7 @@ def main():
                 process_archived(cfg)
                 process_sources(cfg)
                 bulk.work(__import__("sys").modules[__name__])
+                ranges.prune(__import__("sys").modules[__name__])
         except (Busy,subprocess.SubprocessError,OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
             STATE["error"]=str(exc)[:500];save();print("PIPELINE PAUSED:",exc,flush=True)
             return 1
