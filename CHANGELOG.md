@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased] — Admin review rev.3.1
+- Scroll directly to PDF preview and hide empty warning box.
+- Optional MuPDF fallback for failed Poppler preview, with bounded rendering; no change to indexing decisions.
+- Explicit authenticated original-file attachment for current failure reports, bounded to 32 MiB and verified source fingerprint. No public raw route, source edits, or automatic release. QA and deployment pending.
+
 ## [Unreleased] — Auto Index rev.3
 - Opt-in automatic approval, OCR, saved-policy classification and atomic publication of new PDFs.
 - Persistent three-attempt document retry with 120/240-second backoff, source-specific holds and continuation of other candidates; infrastructure failures remain fail-closed.

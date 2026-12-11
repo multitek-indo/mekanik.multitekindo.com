@@ -72,11 +72,48 @@ class FailureReviewTests(unittest.TestCase):
         self.assertEqual(review.handle({"action":"list"})["total"],0)
         self.assertTrue(self.file.exists())
 
+    def test_original_is_exact_and_requires_current_fingerprint_and_confirmation(self):
+        row=review.handle({"action":"list"})["rows"][0]
+        request={"action":"original","id":row["id"],"confirmed":True}
+        before=self.file.read_bytes()
+        self.assertEqual(review.original(request),before)
+        with self.assertRaises(ValueError):
+            review.original({**request,"confirmed":False})
+        with self.assertRaises(ValueError):
+            review.original({**request,"path":"/etc/passwd"})
+        with patch.object(review,"MAX_ORIGINAL",1):
+            with self.assertRaises(ValueError):
+                review.original(request)
+        self.assertEqual(self.file.read_bytes(),before)
+        self.file.write_bytes(b"%PDF-1.7 changed")
+        with self.assertRaises(ValueError):
+            review.original(request)
+
+    def test_alternate_preview_and_failure_do_not_publish_or_modify_source(self):
+        from types import SimpleNamespace
+        row=review.handle({"action":"list"})["rows"][0]
+        request={"action":"preview","id":row["id"],"page":1}
+        before=self.file.read_bytes()
+        def render(args,**kwargs):
+            if args[0]=="pdftoppm":
+                return SimpleNamespace(returncode=1,stderr=b"bad trailer")
+            Path(args[args.index("-o")+1]).write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+            return SimpleNamespace(returncode=0,stderr=b"")
+        with patch.object(review.shutil,"which",return_value="/usr/bin/mutool"),patch.object(review.subprocess,"run",side_effect=render):
+            result=review.handle(request)
+            self.assertIn("MuPDF",result["renderer"])
+        with patch.object(review.shutil,"which",return_value=None),patch.object(review.subprocess,"run",return_value=SimpleNamespace(returncode=1,stderr=b"bad trailer")):
+            with self.assertRaisesRegex(ValueError,"bad trailer"):
+                review.handle(request)
+        self.assertEqual(self.file.read_bytes(),before)
+        self.assertEqual(review.handle({"action":"list"})["rows"][0]["status"],"held")
+
     def test_invalid_scanner_error_and_no_raw_path(self):
         self.scan.write_text(json.dumps({"documents":[{"path":"broken.pdf","status":"invalid",
                               "sha256":None,"signature":self.row["signature"],"error":"Invalid PDF header"}]}))
         row=review.handle({"action":"list"})["rows"][0]
         self.assertEqual(row["reason"],"Invalid PDF header")
+        self.assertEqual(review.original({"action":"original","id":row["id"],"confirmed":True}),self.file.read_bytes())
         with self.assertRaises(ValueError):
             review.handle({"action":"preview","id":row["id"],"page":1,"path":"/etc/passwd"})
         with self.assertRaises(ValueError):

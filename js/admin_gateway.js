@@ -62,7 +62,7 @@ async function gateway(req,res){
  }
  const upstream=http.request({host:"127.0.0.1",port:8081,path:target,method:req.method,headers,timeout:110000},reply=>{
   const out={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"};
-  for(const name of ["content-type","content-length","www-authenticate","x-content-type-options","x-frame-options","referrer-policy","content-security-policy"])if(reply.headers[name]!==undefined)out[name]=reply.headers[name];
+  for(const name of ["content-type","content-length","content-disposition","www-authenticate","x-content-type-options","x-frame-options","referrer-policy","content-security-policy"])if(reply.headers[name]!==undefined)out[name]=reply.headers[name];
   res.writeHead(reply.statusCode||502,out);reply.on("error",()=>res.destroy());reply.pipe(res);
  });
  upstream.on("timeout",()=>upstream.destroy(new Error("Admin timeout")));
