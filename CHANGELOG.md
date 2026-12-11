@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.0] — jobs and voluntary developer support (pending QA/deployment)
+- Public job list and immediate no-account posting, optional sanitized poster up to 10 MiB input.
+- Persistent posting-only anti-spam controls, admin moderation and block reports, configurable HTTPS donation link. Separate bounded SQLite store, included in daily backups. No changes to manual index or existing access rules.
+- See docs/JOBS-DONATION.md for activation, limits and acceptance.
+
 ## Documentation revision — 2026-12-11
 - Consolidate v1.0.0 operational runbook, fresh VPS installation, offline migration/rebind and disaster recovery, troubleshooting and final acceptance. Historical feature notes explicitly subordinate to current runbook. Documentation only; no runtime, database, systemd or release version change.
 
