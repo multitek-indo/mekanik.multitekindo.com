@@ -101,6 +101,14 @@ class Relay:
             size=target.stat().st_size
             self.spent+=size;self.j["bytes"]+=size
             with target.open("rb") as f:pdf=f.read(5)==b"%PDF-"
+            # Collect only explicit approved cross-host PDF links from actual
+            # catalog responses; the runner still cannot fetch cross-host content.
+            if self.tool!="aria2" and ctype in ("text/html","application/xhtml+xml"):
+                parser=bulk.Links(value);parser.feed(target.read_text(errors="replace"))
+                for link,kind,*_ in parser.links:
+                    if kind=="direct" and urlsplit(link).hostname!=self.j["host"]:
+                        try:self.links.add(bulk.item_url(link,self.j["host"],kind))
+                        except ValueError:pass
             if pdf or ctype=="application/pdf":
                 if self.tool!="aria2":
                     self.links.add(value)
@@ -247,7 +255,9 @@ def execute(p,j,tool,seed,folder,run,robot,*,diagnostics=False):
                 for value,kind,*_ in parser.links:
                     if kind=="direct":
                         try:
-                            v=bulk.url(value,j["host"])
-                            if robot.can_fetch(bulk.UA,v):relay.links.add(v)
+                            v=bulk.item_url(value,j["host"],kind)
+                            # Cross-host approved PDFs get their own robots check
+                            # before transfer in bulk.work; no request here.
+                            if urlsplit(v).hostname!=j["host"] or robot.can_fetch(bulk.UA,v):relay.links.add(v)
                         except ValueError:pass
             return {"links":sorted(relay.links),"status":"complete" if child.returncode==0 else "partial" if relay.links else "failed","detail":summary}
