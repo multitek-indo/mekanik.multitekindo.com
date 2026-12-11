@@ -100,7 +100,7 @@ def _tick():
             return preflight(root,row)
         except subprocess.TimeoutExpired as exc:
             return "pdfinfo timeout: "+str(exc)[:1600]
-        except ValueError as exc:
+        except (ValueError,FileNotFoundError) as exc:
             return str(exc)
 
     job = inc.state()
@@ -183,8 +183,12 @@ def _tick():
         if (now-previous["since"]<STABLE_SECONDS or rel in rejected
             or retrying.get(rel,{}).get("retry_at",0)>now or len(selected)>=BATCH_SIZE):
             continue
-        f=m.safe_path(root,rel)
-        if now-f.stat().st_mtime<STABLE_SECONDS:
+        try:
+            f=m.safe_path(root,rel)
+            if now-f.stat().st_mtime<STABLE_SECONDS:
+                continue
+        except (ValueError,FileNotFoundError):
+            observed.pop(rel,None)
             continue
         reason=check(row)
         if reason:
