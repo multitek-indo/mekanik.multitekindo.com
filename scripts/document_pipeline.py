@@ -192,12 +192,15 @@ def replace_source(key,rel,original_sha,original_sig,candidate=None):
         target=path_for(rel)
         if not target.exists() or health.sig(target)!=original_sig or health.digest(target)!=original_sha:
             raise Busy("Source changed; rescan")
+        if keep_requested(rel,original_sha,original_sig):
+            raise Busy("Administrator chose to retain original")
         old=target.stat()
         backup_original(key,target,original_sha)
         row=STATE["records"][key]
         row["backup"]=True;save()
         if candidate is None:
             if health.sig(target)!=original_sig or health.digest(target)!=original_sha:raise Busy("Source changed")
+            if keep_requested(rel,original_sha,original_sig):raise Busy("Administrator chose to retain original")
             target.unlink();syncdir(target.parent)
             mark(key,rel,"QUARANTINED",row["reason"],backup=True)
         else:
@@ -211,6 +214,7 @@ def replace_source(key,rel,original_sha,original_sig,candidate=None):
                 os.chown(tmp,old.st_uid if old.st_uid!=pwd.getpwnam("mekanik").pw_uid else 0,old.st_gid)
                 tmp.chmod(0o640);subprocess.run(["setfacl","-m","u:mekanik:r--",str(tmp)],check=True)
                 if health.sig(target)!=original_sig or health.digest(target)!=original_sha:raise Busy("Source changed")
+                if keep_requested(rel,original_sha,original_sig):raise Busy("Administrator chose to retain original")
                 os.replace(tmp,target);syncdir(target.parent)
                 mark(key,rel,"REPLACED","Validated normalized/redownloaded copy; original archived",backup=True,replacement_sha=sha)
             finally:tmp.unlink(missing_ok=True)
@@ -251,6 +255,14 @@ def redownload(rel,folder,run,cfg):
     out=folder/"redownload.pdf";fetch(url,out,run,host)
     return health.normalize(out,folder,run)[0]
 
+def keep_requested(rel,sha,signature):
+    """Honor the legacy failure-review decision for the current fingerprint."""
+    decisions=read(DB/"auto-index-state.json",{}).get("decisions",{})
+    for digest in (sha,None):
+        key=hashlib.sha256(json.dumps([rel,[digest,signature]],ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
+        if decisions.get(key,{}).get("action")=="keep":return True
+    return False
+
 def process_local(cfg):
     scan=read(DATA/"inventory/maintenance-scan.json",{"documents":[]})
     held=read(DB/"auto-index-state.json",{}).get("rejected",{})
@@ -266,6 +278,9 @@ def process_local(cfg):
             sha=health.digest(src)
             if r.get("sha256") and r["sha256"]!=sha:continue
             key=ident(rel,sha);old=STATE["records"].get(key,{})
+            if keep_requested(rel,sha,r["signature"]):
+                if old.get("status")!="KEPT":mark(key,rel,"KEPT","Administrator chose to retain original",sha=sha,signature=r["signature"])
+                continue
             if old.get("status") in ("QUARANTINED","REPLACED","RESTORED","REVIEW","PERMISSION","VALID","ARCHIVED") or old.get("due",0)>time.time():continue
             if entry.get("reason","").startswith("HOLD:"):
                 mark(key,rel,"PERMISSION",entry["reason"]);continue
@@ -529,8 +544,19 @@ def import_hikari():
             if health.inspect(checked,tool)!=int(row["PAGES"]) or health.check(checked,tool).returncode:
                 raise ValueError("Candidate failed revalidation")
             backup_original(key,original,row["ORIGINAL_SHA"])
-            status=publish_new(rel,checked)
-            mark(key,rel,status,"Prior full-page audit + hash/structure revalidation",backup=True,sha=row["ORIGINAL_SHA"],origin="download",url=src["URL"],source_id="hikari")
+            try:
+                status=publish_new(rel,checked)
+            except Busy as exc:
+                if str(exc) not in ("Destination conflict; review required","Baseline path protected","Indexed or processed path protected"):
+                    raise
+                # A conflict is document-specific, not a reason to block other imports.
+                dst=VAULT/"candidates"/(key+".pdf")
+                candidate_sha=health.digest(checked)
+                if not dst.exists():copy_checked(checked,dst,candidate_sha)
+                if health.digest(dst)!=candidate_sha:raise RuntimeError("Audit candidate archive conflict")
+                mark(key,rel,"REVIEW","Validated candidate; destination already protected or occupied",backup=True,sha=row["ORIGINAL_SHA"],candidate=True,candidate_sha=candidate_sha,origin="download",url=src["URL"],source_id="hikari")
+            else:
+                mark(key,rel,status,"Prior full-page audit + hash/structure revalidation",backup=True,sha=row["ORIGINAL_SHA"],origin="download",url=src["URL"],source_id="hikari")
             source["seen"][src["URL"]]=key;save()
     STATE["hikari_import_complete"]=True
     save()
