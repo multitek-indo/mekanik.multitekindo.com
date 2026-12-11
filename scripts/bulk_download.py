@@ -70,14 +70,14 @@ def public(state):
     return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[]))}
             for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
-def enqueue(j,value,kind,depth):
+def enqueue(j,value,kind,depth,name="",model=""):
     try:value=url(value,j["host"])
     except (ValueError,TypeError):return
     if value in j["seen"] or any(x["url"]==value for x in j["queue"]):return
     if len(j["queue"])>=MAX_QUEUE or len(j["seen"])>=MAX_PAGES+MAX_FILES+20:
         j["limited"]=True;return
     if kind=="page" and depth>MAX_DEPTH:return
-    j["queue"].append({"url":value,"kind":kind,"depth":depth,"tries":0})
+    j["queue"].append({"url":value,"kind":kind,"depth":depth,"tries":0,"name":name[:200],"model":model[:160]})
 
 def submit(p):
     jobs=p.STATE.setdefault("bulk_jobs",{})
@@ -162,10 +162,10 @@ class Links(HTMLParser):
         value=urljoin(self.base,a["href"])
         path=urlsplit(value).path.lower()
         if path.endswith(".pdf") or (a.get("download") or "").lower().endswith(".pdf") or (a.get("type") or "").lower()=="application/pdf":
-            self.links.append((value,"direct"))
-        elif path.endswith(".xml"):self.links.append((value,"sitemap"))
+            self.links.append((value,"direct",a.get("download") or ""))
+        elif path.endswith(".xml"):self.links.append((value,"sitemap",""))
         elif not re.search(r"\.(zip|rar|7z|exe|bin|jpg|jpeg|png|gif|webp|css|js|svg|mp4|mp3|docx?|xlsx?)$",path) and not re.search(r"/(login|logout|signin|signout|register|cart|checkout|account)(/|$)",path):
-            self.links.append((value,"page"))
+            self.links.append((value,"page",""))
 
 def discover(j,item,source,ctype,robot):
     value=item["url"];kind=item["kind"]
@@ -185,8 +185,9 @@ def discover(j,item,source,ctype,robot):
     elif ctype in ("text/html","application/xhtml+xml") or source.read_bytes()[:200].lstrip().lower().startswith((b"<!doctype html",b"<html")):
         j["method"]="HTML_CRAWL"
         parser=Links(value);parser.feed(source.read_text(errors="replace"))
-        for link,k in sorted(parser.links,key=lambda x:{"direct":0,"sitemap":1,"page":2}[x[1]]):
-            enqueue(j,link,k,item["depth"]+1)
+        model=unquote(Path(urlsplit(value).path.rstrip("/")).name or "CATALOG")
+        for link,k,name in sorted(parser.links,key=lambda x:{"direct":0,"sitemap":1,"page":2}[x[1]]):
+            enqueue(j,link,k,item["depth"]+1,name,model)
         # Sitemap is an additional discovery method, only same-host and robots-allowed.
         if item["kind"]=="seed":
             for sm in robot.site_maps() or ["https://"+j["host"]+"/sitemap.xml"]:
@@ -228,9 +229,9 @@ def work(p):
             with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
             if is_pdf or ctype=="application/pdf":
                 j["method"]="DIRECT_CURL"
-                name=p.clean_name(unquote(Path(urlsplit(value).path).name))
+                name=p.clean_name(item.get("name") or unquote(Path(urlsplit(value).path).name))
                 if not name.lower().endswith(".pdf"):name+=".pdf"
-                model=p.clean_name(unquote(Path(urlsplit(value).path).parent.name or "CATALOG"))
+                model=p.clean_name(item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG"))
                 rel=j["brand"]+"/"+model+"/"+name
                 sha=p.health.digest(source);key=p.ident(rel,sha)
                 try:
