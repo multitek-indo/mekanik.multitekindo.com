@@ -49,9 +49,14 @@ def tick():
     now = time.time()
     job = inc.state()
     status = job["status"]
+    root = m.root_path(os.environ.get("MTK_MANUAL_ROOT"))
     if status in ("queued", "building", "publish_requested"):
         return
     if status == "ready":
+        for row in job["documents"]:
+            reason = preflight(root, row)
+            if reason:
+                raise ValueError("Auto publication paused: "+row["path"]+": "+reason)
         settings = workflow.settings(inc.a.LIVE)
         if not settings["can_publish"]:
             raise ValueError("Auto index paused: saved access policy required")
@@ -62,7 +67,8 @@ def tick():
     if status not in ("idle", "published", "failed", "discarded"):
         return
 
-    root = m.root_path(os.environ.get("MTK_MANUAL_ROOT"))
+    if not workflow.settings(inc.a.LIVE)["can_publish"]:
+        raise ValueError("Auto index paused: saved access policy required")
     rows = workflow.pending_candidates()
     by_path = {r["path"]:r for r in rows}
     observed = {k:v for k,v in observed.items() if k in by_path}
