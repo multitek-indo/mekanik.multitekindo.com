@@ -26,6 +26,7 @@ from urllib.parse import urlsplit,urljoin
 from urllib.robotparser import RobotFileParser
 import xml.etree.ElementTree as ET
 import document_health as health
+import bulk_download as bulk
 
 MOUNT=Path("/home/office.multititekindo.com")
 ROOT=MOUNT/"port3/MANUAL BOOK"
@@ -78,7 +79,7 @@ def save():
             for r in rows[:2000]]
     atomic(CONTROL/"status.json",{"schema":1,"updated":time.time(),"counts":counts,"rows":public,
            "sources":[{"id":k,"status":v.get("status","idle"),"remaining":len(v.get("queue",[])),"error":v.get("error","")} for k,v in STATE["sources"].items()],
-           "error":STATE.get("error","")},0o640,grp.getgrnam("mekanik").gr_gid)
+           "bulk_jobs":bulk.public(STATE),"bulk_error":STATE.get("bulk_error",""),"error":STATE.get("error","")},0o640,grp.getgrnam("mekanik").gr_gid)
 
 def mark(key,rel,status,reason="",**kw):
     row=STATE["records"].setdefault(key,{"id":key,"path":rel,"attempts":0})
@@ -487,7 +488,7 @@ def expire_exports():
 
 def request_one():
     directory=CONTROL/"requests"
-    for path in sorted(directory.iterdir())[:20]:
+    for path in sorted(p for p in directory.iterdir() if ID.fullmatch(p.stem) and p.suffix==".json")[:20]:
         if not ID.fullmatch(path.stem) or path.suffix!=".json":continue
         try:
             fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -593,11 +594,13 @@ def main():
             else:
                 expire_exports()
                 request_one()
+                bulk.submit(__import__("sys").modules[__name__])
                 if cfg.get("import_hikari_audit") is True and not STATE.get("hikari_import_complete"):
                     import_hikari()
                 process_local(cfg)
                 process_archived(cfg)
                 process_sources(cfg)
+                bulk.work(__import__("sys").modules[__name__])
         except (Busy,subprocess.SubprocessError,OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
             STATE["error"]=str(exc)[:500];save();print("PIPELINE PAUSED:",exc,flush=True)
             return 1
