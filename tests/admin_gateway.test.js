@@ -29,6 +29,9 @@ test("Admin gateway disabled by default and denies forged identity header",async
   assert.equal((await fetch(base+"/admin/api/auto-index/review",{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:'{"action":"original","id":"'+ "a".repeat(64)+'","confirmed":true}'})).status,403);
   assert.equal((await fetch(base+"/admin/api/auto-index/review",{headers:{"host":"mekanik.multitekindo.com"}})).status,405);
   assert.equal((await fetch(base+"/admin/api/auto-index/review?path=x",{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,404);
+  assert.equal((await fetch(base+"/admin/api/document-pipeline?path=x",{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,404);
+  assert.equal((await fetch(base+"/admin/api/document-pipeline",{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:'{"action":"list"}'})).status,403);
+  assert.equal((await fetch(base+"/admin/api/document-pipeline",{headers:{"host":"mekanik.multitekindo.com"}})).status,405);
   for(const p of ["approve","publish","discard"])assert.equal((await fetch(base+"/admin/api/incremental/"+p,{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,403);
   for(const p of ["search","save","revoke"])assert.equal((await fetch(base+"/admin/api/review/"+p,{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,403);
   assert.equal((await fetch(base+"/admin/api/password",{method:"POST",headers:{"host":"mekanik.multitekindo.com","content-type":"application/json"},body:"{}"})).status,403);
