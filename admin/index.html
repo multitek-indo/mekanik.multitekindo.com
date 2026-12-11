@@ -486,7 +486,7 @@ async function bulkAction(action,id){
 }
 $("bulk-url").addEventListener("change",()=>{
  if($("bulk-brand").value)return;
- try{const host=new URL($("bulk-url").value).hostname.replace(/^www\./,"");$("bulk-brand").value=host.split(".")[0].toUpperCase().slice(0,60);}catch{}
+ try{const host=new URL($("bulk-url").value).hostname.replace(/^www\./,"");$("bulk-brand").value=(host==="en.chinahikari.com"?"HIKARI":host==="en.shanggong-zj.com"?"SHANGGONG":host.split(".").slice(-2,-1)[0]||host).toUpperCase().slice(0,60);}catch{}
 });
 $("bulk-form").addEventListener("submit",async e=>{
  e.preventDefault();if(bulkSending||!$("bulk-confirm").checked)return;
