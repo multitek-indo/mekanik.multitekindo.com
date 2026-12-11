@@ -294,6 +294,11 @@ def process_local(cfg):
                         except health.Hold as redownload_error:
                             candidate=None
                             reason+="; redownload: "+str(redownload_error)
+                        except Busy as remote_error:
+                            if any(x in str(remote_error) for x in ("HTTP 401","HTTP 403","HTTP 429","robots.txt disallows","Non-public host")):
+                                mark(key,rel,"REVIEW",str(remote_error),attempts=attempt);return True
+                            candidate=None
+                            reason+="; redownload: "+str(remote_error)
                         if candidate is not None:
                             replace_source(key,rel,sha,r["signature"],candidate)
                         elif attempt>=RETRIES:
@@ -352,6 +357,9 @@ def process_sources(cfg):
         sid=conf["id"];brand=clean_name(conf["brand"]);host=conf["host"]
         if not re.fullmatch(r"[a-z0-9_-]{1,50}",sid) or brand!=conf["brand"] or brand.casefold() in BLOCKED:raise ValueError("Invalid source configuration")
         source=STATE["sources"].setdefault(sid,{"queue":[],"seen":{},"next":0})
+        if source.get("blocked") and source.get("resume_token")==conf.get("resume_token"):continue
+        if source.get("blocked"):
+            source.update(blocked=False,failures=0,due=0)
         if source.get("due",0)>time.time():continue
         try:
             with scratch() as (folder,run,_):
@@ -382,7 +390,7 @@ def process_sources(cfg):
                     html=folder/"product.html";fetch(url,html,run,host,5_000_000)
                     parser=Links(url,host);parser.feed(html.read_text(errors="replace"))
                     model=clean_name(urlsplit(url).path.rstrip("/").split("/")[-1].upper())
-                    if len(parser.links)>100:raise Busy("PDF link limit")
+                    if len(parser.links)>100 or len(queue)+len(parser.links)>2000:raise Busy("PDF link or queue limit")
                     queue.extend({"type":"pdf","url":u,"model":model,"name":name} for u,name in parser.links.items() if u not in source["seen"])
                 elif url not in source["seen"]:
                     name=item["name"]
@@ -405,7 +413,7 @@ def process_sources(cfg):
             # Explicit access refusals pause immediately; transient failures back off.
             blocked=any(x in str(exc) for x in ("HTTP 401","HTTP 403","HTTP 429","robots.txt disallows","Non-public host"))
             paused=blocked or count>=3
-            source.update(status="paused" if paused else "retry",error=str(exc)[:300],failures=count,
+            source.update(status="paused" if paused else "retry",error=str(exc)[:300],failures=count,blocked=blocked,resume_token=conf.get("resume_token"),
                           due=time.time()+(86400 if paused else 300*count))
             save();return True
     return False
@@ -540,6 +548,7 @@ def main():
     if VAULT.stat().st_dev!=ROOT.stat().st_dev or shutil.disk_usage(VAULT).free<2*1024**3:raise RuntimeError("Storage unavailable")
     if CONFIG.is_symlink() or CONFIG.stat().st_uid!=0 or CONFIG.stat().st_mode&0o022:raise RuntimeError("Unsafe configuration")
     cfg=read(CONFIG)
+    if cfg.get("schema")!=1 or not isinstance(cfg.get("sources",[]),list) or len(cfg.get("sources",[]))>20 or not isinstance(cfg.get("redownload",{}),dict):raise RuntimeError("Invalid configuration")
     with (VAULT/".lock").open("a+b") as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:return
