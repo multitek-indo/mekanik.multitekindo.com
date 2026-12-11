@@ -1,0 +1,75 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.robotparser import RobotFileParser
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+import bulk_download as b
+import document_pipeline_admin as admin
+
+class BulkTests(unittest.TestCase):
+    def test_strict_public_url_and_request(self):
+        for value in ("http://example.org/a","https://localhost/a","https://127.0.0.1/a","https://169.254.169.254/a","https://example.org:443/a","https://a:b@example.org/a","https://example.org/a?token=x","https://example.org/a#x","https://example.org/%2e%2e/a","https://foo.local/a","https://example.org/%0a"):
+            with self.subTest(value=value),self.assertRaises(ValueError):b.url(value)
+        self.assertEqual(b.url("https://example.org/a%20b.pdf"),"https://example.org/a%20b.pdf")
+        with self.assertRaises(ValueError):b.url("https://other.org/a","example.org")
+        req={"action":"bulk_create","url":"https://example.org/download","brand":"Hikari","mode":"auto","confirmed":True}
+        self.assertEqual(b.request(req)["brand"],"HIKARI")
+        for bad in ({**req,"confirmed":False},{**req,"brand":"../escape"},{**req,"command":"httrack"}):
+            with self.assertRaises(ValueError):b.request(bad)
+
+    def test_pinned_curl_and_no_fallback_after_denial(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(b.time,"sleep"):
+            target=Path(d)/"response"
+            def run(args,timeout):
+                self.assertIn("--globoff",args);self.assertIn("--disable",args);self.assertIn("--ipv4",args)
+                self.assertIn("example.org:443:8.8.8.8",args);self.assertNotIn("-L",args)
+                target.write_bytes(b"%PDF-1.4")
+                return SimpleNamespace(returncode=0,stdout=b"200\napplication/pdf")
+            with patch.object(b.socket,"getaddrinfo",return_value=[(None,None,None,None,("8.8.8.8",443))]):
+                self.assertEqual(b.raw("https://example.org/a.pdf","example.org",target,run,1000),"application/pdf")
+                calls=[]
+                def deny(args,t):
+                    calls.append(args)
+                    return SimpleNamespace(returncode=92,stdout=b"403\ntext/html")
+                with self.assertRaises(b.Refusal):b.raw("https://example.org/a.pdf","example.org",target,deny,1000)
+                self.assertEqual(len(calls),1)
+            with patch.object(b.socket,"getaddrinfo",return_value=[(None,None,None,None,("10.1.2.3",443))]):
+                with self.assertRaises(b.Refusal):b.raw("https://example.org/a.pdf","example.org",target,lambda *a:self.fail("network reached"),1000)
+
+    def test_discovery_and_bounds(self):
+        j={"host":"example.org","seen":[],"queue":[],"sitemaps":0}
+        r=RobotFileParser();r.parse([])
+        with tempfile.TemporaryDirectory() as d:
+            f=Path(d)/"page";f.write_text('<html><a href="/docs/a.pdf">a</a><a href="https://else.org/b.pdf">b</a><a href="/login">login</a><a href="/catalog">catalog</a></html>')
+            b.discover(j,{"url":"https://example.org/download","kind":"seed","depth":0},f,"text/html",r)
+            self.assertEqual({x["url"] for x in j["queue"]},{"https://example.org/docs/a.pdf","https://example.org/catalog","https://example.org/sitemap.xml"})
+            f.write_text('<!DOCTYPE x [<!ENTITY a "x">]><urlset/>')
+            with self.assertRaises(b.Refusal):
+                b.discover(j,{"url":"https://example.org/sitemap.xml","kind":"sitemap","depth":0},f,"application/xml",r)
+            b.enqueue(j,"https://example.org/deep","page",4)
+            self.assertNotIn("https://example.org/deep",[x["url"] for x in j["queue"]])
+
+    def test_admin_spool_and_job_controls(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(admin,"CONTROL",Path(d)):
+            root=Path(d);(root/"requests").mkdir()
+            (root/"status.json").write_text(json.dumps({"schema":1,"bulk_jobs":[]}))
+            p=SimpleNamespace(CONTROL=root,STATE={},save=lambda:None)
+            result=admin.handle({"action":"bulk_create","url":"https://example.org/manuals","brand":"Hikari","mode":"auto","confirmed":True})
+            ident=result["id"]
+            b.submit(p)
+            j=p.STATE["bulk_jobs"][ident]
+            self.assertEqual(j["status"],"queued")
+            self.assertEqual(j["queue"][0]["kind"],"seed")
+            admin.handle({"action":"bulk_pause","id":ident,"confirmed":True});b.submit(p)
+            self.assertEqual(j["status"],"paused")
+            j["blocked"]=True
+            admin.handle({"action":"bulk_resume","id":ident,"confirmed":True});b.submit(p)
+            self.assertEqual(j["status"],"paused")
+            admin.handle({"action":"bulk_cancel","id":ident,"confirmed":True});b.submit(p)
+            self.assertEqual(j["status"],"cancelled")
+            self.assertEqual(j["queue"],[])
