@@ -1,0 +1,27 @@
+[Unit]
+Description=Multitek automatic document recovery and registered-source downloader
+ConditionPathIsMountPoint=/home/office.multititekindo.com
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/home/office.multititekindo.com
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -E -s /usr/local/libexec/multitek-document-pipeline/document_pipeline.py
+TimeoutStartSec=30min
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=80%
+MemoryMax=1G
+TasksMax=32
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths="/home/office.multititekindo.com/port3/MANUAL BOOK" /home/office.multititekindo.com/document-pipeline-private /home/office.multititekindo.com/mechanic-hub-data/database /var/lib/multitek-document-pipeline
