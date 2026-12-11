@@ -45,7 +45,7 @@ def url(value,host=None):
         raise ValueError("Only public HTTPS hostnames, without ports, credentials, fragments or query strings")
     if u.hostname.rsplit(".",1)[-1] in BLOCKED or (host and u.hostname!=host):
         raise ValueError("Host outside approved public scope")
-    if any(x in {".",".."} for x in unquote(u.path).split("/")) or re.search(r"[\x00-\x20\x7f\\]",unquote(u.path)):
+    if any(x in {".",".."} for x in unquote(u.path).split("/")) or re.search(r"[\x00-\x1f\x7f\\]",unquote(u.path)):
         raise ValueError("Unsafe URL path")
     return u.geturl()
 
@@ -97,7 +97,7 @@ def submit(p):
                 if set(req)!={"action","id","url","brand","mode"} or req["mode"] not in ("auto","direct"):raise ValueError("Invalid request")
                 seed=url(req["url"]);brand=clean_brand(req["brand"])
                 if ident not in jobs:
-                    if len(jobs)>=MAX_JOBS or sum(j["status"] not in TERMINAL for j in jobs.values())>=MAX_ACTIVE:raise ValueError("Job limit; cancel completed/paused work or archive history via administrator")
+                    if len(jobs)>=MAX_JOBS or sum(j["status"] not in TERMINAL for j in jobs.values())>=MAX_ACTIVE:raise ValueError("Job limit; cancel paused jobs or archive history via server administrator")
                     if any(j["url"]==seed and j["brand"]==brand and j["status"] not in TERMINAL for j in jobs.values()):raise ValueError("Job already exists")
                     u=urlsplit(seed)
                     j={"id":ident,"url":seed,"host":u.hostname,"brand":brand,"mode":req["mode"],"status":"queued","method":"pending","queue":[],"seen":[],"pages":0,"files":0,"imported":0,"duplicate":0,"review":0,"failed":0,"bytes":0,"updated":time.time(),"error":"","sitemaps":0,"due":0}
@@ -172,8 +172,8 @@ def discover(j,item,source,ctype,robot):
     if kind=="direct":raise Refusal("Expected PDF; received other content")
     if item["kind"]=="sitemap" or urlsplit(value).path.lower().endswith(".xml") or ctype in ("application/xml","text/xml"):
         if j["sitemaps"]>=8:j["limited"]=True;return
-        data=source.read_bytes()
-        if re.search(br"<!DOCTYPE|<!ENTITY",data,re.I):raise Refusal("Unsafe XML declarations")
+        data=source.read_text(encoding="utf-8-sig")
+        if re.search(r"<!DOCTYPE|<!ENTITY",data,re.I):raise Refusal("Unsafe XML declarations")
         root=ET.fromstring(data);typ=root.tag.split("}")[-1]
         if typ not in ("urlset","sitemapindex"):raise Refusal("Unsupported sitemap format")
         j["method"]="SITEMAP";j["sitemaps"]+=1
