@@ -43,6 +43,13 @@ def lock(path):
             raise ValueError("Another indexing operation is active")
         yield
 
+@contextmanager
+def policy_lock():
+    # Serialize saved-rule edits and live publication across processes.
+    with a.LIVE.with_name(".document-policy.lock").open("a+b") as f:
+        fcntl.flock(f,fcntl.LOCK_EX)
+        yield
+
 def ready_base():
     if a.WORK.exists() or not a.STAGE.is_file() or not a.ready_report()[0]:
         raise ValueError("Full OCR must finish before incremental indexing")
@@ -140,7 +147,7 @@ def assert_source(root,row,hash_check=True):
 def checked_source(s,root,row):
     try:
         return assert_source(root,row)
-    except (OSError,ValueError):
+    except (FileNotFoundError,ValueError):
         s["failed_document"]=row["path"]
         raise
 
@@ -149,8 +156,12 @@ def document_pages(s,row,file):
     # isolation. Infrastructure/SQLite failures remain batch-level failures.
     try:
         yield from m.extract(file,True,LANG)
-    except (ValueError,subprocess.SubprocessError):
+    except (ValueError,subprocess.SubprocessError) as exc:
         s["failed_document"]=row["path"]
+        stderr=getattr(exc,"stderr",None)
+        if isinstance(stderr,bytes):
+            stderr=stderr.decode("utf-8",errors="replace")
+        s["error_detail"]=(str(exc)+("\n"+stderr if isinstance(stderr,str) else ""))[:2000]
         raise
 
 def build(s,root):
@@ -163,6 +174,7 @@ def build(s,root):
     sig=list(m.signature(a.LIVE.stat()))
     stage.unlink(missing_ok=True)
     s.pop("failed_document",None)
+    s.pop("error_detail",None)
     s.update(status="building",completed=0,base_signature=sig)
     write(s)
     a.copy_snapshot(a.LIVE,stage)
@@ -219,12 +231,20 @@ def publish(s,root):
         checked_source(s,root,row)
     if any(Path(str(a.LIVE)+x).exists() for x in ("-wal","-shm","-journal")):
         raise ValueError("Live SQLite sidecar exists")
-    require_classification(stage,s["batch"])
-    backup=a.backup_live()
-    s["backup"]=backup;write(s)
-    a.copy_snapshot(stage,a.LIVE)
-    s["status"]="published";write(s)
-    stage.unlink(missing_ok=True)
+    with policy_lock():
+        if s.get("policy_token"):
+            import admin_workflow as workflow
+            current=workflow.policy_settings(a.LIVE)
+            if not current["can_publish"] or current["token"]!=s["policy_token"]:
+                s["status"]="ready"
+                write(s)
+                return
+        require_classification(stage,s["batch"])
+        backup=a.backup_live()
+        s["backup"]=backup;write(s)
+        a.copy_snapshot(stage,a.LIVE)
+        s["status"]="published";write(s)
+        stage.unlink(missing_ok=True)
 
 def run():
     os.umask(0o077)
