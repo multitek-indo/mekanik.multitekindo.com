@@ -98,6 +98,23 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaises(OSError):p.copy_checked(self.source/"A/link.pdf",self.root/"bad.pdf")
         self.assertEqual(f.read_bytes(),b"fixture")
 
+    def test_quarantine_preserves_original_and_refuses_changed_or_indexed_file(self):
+        (self.source/"A").mkdir()
+        vault=self.root/"vault";vault.mkdir();(vault/"originals").mkdir();(vault/"incoming").mkdir()
+        f=self.source/"A/new.pdf";f.write_bytes(b"%PDF-1.7 fixture")
+        sha=h.digest(f);signature=h.sig(f);key=p.ident("A/new.pdf",sha)
+        state={"records":{key:{"id":key,"path":"A/new.pdf","status":"QUARANTINE_PENDING","reason":"broken","sha":sha}},"sources":{}}
+        with patch.multiple(p,VAULT=vault,STATE=state),patch.object(p,"save"):
+            with self.assertRaises(p.Busy):
+                p.replace_source(key,"A/new.pdf",sha,[0,"0","0","0"])
+            self.assertTrue(f.exists())
+            p.replace_source(key,"A/new.pdf",sha,signature)
+            self.assertFalse(f.exists())
+            self.assertEqual(h.digest(vault/"originals"/(key+".pdf")),sha)
+            self.assertEqual(state["records"][key]["status"],"QUARANTINED")
+            with self.assertRaises(p.Busy):
+                p.replace_source(key,"A/published.pdf",sha,signature)
+
     def test_registered_source_scope(self):
         self.assertEqual(p.registered_url("https://example.org/a.pdf").hostname,"example.org")
         for u in ("http://example.org","https://a:b@example.org","https://example.org:22/a","https://example.org/a#x"):
