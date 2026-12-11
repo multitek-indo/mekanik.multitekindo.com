@@ -66,8 +66,8 @@ def handle(action,data):
             row=c.execute("SELECT kind FROM blocks WHERE actor=?",(actor,)).fetchone()
             if not row:raise ValueError("Laporan tidak ditemukan")
             c.execute("UPDATE blocks SET until=? WHERE actor=?",(now,actor))
-            if row["kind"]=="ip":c.execute("DELETE FROM attempts WHERE ip=?",(actor,))
-            elif row["kind"]=="browser":c.execute("DELETE FROM attempts WHERE browser=?",(actor,))
+            if row["kind"]=="ip":c.execute("UPDATE attempts SET ip=\'\' WHERE ip=?",(actor,))
+            elif row["kind"]=="browser":c.execute("UPDATE attempts SET browser=\'\' WHERE browser=?",(actor,))
             else:c.execute("DELETE FROM identities WHERE actor=?",(actor,))
             return {"ok":True}
         if action=="donation":
