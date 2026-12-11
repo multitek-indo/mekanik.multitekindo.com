@@ -293,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Referrer-Policy","no-referrer")
-        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if challenge:
             self.send_header("WWW-Authenticate",'Basic realm="Multitek Admin", charset="UTF-8"')
         self.end_headers()
@@ -336,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!="http://"+self.headers.get("Host","") or self.headers.get("X-MTK-Admin")!="1" or self.headers.get("Content-Type")!="application/json":
             self.send_json(403,{"error":"Invalid request origin"})
             return
-        if self.path in tuple("/api/jobs/"+x for x in ("list","manage","unblock","donation")):
+        if self.path in tuple("/api/jobs/"+x for x in ("list","manage","unblock","donation","poster")):
             try:
                 import jobs_admin
                 n=int(self.headers.get("Content-Length","0"))
