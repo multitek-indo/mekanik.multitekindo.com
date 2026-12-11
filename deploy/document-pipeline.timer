@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Multitek automatic document pipeline
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+Unit=multitek-mechanic-document-pipeline.service
+
+[Install]
+WantedBy=timers.target

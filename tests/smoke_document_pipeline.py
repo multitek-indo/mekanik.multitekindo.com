@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Root-only isolated smoke test; no production paths, DB, requests or network."""
+import csv
+import grp
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import sqlite3
+import subprocess
+import tempfile
+
+import document_pipeline as p
+import document_health as h
+
+def pdf():
+    data=b"%PDF-1.4\n"
+    objects=[b"<< /Type /Catalog /Pages 2 0 R >>",b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>"]
+    stream=b"0 0 1 rg 20 20 100 100 re f\n"
+    objects.append(b"<< /Length "+str(len(stream)).encode()+b" >>\nstream\n"+stream+b"endstream")
+    offsets=[0]
+    for n,obj in enumerate(objects,1):
+        offsets.append(len(data));data+=str(n).encode()+b" 0 obj\n"+obj+b"\nendobj\n"
+    start=len(data)
+    data+=b"xref\n0 5\n0000000000 65535 f \n"
+    for off in offsets[1:]:data+=("%010d 00000 n \n"%off).encode()
+    return data+b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n"+str(start).encode()+b"\n%%EOF\n"
+
+def main():
+    assert os.geteuid()==0
+    user=pwd.getpwnam("mekanik")
+    gid=grp.getgrnam("mekanik").gr_gid
+    worker=pwd.getpwnam("mtk-docworker")
+    assert worker.pw_uid not in (0,user.pw_uid)
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(prefix="mtk-smoke-",dir="/var/tmp") as d:
+        root=Path(d);os.chown(root,0,gid);root.chmod(0o750)
+        p.ROOT=root/"manuals";p.DATA=root/"data";p.DB=p.DATA/"database";p.VAULT=root/"vault";p.CONTROL=root/"control"
+        for folder in (p.ROOT,p.ROOT/"TEST",p.DATA,p.DB,p.DATA/"inventory",p.VAULT,p.VAULT/"originals",p.VAULT/"candidates",p.VAULT/"incoming",p.CONTROL,p.CONTROL/"requests",p.CONTROL/"exports"):
+            folder.mkdir(mode=0o700)
+        for folder in (p.CONTROL,p.CONTROL/"requests",p.CONTROL/"exports"):
+            os.chown(folder,0,gid);folder.chmod(0o730 if folder.name=="requests" else 0o750)
+        p.STATE={"schema":1,"records":{},"sources":{}}
+        (p.DB/".incremental.lock").touch()
+        (p.DB/".bulk-index.lock").touch()
+        (p.DATA/"inventory/full-approved.json").write_text(json.dumps({"schema":1,"documents":[{"path":"TEST/baseline.pdf","approved":True}]}))
+        (p.DB/"incremental-job.json").write_text('{"status":"idle"}')
+        with sqlite3.connect(p.DB/"manuals.sqlite") as c:
+            c.execute("create table docs(rel text)")
+            c.execute("insert into docs values('TEST/published.pdf')")
+        src=p.ROOT/"TEST/valid.pdf";src.write_bytes(pdf())
+        with p.scratch() as (folder,run,copy):
+            original,sha=copy(src,h.digest(src))
+            assert original.stat().st_uid==worker.pw_uid
+            candidate,pages,kind=h.normalize(original,folder,run)
+            assert candidate==original and pages==1 and kind=="VALID"
+            h.render(original,1,folder/"page.png",run)
+            m=run(["mutool","draw","-F","png","-r","96","-w","1200","-h","1200","-o",str(folder/"alternate.png"),str(original),"1"],30)
+            assert m.returncode==0 and (folder/"alternate.png").is_file(),h.details(m)
+            assert p.publish_new("TEST/imported.pdf",original)=="DUPLICATE"
+        print("REAL QPDF / PDFINFO / POPPLER / MUPDF / DEDUP: PASS",flush=True)
+        rel="TEST/broken.pdf";broken=p.ROOT/rel
+        body=b"%PDF-1.4\ntruncated fixture"
+        broken.write_bytes(body);sha=h.digest(broken);signature=h.sig(broken);key=p.ident(rel,sha)
+        p.mark(key,rel,"QUARANTINE_PENDING","fixture only",sha=sha,signature=signature)
+        decision=hashlib.sha256(json.dumps([rel,[sha,signature]],ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
+        state=p.DB/"auto-index-state.json"
+        state.write_text(json.dumps({"decisions":{decision:{"action":"keep"}}}))
+        try:p.replace_source(key,rel,sha,signature)
+        except p.Busy:pass
+        else:raise AssertionError("Keep bypassed")
+        assert broken.read_bytes()==body
+        state.unlink()
+        p.replace_source(key,rel,sha,signature)
+        assert not broken.exists()
+        assert (p.VAULT/"originals"/(key+".pdf")).read_bytes()==body
+        req=p.CONTROL/"requests"/(key+".json")
+        subprocess.run(["/usr/bin/python3","-c","import sys;from pathlib import Path;Path(sys.argv[1]).write_text(sys.argv[2])",str(req),json.dumps({"id":key,"action":"restore"})],user=user.pw_uid,group=gid,extra_groups=[],check=True)
+        assert p.request_one()
+        assert broken.read_bytes()==body and p.STATE["records"][key]["status"]=="RESTORED"
+        assert (p.VAULT/"originals"/(key+".pdf")).read_bytes()==body
+        print("KEEP / QUARANTINE / ADMIN SPOOL / RESTORE: PASS",flush=True)
+        for protected in ("TEST/baseline.pdf","TEST/published.pdf"):
+            try:
+                with p.index_guard(protected):raise AssertionError("Protected path mutable")
+            except p.Busy:pass
+        print("IMMUTABLE INDEXED PATHS: PASS",flush=True)
+        # Exercise actual import_hikari with two synthetic audit rows:
+        # one conflicting destination must not block the other.
+        p.MOUNT=root
+        work=root/"httrack-recovery/HIKARI";work.mkdir(parents=True)
+        audit=work/"AUDIT-fixture";audit.mkdir();(audit/"candidates").mkdir()
+        download=work/"CURL-fixture";download.mkdir();(download/"pdf").mkdir()
+        (work/"audit-latest").symlink_to(audit);(work/"curl-latest").symlink_to(download)
+        model=p.ROOT/"HIKARI/TEST";model.mkdir(parents=True)
+        occupied=model/"conflict.pdf";occupied.write_bytes(b"%PDF-1.4\nexisting fixture")
+        previous=occupied.read_bytes()
+        pubs=[];audits=[]
+        for name in ("conflict.pdf","valid.pdf"):
+            url="https://example.org/"+name
+            original=download/"pdf"/(hashlib.sha256(url.encode()).hexdigest()[:20]+".pdf")
+            original.write_bytes(("%PDF-1.4\nfixture original "+name).encode())
+            candidate=audit/"candidates"/name;candidate.write_bytes(pdf())
+            sha=h.digest(original)
+            pubs.append({"STATUS":"HOLD_QPDF","MODEL":"TEST","NAME":name,"URL":url,"SHA256":sha})
+            audits.append({"STATUS":"PASS_NORMALIZED","MODEL":"TEST","NAME":name,"PAGES":1,"ORIGINAL_SHA":sha,"CANDIDATE_SHA":h.digest(candidate),"CANDIDATE":str(candidate),"DETAIL":""})
+        for file,rows in ((download/"publication.tsv",pubs),(audit/"report.tsv",audits)):
+            with file.open("w",newline="") as f:
+                writer=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter="\t");writer.writeheader();writer.writerows(rows)
+        p.import_hikari()
+        assert occupied.read_bytes()==previous
+        assert (model/"valid.pdf").read_bytes()==pdf()
+        key=p.ident("HIKARI/TEST/conflict.pdf",pubs[0]["SHA256"])
+        assert p.STATE["records"][key]["status"]=="REVIEW" and p.STATE["records"][key]["candidate"]
+        assert p.STATE["hikari_import_complete"]
+        p.import_hikari()
+        assert len(list(model.glob("*.pdf")))==2
+        print("HIKARI MIGRATION / CONFLICT ISOLATION / IDEMPOTENCE: PASS",flush=True)
+    print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
+
+if __name__=="__main__":main()

@@ -76,3 +76,12 @@ test("Failed-file review offers explicit original download without raw GET route
  assert.match(script,/scrollIntoView/);
  assert.match(script,/auto-report-error"\)\.hidden=!auto\.error/);
 });
+
+test("Document Recovery Center uses record IDs and private exact API",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ assert.match(html,/id="document-pipeline"/);
+ assert.match(script,/api\/document-pipeline/);
+ assert.match(script,/action,id:row\.id,confirmed:true/);
+ assert.match(script,/Restore asli/);
+ assert.match(script,/export_"\+kind/);
+});

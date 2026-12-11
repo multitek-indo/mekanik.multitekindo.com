@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "quarantine_failed": true,
+  "import_hikari_audit": true,
+  "sources": [
+    {
+      "id": "hikari",
+      "brand": "HIKARI",
+      "host": "en.chinahikari.com",
+      "enabled": true,
+      "sitemap": "https://en.chinahikari.com/sitemap.xml",
+      "prefixes": [
+        "/Lockstitch/",
+        "/Speed-Overlock/",
+        "/Overlock/",
+        "/Interlock/",
+        "/Speed-Interlock/",
+        "/Specialized-Sewing/",
+        "/Automatic-Sewing/"
+      ],
+      "interval": 86400,
+      "direct": []
+    }
+  ],
+  "redownload": {}
+}

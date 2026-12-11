@@ -148,3 +148,6 @@ Private status now separates full and incremental staging; recovery log and file
 
 ## v0.8.4 opt-in pre-rendering pilot
 A single low-priority in-process warmer for public covers and page 1, guarded by resource and OCR checks, with a non-evicting background cache budget and private monitoring. Disabled by default. See [Pre-rendering pilot](docs/PRERENDER.md) for current scope, review and rollback. Popularity ordering, admin control buttons and durable cursor remain deferred.
+
+## Document Pipeline rev.4
+See [deployment, recovery, registered downloads and quarantine/restore](docs/DOCUMENT-PIPELINE.md).

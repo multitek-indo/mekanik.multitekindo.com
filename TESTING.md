@@ -35,3 +35,6 @@ Jangan memakai Live Server untuk tes backend. Jangan menguji dengan export/downl
 
 ## Server dan migrasi
 Ikuti [operasi](docs/PRODUCTION-OPERATIONS.md) untuk counts, timers, mount, quick_check, backup, public/local health. Ikuti [migrasi](docs/VPS-MIGRATION.md) untuk restore rehearsal dan hash-rebind live + full-stage. Belum ada hasil end-to-end pada VPS baru. Load smoke lokal hanya pada jam sepi; cek argumen script, ukur p50/p95, error, resource dan dokumen unik; bukan SLA atau benchmark public. OCR coverage bukan akurasi; sampel 30–50 query yang diketahui bila mengevaluasi kualitas, jangan klaim akurasi tanpa bukti.
+
+## Document Pipeline rev.4
+Run all Node/Python suites plus `python3 -m py_compile scripts/document_health.py scripts/document_pipeline.py scripts/document_pipeline_admin.py scripts/auto_index.py scripts/admin_server.py`, `bash -n deploy/install-document-pipeline.sh` and `node --check js/admin_gateway.js`. See docs/DOCUMENT-PIPELINE.md for systemd sandbox, archive/restore, HIKARI migration and browser acceptance tests. No production data in QA.

@@ -381,6 +381,19 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
                 self.send_json(409,{"error":str(e)[:250]})
             return
+        if self.path=="/api/document-pipeline":
+            try:
+                import document_pipeline_admin as pipeline
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=2048:raise ValueError("Invalid request size")
+                data=json.loads(self.rfile.read(n))
+                storage_guard()
+                if isinstance(data,dict) and data.get("action")=="download":
+                    self.send(200,pipeline.download(data),"application/octet-stream",attachment=True)
+                else:self.send_json(200,pipeline.handle(data))
+            except (OSError,ValueError,TypeError,KeyError) as e:
+                self.send_json(409,{"error":str(e)[:500]})
+            return
         if self.path=="/api/auto-index/review":
             try:
                 import auto_index_review
