@@ -23,6 +23,8 @@ UA="MultitekManualCrawler/1.0"
 DISCOVERY=("httrack","wget","scrapy","playwright")
 MODES=("auto","deep","direct","aria2",*DISCOVERY)
 PUBLIC_QUERY={"page","p","offset","limit","size","pagesize","page_size","category","cat","lang","language","model","id","type","search","q","keyword","sort","order","product","productid","group","series","download","file","name","format"}
+TYPICAL_CATALOG={"www.typicalinternational.com","typicalinternational.com"}
+TYPICAL_ASSET="img.typicalinternational.com"
 MAX_JOBS=100
 MAX_ACTIVE=5
 MAX_PAGES=100
@@ -52,9 +54,26 @@ def url(value,host=None):
     if u.query:
         if len(u.query)>500:raise ValueError("Query too long")
         pairs=parse_qsl(u.query,keep_blank_values=True,strict_parsing=True,max_num_fields=12)
-        if not pairs or any(k.lower() not in PUBLIC_QUERY or len(v)>160 or re.search(r"[\x00-\x1f\x7f\\]",v) for k,v in pairs):
-            raise ValueError("Only bounded public catalog query parameters allowed")
+        def allowed(k,v):
+            if len(v)>160 or re.search(r"[\x00-\x1f\x7f\\]",v):return False
+            if k.lower() in PUBLIC_QUERY:return True
+            # Vendor-specific public catalog selectors, not credentials or URL targets.
+            if u.hostname in TYPICAL_CATALOG and u.path.startswith("/ec/do/xagj/") and u.path.endswith(".html"):
+                if k=="_cid_":return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}",v))
+                if k in ("key","usetype"):return bool(re.fullmatch(r"[A-Za-z0-9 _.-]{0,80}",v))
+            return False
+        if not pairs or any(not allowed(k,v) for k,v in pairs):
+            raise ValueError("Parameter URL tidak didukung untuk katalog publik (query) — gunakan URL katalog atau PDF publik")
     return u.geturl()
+
+def item_url(value,host,kind):
+    """Only the reviewed TYPICAL PDF asset host may extend catalog scope."""
+    value=url(value)
+    u=urlsplit(value)
+    if u.hostname==host:return value
+    if host in TYPICAL_CATALOG and kind=="direct" and u.hostname==TYPICAL_ASSET and u.path.startswith("/dwfile/") and u.path.lower().endswith(".pdf") and not u.query:
+        return value
+    raise ValueError("Host outside approved public scope")
 
 def clean_brand(value):
     if not isinstance(value,str) or not BRAND.fullmatch(value) or value!=value.strip() or value.casefold() in BLOCKED:
@@ -78,7 +97,7 @@ def public(state):
             for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
 def enqueue(j,value,kind,depth,name="",model=""):
-    try:value=url(value,j["host"])
+    try:value=item_url(value,j["host"],kind)
     except (ValueError,TypeError):return
     if value in j["seen"] or any(x["url"]==value for x in j["queue"]):return
     if len(j["queue"])>=MAX_QUEUE or len(j["seen"])>=MAX_PAGES+MAX_FILES+20:
@@ -155,11 +174,12 @@ def raw(value,host,target,run,maximum):
     if not stat.S_ISREG(s.st_mode) or not 0<s.st_size<=maximum:raise Retry("Invalid response size/type")
     return ctype.lower().split(";",1)[0]
 
-def robots(j,folder,run):
+def robots(j,folder,run,host=None):
+    host=host or j["host"]
     target=folder/"robots.txt"
     r=RobotFileParser()
     try:
-        raw("https://"+j["host"]+"/robots.txt",j["host"],target,run,500000)
+        raw("https://"+host+"/robots.txt",host,target,run,500000)
     except NotFound:r.parse([])
     else:r.parse(target.read_text(errors="replace").splitlines())
     return r
@@ -244,7 +264,9 @@ def work(p):
     j.update(status="running",updated=time.time());p.save()
     try:
         with p.scratch() as (folder,run,_):
-            r=robots(j,folder,run)
+            value=item_url(value,j["host"],kind)
+            item_host=urlsplit(value).hostname
+            r=robots(j,folder,run,host=item_host) if item_host!=j["host"] else robots(j,folder,run)
             if not r.can_fetch(UA,value):raise Refusal("robots.txt disallows request")
             delay=r.crawl_delay(UA)
             if delay is not None:
@@ -252,7 +274,7 @@ def work(p):
                 time.sleep(max(0,delay-3))
             source=folder/"response.pdf"
             maximum=min(MAX_BYTES-j["bytes"],FILE_BYTES if kind in ("seed","direct") else HTML_BYTES)
-            use_aria=j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and item["tries"]>=1)
+            use_aria=item_host==j["host"] and (j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and item["tries"]>=1))
             if use_aria:
                 import download_adapters as adapters
                 try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
@@ -261,7 +283,7 @@ def work(p):
                 source=result["path"];ctype=result["type"];j["method"]="ARIA2_RANGE" if result.get("range_supported") else "ARIA2_RELAY"
                 j.setdefault("adapter_results",[]).append({"tool":"aria2","status":"complete","links":1,"detail":"Verified remote ranges" if result.get("range_supported") else "Origin has no usable strong ETag/range; full relay"})
             else:
-                ctype=raw(value,j["host"],source,run,maximum)
+                ctype=raw(value,item_host,source,run,maximum)
                 j["bytes"]+=source.stat().st_size
             with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
             if is_pdf or ctype=="application/pdf":
