@@ -1,4 +1,6 @@
-# Admin Center saved-rule publishing (v1.0.0)
+# Admin Center saved-rule publishing (v1.0.0 manual mode)
+
+> **Auto Index rev.3:** for automated mode see [AUTO-INDEX.md](AUTO-INDEX.md). The instructions below describe manual mode only (MTK_AUTO_INDEX=0); do not click approval/publish when automatic mode is active.
 
 > Rev.1 workflow remains in rev.2. Sidebar and recovery features: [Admin rev.2](ADMIN-RECOVERY.md). For deployment/operation follow [production guide](PRODUCTION-OPERATIONS.md); historical deployment instructions apply only to the original rev.1 code change.
 

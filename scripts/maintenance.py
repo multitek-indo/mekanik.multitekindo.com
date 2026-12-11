@@ -76,6 +76,7 @@ def scan(root,manifest,live,stage,work,output):
     counts={"new":0,"changed":0,"missing":0,"invalid":0}
     for rel in m.candidates(root):
         seen.add(rel)
+        sig=None
         try:
             file=m.safe_path(root,rel)
             sig=m.signature(file.stat())
@@ -92,9 +93,9 @@ def scan(root,manifest,live,stage,work,output):
             if m.signature(file.stat())!=sig:
                 raise ValueError("File changed during scan")
             entry={"path":rel,"sha256":sha,"signature":list(sig),"approved":False,"status":kind}
-        except (OSError,ValueError):
+        except (OSError,ValueError) as exc:
             kind="invalid"
-            entry={"path":rel,"sha256":None,"approved":False,"status":kind}
+            entry={"path":rel,"sha256":None,"signature":list(sig) if sig else None,"approved":False,"status":kind,"error":str(exc)[:2000]}
         counts[kind]+=1
         pending.append(entry)
     for rel in sorted(set(approved)-seen):

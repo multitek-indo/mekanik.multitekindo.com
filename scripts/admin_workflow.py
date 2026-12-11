@@ -76,6 +76,7 @@ def publish_saved(payload):
                 raise ValueError("Data dokumen berubah saat pemeriksaan. Coba lagi setelah ditinjau.")
             access.save(path,updated)
         inc.require_classification(stage,s["batch"])
+        s["policy_token"]=current["token"]
         s["status"]="publish_requested"
         inc.write(s)
         return s

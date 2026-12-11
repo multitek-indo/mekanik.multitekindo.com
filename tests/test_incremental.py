@@ -47,7 +47,18 @@ class IncrementalTests(unittest.TestCase):
                     i.request("publish",{"batch":job["batch"],"confirmed":True})
                 import restricted_access as access
                 access.handle(live,data/"missing-stage",data/"missing-work","classify",{"keywords":["sample"],"confirmed":True})
-                i.request("publish",{"batch":job["batch"],"confirmed":True})
+                import admin_workflow as workflow
+                def publish_saved():
+                    return workflow.publish_saved({"batch":job["batch"],"confirmed":True,
+                        "use_saved_policy":True,"policy_token":workflow.settings(live)["token"]})
+                publish_saved()
+                # Simulate an admin saving new keywords after classification.
+                access.handle(live,data/"missing-stage",data/"missing-work","classify",
+                              {"keywords":["sample","another"],"confirmed":True})
+                i.run()
+                self.assertEqual(i.state()["status"],"ready")
+                self.assertEqual(a.db_status(live)["documents"],1)
+                publish_saved()
                 i.run()
                 with closing(access.open_index(live)) as c:
                     row=c.execute("SELECT id,sha,brand,model,title,pages,missing,config FROM docs WHERE rel='new.pdf'").fetchone()

@@ -1,5 +1,7 @@
 # Runbook produksi Multitek Mechanic Hub v1.0.0
 
+> Untuk mode penambahan PDF otomatis, retry per dokumen, laporan kegagalan dan konfigurasi deployment terbaru, lihat [Multitek Auto Index rev.3](AUTO-INDEX.md). Workflow manual di bawah hanya digunakan saat mode otomatis dinonaktifkan.
+
 Revisi 02 — 11 Desember 2026. Dokumentasi operator berbahasa Indonesia. Acuan kode stabil:
 [4e53af604749f9293909d312a304af583260a983](https://github.com/multitek-indo/mekanik.multitekindo.com/commit/4e53af604749f9293909d312a304af583260a983).
 Perubahan dokumentasi sesudah commit tersebut bukan perubahan runtime.

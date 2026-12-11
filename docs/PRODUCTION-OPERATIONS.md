@@ -1,5 +1,7 @@
 # Operasional produksi, backup dan maintenance — v1.0.0
 
+> Mode otomatis baru (opt-in): ikuti [Auto Index rev.3](AUTO-INDEX.md) untuk retry, laporan gagal, timer 5 menit dan deployment. Langkah approval/publish manual di bawah hanya berlaku saat otomatisasi nonaktif.
+
 Mulai dari [runbook utama](MECHANIC-HUB-RUNBOOK.md). Tidak ada kewajiban melakukan OCR full ulang atau restart VPS untuk pekerjaan rutin.
 
 ## 1. Pemeriksaan kesehatan (root, read-only)

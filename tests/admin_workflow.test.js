@@ -28,3 +28,42 @@ test("Sidebar has separate screens and closes on navigation, restore requires ty
  assert.match(script,/PULIHKAN/);
  assert.match(script,/confirm:"RESTORE",backup/);
 });
+
+test("Automatic mode hides manual queue and publication; failure review uses exact private route",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ assert.match(html,/id="index-failures"/);
+ assert.match(script,/inc-form"\)\.hidden=enabled\|\|!allowed/);
+ assert.match(script,/publish-panel"\)\.hidden=enabled\|\|job\.status/);
+ assert.match(script,/api\/auto-index\/review/);
+ assert.match(script,/data:image\/png;base64,/);
+});
+
+test("Automatic and manual modes render different actionable controls",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ const start=script.indexOf("function drawIncremental(s){"),end=script.indexOf("async function incCall",start);
+ assert.ok(start>=0&&end>start);
+ const nodes=new Map();
+ const $=id=>{if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);};
+ const candidates=[{path:"brand/manual.pdf",sha256:"a".repeat(64)}];
+ const context=vm.createContext({$,set:(id,value)=>{$(id).textContent=value;},
+  fmt:String,pct:(a,b)=>b?100*a/b:0,friendlyState:String,
+  countPicked:()=>0,incBusy:false,busy:false,savedPolicy:{can_publish:true},
+  rulesDirty:false,rulesBusy:false,settingsLoading:false,
+  incSignature:JSON.stringify(candidates.map(x=>[x.path,x.sha256]))});
+ vm.runInContext(script.slice(start,end),context);
+ const state={stage:{exists:true},report_ready:true,incremental_candidates:candidates,
+  incremental_pending_count:1};
+ for(const status of ["idle","ready","failed"]){
+  context.drawIncremental({...state,incremental:{status},auto_index:{enabled:true,retrying:1,held:2,invalid:3}});
+  for(const id of ["inc-form","publish-panel","inc-advanced"])assert.equal($(id).hidden,true,id);
+  for(const id of ["inc-approve","inc-select","inc-publish","inc-discard"])assert.equal($(id).disabled,true,id);
+  assert.match($("inc-mode").textContent,/Mode otomatis/);
+ }
+ context.drawIncremental({...state,incremental:{status:"idle"},auto_index:{enabled:false}});
+ assert.equal($("inc-form").hidden,false);
+ assert.equal($("inc-approve").disabled,false);
+ context.drawIncremental({...state,incremental:{status:"ready"},auto_index:{enabled:false}});
+ assert.equal($("publish-panel").hidden,false);
+ assert.equal($("inc-publish").disabled,false);
+ assert.match($("inc-mode").textContent,/Mode manual/);
+});

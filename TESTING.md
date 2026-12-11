@@ -2,6 +2,10 @@
 
 Acuan stable app commit 4e53af604749f9293909d312a304af583260a983, Admin rev2 043ce14a21841bf0162f2b1c1b561b1b84e9666c. Baseline rev2 lulus 44 Node +65 Python (109/109), 8 acceptance browser dinyatakan lulus. Final server quick_check ok, six services active, public HTTP 200. 122/122 pada PR #4 bukan stable release. QA code baru wajib diulang sesuai scope.
 
+## Auto Index rev.3 — QA wajib terhadap merge commit akhir
+
+Jalankan tes Python auto_index, auto_index_review, incremental, admin_workflow, restricted_access, maintenance dan jobs_admin; jalankan Node admin_gateway dan seluruh npm test/test:index. Pastikan fixture database terpisah, tidak menggunakan environment produksi. Uji backoff tiga percobaan, kelanjutan dokumen valid, stale fingerprint, source permission, policy token berubah, preview admin dan penolakan request tanpa autentikasi. Uji browser Admin Center rev.3 dan satu siklus publikasi produksi sesuai [AUTO-INDEX.md](docs/AUTO-INDEX.md). Test baru belum diklaim lulus sampai output aktual tersedia.
+
 ## Regression terisolasi
 Sebagai mekanik, gunakan worktree terpisah (commit yang direview), tidak mengubah production env/database, MTK_PRERENDER_ENABLED=0:
 ~~~bash
