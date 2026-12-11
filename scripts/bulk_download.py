@@ -111,7 +111,7 @@ def submit(p):
                     mode=req["mode"]
                     j["adapters"]=list(DISCOVERY) if mode in ("auto","deep") else [mode] if mode in DISCOVERY else []
                     j["adapter_results"]=[]
-                    if mode not in DISCOVERY:enqueue(j,seed,"direct" if mode in ("direct","aria2") else "seed",0)
+                    if mode not in DISCOVERY:enqueue(j,seed,"direct" if mode in ("direct","aria2") or u.path.lower().endswith(".pdf") else "seed",0)
                     jobs[ident]=j
             elif action in ("bulk_pause","bulk_resume","bulk_cancel"):
                 if set(req)!={"action","id"}:raise ValueError("Invalid action")
@@ -219,6 +219,11 @@ def finish_item(j,item):
     j["status"]="queued" if j["queue"] or pending_adapters(j) else completed_status(j)
     j.update(due=0,updated=time.time(),error="")
 
+def clear_transfer(p,j,value):
+    import download_range as ranges
+    try:ranges.clear(p,j,value)
+    except (ValueError,OSError) as e:j["error"]="Range cache cleanup requires review: "+str(e)[:160]
+
 def work(p):
     jobs=p.STATE.setdefault("bulk_jobs",{})
     eligible=[j for j in jobs.values() if j["status"] in ACTIVE and j.get("due",0)<=time.time()]
@@ -291,9 +296,7 @@ def work(p):
                 if source.stat().st_size>HTML_BYTES:raise ValueError("HTML/XML response size limit")
                 discover(j,item,source,ctype,r);j["pages"]+=1
             finish_item(j,item)
-            if use_aria:
-                import download_range as ranges
-                ranges.clear(p,j,value)
+            if use_aria:clear_transfer(p,j,value)
     except Refusal as e:
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
     except NotFound as e:
@@ -305,9 +308,8 @@ def work(p):
         item["tries"]+=1
         if item["tries"]>=3:
             j["failed"]+=1;finish_item(j,item);j["error"]="Item failed after 3 attempts"
-            import download_range as ranges
-            ranges.clear(p,j,value)
-        else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error="Transient transfer/recovery failure",updated=time.time())
+            clear_transfer(p,j,value)
+        else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error=str(e)[:250],updated=time.time())
     except (ValueError,ET.ParseError) as e:
         j["failed"]+=1;finish_item(j,item);j["error"]="Unsupported item: "+str(e)[:150]
     p.save()
@@ -335,6 +337,6 @@ def run_discovery_adapter(p,j):
         result["detail"]=str(e)[:180]
     j["adapters"].pop(0)
     j.setdefault("adapter_results",[]).append(result)
-    if result["status"]=="failed":j["failed"]+=1
+    if result["status"] in ("failed","partial"):j["failed"]+=1
     j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail",""))
     p.save();return True
