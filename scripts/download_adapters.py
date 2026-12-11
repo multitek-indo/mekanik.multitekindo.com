@@ -125,6 +125,8 @@ def execute(p,j,tool,seed,folder,run,robot):
     user=pwd.getpwnam("mtk-download-adapter")
     if user.pw_uid in (0,pwd.getpwnam("mekanik").pw_uid,pwd.getpwnam("mtk-docworker").pw_uid):
         raise AdapterError("Invalid adapter identity")
+    if LIB.is_symlink() or LIB.stat().st_uid!=0 or LIB.stat().st_mode&0o022:
+        raise AdapterError("Untrusted runner code directory")
     relay=Relay(p,j,tool,folder,run,robot,seed)
     with tempfile.TemporaryDirectory(prefix="job-",dir=RUNTIME) as name:
         work=Path(name);work.chmod(0o755)
@@ -143,18 +145,27 @@ def execute(p,j,tool,seed,folder,run,robot):
                 "NoNewPrivileges=yes","ProtectHome=yes","ProtectSystem=strict","ProtectKernelTunables=yes","ProtectKernelModules=yes",
                 "ProtectControlGroups=yes","ProtectProc=invisible","CapabilityBoundingSet=","RestrictSUIDSGID=yes",
                 "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6","IPAddressDeny=any","IPAddressAllow=localhost",
-                "TemporaryFileSystem=/run:ro","BindPaths="+str(work)+":/run/mtk-adapter",
+                "TemporaryFileSystem=/run:ro","BindPaths="+str(work)+":/run/mtk-adapter","BindReadOnlyPaths="+str(LIB)+":/run/mtk-code",
                 "InaccessiblePaths=/var/lib /var/log -/etc/multitek-document-pipeline.json -/etc/ssl/private",
                 "MemoryMax=768M","CPUQuota=80%","TasksMax=128","Nice=15","UMask=0077","LimitFSIZE=220000000",
                 "RuntimeMaxSec="+str(runtime),"TimeoutStopSec=10s"
             ]
             cmd=["/usr/bin/systemd-run","--quiet","--wait","--collect","--unit="+unit,"--service-type=exec"]
             cmd.extend("--property="+prop for prop in properties)
-            cmd.extend(["--setenv=PLAYWRIGHT_BROWSERS_PATH=/opt/multitek-download-adapters/browsers",interpreter,"-E","-s",str(LIB/"download_adapter_runner.py"),tool,"/run/mtk-adapter"])
+            cmd.extend(["--setenv=PLAYWRIGHT_BROWSERS_PATH=/opt/multitek-download-adapters/browsers",interpreter,"-E","-s","/run/mtk-code/download_adapter_runner.py",tool,"/run/mtk-adapter"])
             child=subprocess.Popen(cmd,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             failure=None
             try:
                 while child.poll() is None and time.monotonic()<relay.deadline and not relay.blocked:
+                    # Bound runner workspace accumulation (all network responses are separately capped).
+                    usage=0;entries=0
+                    for base,dirs,files in os.walk(out,followlinks=False):
+                        entries+=len(dirs)+len(files)
+                        for file in files:
+                            try:usage+=(Path(base)/file).lstat().st_size
+                            except FileNotFoundError:pass
+                        if usage>300*1024**2 or entries>5000:break
+                    if usage>300*1024**2 or entries>5000:raise AdapterError("Adapter workspace budget exceeded")
                     try:conn,_=server.accept()
                     except TimeoutError:continue
                     with conn:
@@ -210,7 +221,7 @@ def execute(p,j,tool,seed,folder,run,robot):
                     elif p.health.digest(cached)!=p.health.digest(dest):raise AdapterError("aria2 SHA mismatch")
                     worker=pwd.getpwnam("mtk-docworker");os.chown(dest,worker.pw_uid,worker.pw_gid);dest.chmod(0o400)
                 finally:os.close(fd)
-                return {"path":dest,"type":ctype,"links":[],"status":"complete"}
+                return {"path":dest,"type":ctype,"links":[],"status":"complete","range_supported":bool(relay.transfer)}
             if tool=="playwright" and (out/"rendered.html").exists():
                 parser=bulk.Links(relay.seed)
                 parser.feed(read_regular(out/"rendered.html",5_000_000,user.pw_uid).decode("utf-8","replace"))
