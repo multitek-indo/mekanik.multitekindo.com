@@ -598,11 +598,17 @@ def main():
                 bulk.submit(__import__("sys").modules[__name__])
                 if cfg.get("import_hikari_audit") is True and not STATE.get("hikari_import_complete"):
                     import_hikari()
-                process_local(cfg)
-                process_archived(cfg)
-                process_sources(cfg)
-                bulk.work(__import__("sys").modules[__name__])
-                ranges.prune(__import__("sys").modules[__name__])
+                # Alternate potentially long bulk transfers with the existing
+                # recovery/registered-source cycle. No simultaneous vendor crawls.
+                current=__import__("sys").modules[__name__]
+                if STATE.get("bulk_turn",True) and bulk.work(current):
+                    STATE["bulk_turn"]=False
+                else:
+                    process_local(cfg)
+                    process_archived(cfg)
+                    process_sources(cfg)
+                    STATE["bulk_turn"]=True
+                ranges.prune(current)
         except (Busy,subprocess.SubprocessError,OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
             STATE["error"]=str(exc)[:500];save();print("PIPELINE PAUSED:",exc,flush=True)
             return 1
