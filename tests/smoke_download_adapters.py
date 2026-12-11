@@ -48,11 +48,11 @@ def main():
                 target=self.folder/"mock-range";target.write_bytes(PDF[start:end+1])
                 return target,len(PDF),'"fixture-etag"',"application/pdf"
             with patch.object(ranges,"CHUNK",128),patch.object(ranges.Transfer,"request",request):
-                for _ in range(2):
-                    with p.scratch() as (folder,run,_):
+                for attempt in range(2):
+                    with p.scratch() as (folder,run,copy):
                         result=adapters.execute(p,j,"aria2",TARGET,folder,run,robot)
                         assert result["path"].read_bytes()==PDF and result["range_supported"]
-                    if _==0:count=len(pieces)
+                    if attempt==0:count=len(pieces)
                 assert len(pieces)==count+1,(count,pieces)
             print("ARIA2: REAL RUNNER / VERIFIED RANGE / RESUME CACHE PASS",flush=True)
         print("ALL EXTERNAL DOWNLOAD ADAPTERS: SMOKE PASS",flush=True)
