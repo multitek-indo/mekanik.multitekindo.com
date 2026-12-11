@@ -26,11 +26,12 @@ function website(value){
  if(!value)return "";
  try{const u=new URL(value);if(u.protocol!=="https:"&&u.protocol!=="http:"||u.username||u.password||!u.hostname)throw Error();return u.href;}catch{throw Error("Gunakan link website http:// atau https:// yang valid.");}
 }
+function phoneKey(value){const digits=value.replace(/\D/g,"");return digits.startsWith("0")?"62"+digits.slice(1):digits;}
 function fields(obj){
  if(!obj||typeof obj!=="object"||Array.isArray(obj)||Object.keys(obj).some(k=>!["company","address","pic","phone","website","title","description","poster","consent","trap"].includes(k)))throw Error("Formulir tidak valid.");
  if(obj.consent!==true||obj.trap!==""&&obj.trap!==undefined)throw Error("Konfirmasi hak publikasi diperlukan.");
  const x={company:text(obj.company,120,true),address:text(obj.address,240),pic:text(obj.pic,100),phone:text(obj.phone,40),website:website(text(obj.website,500)),title:text(obj.title,120),description:text(obj.description,2500)};
- if(x.phone&&!/^[0-9+().\s-]{5,40}$/.test(x.phone))throw Error("Nomor PIC tidak valid.");
+ if(x.phone&&(!/^[0-9+().\s-]{5,40}$/.test(x.phone)||!/^\d{5,15}$/.test(phoneKey(x.phone))))throw Error("Nomor PIC tidak valid.");
  if(!x.title&&!x.description&&!x.website&&!obj.poster)throw Error("Tambahkan posisi, deskripsi, link sumber atau poster lowongan.");
  return x;
 }
@@ -131,7 +132,7 @@ function createJobs({filename=process.env.MTK_JOBS_DB,now=Date.now,trust=process
   return tx(()=>{
    const norm=s=>s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
    const ids=[["company",mac("company:"+norm(x.company))]];
-   if(x.phone)ids.push(["contact",mac("contact:"+x.phone.replace(/\D/g,""))]);
+   if(x.phone)ids.push(["contact",mac("contact:"+phoneKey(x.phone))]);
    for(const [kind,actor] of ids){
     const b=blocked(actor,t);if(b){report(actor,kind,"Posting berulang saat diblokir",t,b.until);return Math.ceil((b.until-t)/1000);}
     const n=db.prepare("SELECT count(*) n,coalesce(sum(t>?),0) recent FROM identities WHERE actor=?").get(t-10*MIN,actor);
@@ -178,9 +179,9 @@ function createJobs({filename=process.env.MTK_JOBS_DB,now=Date.now,trust=process
     res.writeHead(200,{"Content-Type":"image/jpeg","Content-Length":row.poster.length,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"});return res.end(req.method==="HEAD"?undefined:Buffer.from(row.poster));
    }
    if(p!=="/api/jobs"||req.method!=="POST"||url.search)return reply(res,405,{error:"Metode tidak diizinkan."});
-   if(req.headers.origin!==ORIGIN||["cross-site","same-site"].includes(req.headers["sec-fetch-site"])||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"])return reply(res,403,{error:"Buka formulir dari portal resmi."});
+   if(req.headers.origin!==ORIGIN||["cross-site","same-site"].includes(req.headers["sec-fetch-site"])||req.headers["content-type"]!=="application/json"||req.headers["transfer-encoding"]){res.setHeader("Connection","close");return reply(res,403,{error:"Buka formulir dari portal resmi."});}
    const n=req.headers["content-length"];if(!/^\d{1,8}$/.test(n||"")||Number(n)<2||Number(n)>MAX_BODY){res.setHeader("Connection","close");return reply(res,413,{error:"Ukuran poster maksimal 10 MB."});}
-   const browser=cookie(req,res);if(!browser)return reply(res,403,{error:"Muat ulang halaman sebelum mengirim."});
+   const browser=cookie(req,res);if(!browser){res.setHeader("Connection","close");return reply(res,403,{error:"Muat ulang halaman sebelum mengirim."});}
    if(inflight>=2){res.setHeader("Connection","close");return reply(res,503,{error:"Server sedang menerima unggahan. Coba lagi sebentar."});}
    const retry=gate(mac("ip:"+ipIdentity(req,trust)),browser,t);if(retry){res.setHeader("Connection","close");return rate(res,retry);}
    inflight++;
