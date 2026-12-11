@@ -8,7 +8,9 @@ RequiresMountsFor=/home/office.multititekindo.com
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -E -s /usr/local/libexec/multitek-document-pipeline/document_pipeline.py
-TimeoutStartSec=30min
+TimeoutStartSec=45min
+RuntimeDirectory=multitek-document-adapters
+RuntimeDirectoryMode=0755
 Nice=15
 IOSchedulingClass=idle
 CPUQuota=80%
