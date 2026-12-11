@@ -472,7 +472,7 @@ async function loadBulk(){
    item.append(node("summary",job.brand+" · "+job.status+" · "+job.method),node("p",job.url),node("p","Halaman: "+job.pages+" · PDF: "+job.files+" · Antrean: "+job.remaining),node("p","Diimpor: "+job.imported+" · Duplikat: "+job.duplicate+" · Review: "+job.review+" · Gagal: "+job.failed),node("p","Transfer: "+(job.bytes/1048576).toFixed(1)+" MiB"+(job.error?" · "+job.error:"")));
    const bar=node("div","");bar.className="toolbar";
    for(const [action,label,allowed] of [["bulk_pause","Pause",["queued","running","retry","waiting"]],["bulk_resume","Resume",["paused"]],["bulk_cancel","Batalkan",["queued","running","retry","waiting","paused"]]]){
-    if(!allowed.includes(job.status))continue;
+    if(!allowed.includes(job.status)||(action==="bulk_resume"&&job.blocked))continue;
     const b=node("button",label);b.type="button";b.onclick=()=>void bulkAction(action,job.id);bar.append(b);
    }
    item.append(bar);list.append(item);
