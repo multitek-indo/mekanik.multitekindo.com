@@ -303,7 +303,12 @@ async function loadJobsAdmin(){
    const item=node("div","");item.className="review-item";
    item.append(node("strong",(x.title||"Lowongan kerja")+" — "+x.company),node("p",(x.expires<=Date.now()?"Kedaluwarsa":x.status==="active"?"Tampil":"Disembunyikan")+" · "+new Date(x.created).toLocaleString("id-ID")));
    for(const [label,v] of [["Alamat",x.address],["PIC",x.pic],["Kontak",x.phone],["Website",x.website],["Deskripsi",x.description]])if(v)item.append(node("p",label+": "+v));
-   if(x.has_poster)item.append(node("p","Poster tersedia pada lowongan publik selama status aktif."));
+   if(x.has_poster){
+    const preview=node("div",""),button=jobsButton("Lihat poster",async()=>{
+     if(preview.childNodes.length){preview.replaceChildren();button.textContent="Lihat poster";return;}
+     button.disabled=true;try{const d=await jobsCall("poster",{id:x.id});const img=document.createElement("img");img.src="data:image/jpeg;base64,"+d.jpeg;img.alt="Poster lowongan";img.style.maxWidth="100%";img.style.maxHeight="480px";preview.append(img);button.textContent="Tutup poster";}catch(e){set("jobs-admin-status",e.message);}finally{button.disabled=false;}
+    });item.append(button,preview);
+   }
    const bar=node("div","");bar.className="toolbar";
    if(x.expires>Date.now())bar.append(jobsButton(x.status==="active"?"Sembunyikan":"Tampilkan",()=>jobsAction("manage",{id:x.id,action:x.status==="active"?"hide":"show",confirm:true},"Ubah status lowongan ini?")));
    bar.append(jobsButton("Hapus",()=>jobsAction("manage",{id:x.id,action:"delete",confirm:true},"Hapus permanen posting dan poster dari database aktif?")));item.append(bar);list.append(item);
@@ -313,7 +318,7 @@ async function loadJobsAdmin(){
   const reports=$("jobs-block-list");reports.replaceChildren();
   for(const b of d.blocks){
    const item=node("div","");item.className="review-item";const active=b.until>Date.now();
-   item.append(node("strong",({ip:"Jaringan/IP",browser:"Browser",company:"Perusahaan",contact:"Kontak",global:"Batas portal"}[b.kind]||b.kind)+" · "+b.actor.slice(0,12)),node("p",b.reason+" · "+b.hits+" kejadian · "+(active?"Diblokir hingga "+new Date(b.until).toLocaleString("id-ID"):"Blokir tidak aktif")),node("p","Terakhir: "+new Date(b.last_seen).toLocaleString("id-ID")));
+   item.append(node("strong",({ip:"Jaringan/IP",browser:"Browser",company:"Perusahaan",contact:"Kontak",global:"Batas portal"}[b.kind]||b.kind)+" · "+b.actor.slice(0,12)),node("p",b.reason+" · "+b.hits+" kejadian · "+(b.actor==="global"?"Batas kapasitas portal (dievaluasi otomatis)":active?"Diblokir hingga "+new Date(b.until).toLocaleString("id-ID"):"Blokir tidak aktif")),node("p","Terakhir: "+new Date(b.last_seen).toLocaleString("id-ID")));
    if(active&&b.actor!=="global")item.append(jobsButton("Buka blokir",()=>jobsAction("unblock",{actor:b.actor,confirm:true},"Buka blokir identitas ini?")));reports.append(item);
   }
   if(!d.blocks.length)reports.append(node("p","Belum ada laporan spam."));
