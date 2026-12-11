@@ -174,17 +174,30 @@ def backup_original(key,source,sha):
         os.link(temp,target);temp.unlink();syncdir(target.parent)
     return target
 
-def install_bytes(candidate,target,sha,old=None):
-    tmp=VAULT/"incoming"/("."+hashlib.sha256(os.urandom(32)).hexdigest()+".pdf")
-    try:
+@contextmanager
+def destination_stage(candidate,target,sha,owner):
+    """Keep the final atomic operation inside the destination mount namespace."""
+    with tempfile.TemporaryDirectory(prefix=".mtk-stage-",dir=target.parent) as name:
+        folder=Path(name)
+        # Inherited storage ACLs must not expose incomplete files.
+        subprocess.run(["setfacl","-b","-k",str(folder)],check=True)
+        folder.chmod(0o700)
+        tmp=folder/"payload"
         copy_checked(candidate,tmp,sha)
-        owner=old if old is not None else target.parent.stat()
         uid=owner.st_uid if owner.st_uid!=pwd.getpwnam("mekanik").pw_uid else 0
-        os.chown(tmp,uid,owner.st_gid);tmp.chmod(0o640)
+        os.chown(tmp,uid,owner.st_gid)
+        tmp.chmod(0o640)
         subprocess.run(["setfacl","-m","u:mekanik:r--",str(tmp)],check=True)
-        if target.exists() or target.is_symlink():raise Busy("Destination exists")
-        os.link(tmp,target);syncdir(target.parent)
-    finally:tmp.unlink(missing_ok=True)
+        with tmp.open("rb") as f:os.fsync(f.fileno())
+        yield tmp
+
+def install_bytes(candidate,target,sha,old=None):
+    owner=old if old is not None else target.parent.stat()
+    with destination_stage(candidate,target,sha,owner) as tmp:
+        # link() is atomic and fails rather than overwriting an occupied name.
+        try:os.link(tmp,target)
+        except FileExistsError:raise Busy("Destination conflict; review required")
+        syncdir(target.parent)
 
 def replace_source(key,rel,original_sha,original_sig,candidate=None):
     """Backup before removal; replacement atomic via rename, never modify inode in place."""
@@ -204,20 +217,15 @@ def replace_source(key,rel,original_sha,original_sig,candidate=None):
             target.unlink();syncdir(target.parent)
             mark(key,rel,"QUARANTINED",row["reason"],backup=True)
         else:
-            # Create new inode in private same-mount staging, validate old again,
-            # then replace only this verified non-indexed path.
-            tmp=VAULT/"incoming"/(key+".replacement")
-            tmp.unlink(missing_ok=True)
-            try:
-                sha=health.digest(candidate)
-                copy_checked(candidate,tmp,sha)
-                os.chown(tmp,old.st_uid if old.st_uid!=pwd.getpwnam("mekanik").pw_uid else 0,old.st_gid)
-                tmp.chmod(0o640);subprocess.run(["setfacl","-m","u:mekanik:r--",str(tmp)],check=True)
+            # Stage inside the target directory's mount; the original
+            # remains backed up in the vault before atomic replacement.
+            sha=health.digest(candidate)
+            with destination_stage(candidate,target,sha,old) as tmp:
                 if health.sig(target)!=original_sig or health.digest(target)!=original_sha:raise Busy("Source changed")
                 if keep_requested(rel,original_sha,original_sig):raise Busy("Administrator chose to retain original")
                 os.replace(tmp,target);syncdir(target.parent)
                 mark(key,rel,"REPLACED","Validated normalized/redownloaded copy; original archived",backup=True,replacement_sha=sha)
-            finally:tmp.unlink(missing_ok=True)
+
 
 def registered_url(url):
     u=urlsplit(url)
