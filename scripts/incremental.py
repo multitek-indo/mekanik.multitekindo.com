@@ -137,6 +137,22 @@ def assert_source(root,row,hash_check=True):
         raise ValueError("Approved source changed: "+row["path"])
     return file
 
+def checked_source(s,root,row):
+    try:
+        return assert_source(root,row)
+    except (OSError,ValueError):
+        s["failed_document"]=row["path"]
+        raise
+
+def document_pages(s,row,file):
+    # Only document-specific extraction failures are eligible for automated
+    # isolation. Infrastructure/SQLite failures remain batch-level failures.
+    try:
+        yield from m.extract(file,True,LANG)
+    except (ValueError,subprocess.SubprocessError):
+        s["failed_document"]=row["path"]
+        raise
+
 def build(s,root):
     ready_base()
     _,stage,_=paths()
@@ -146,6 +162,7 @@ def build(s,root):
         raise ValueError("Insufficient free space for staging and backup")
     sig=list(m.signature(a.LIVE.stat()))
     stage.unlink(missing_ok=True)
+    s.pop("failed_document",None)
     s.update(status="building",completed=0,base_signature=sig)
     write(s)
     a.copy_snapshot(a.LIVE,stage)
@@ -158,7 +175,7 @@ def build(s,root):
         c.execute(LEDGER)
         c.commit()
         for row in s["documents"]:
-            file=assert_source(root,row)
+            file=checked_source(s,root,row)
             rel,sha=row["path"],row["sha256"]
             brand,model,title=row["brand"],row["model"],row["title"]
             with c:
@@ -170,15 +187,16 @@ def build(s,root):
                 else:
                     status="indexed";doc_id=hashlib.sha256(rel.encode("utf-8")).hexdigest()
                     total=bad=0
-                    for page,body,method in m.extract(file,True,LANG):
+                    for page,body,method in document_pages(s,row,file):
                         total+=1
                         bad+=int(method in ("missing","partial") or not body.strip())
                         c.execute("INSERT INTO page_fts VALUES(?,?,?,?,?)",(doc_id,page,body,m.codes(body),method))
                     if total<1:
+                        s["failed_document"]=rel
                         raise ValueError("No pages extracted: "+rel)
                     c.execute("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(doc_id,rel,brand,model,title,*row["signature"],sha,total,bad,CONFIG))
                     added+=1;pages+=total;missing+=bad
-                assert_source(root,row)
+                checked_source(s,root,row)
                 c.execute("INSERT INTO incremental_done VALUES(?,?,?,?,?,?,?,?)",(rel,sha,*row["signature"],status,s["batch"]))
             s["completed"]+=1;write(s)
         if c.execute("PRAGMA quick_check").fetchone()[0]!="ok":
@@ -198,7 +216,7 @@ def publish(s,root):
     if list(m.signature(a.LIVE.stat()))!=s["base_signature"] or list(m.signature(stage.stat()))!=s["stage_signature"]:
         raise ValueError("Snapshot changed; rebuild batch")
     for row in s["documents"]:
-        assert_source(root,row)
+        checked_source(s,root,row)
     if any(Path(str(a.LIVE)+x).exists() for x in ("-wal","-shm","-journal")):
         raise ValueError("Live SQLite sidecar exists")
     require_classification(stage,s["batch"])
