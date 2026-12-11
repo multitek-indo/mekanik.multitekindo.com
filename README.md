@@ -151,3 +151,6 @@ A single low-priority in-process warmer for public covers and page 1, guarded by
 
 ## Document Pipeline rev.4
 See [deployment, recovery, registered downloads and quarantine/restore](docs/DOCUMENT-PIPELINE.md).
+
+## Bulk Download Center rev.5 (draft)
+See [bulk jobs, supported methods, security boundaries and QA](docs/BULK-DOWNLOAD.md).

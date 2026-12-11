@@ -16,6 +16,8 @@ import tempfile
 
 import document_pipeline as p
 import document_health as h
+import bulk_download as bulk
+from unittest.mock import patch
 
 def pdf():
     data=b"%PDF-1.4\n"
@@ -149,6 +151,26 @@ def main():
         p.import_hikari()
         assert len(list(model.glob("*.pdf")))==2
         print("HIKARI MIGRATION / CONFLICT ISOLATION / IDEMPOTENCE: PASS",flush=True)
+        # Use synthetic network responses, but real tools, queue, storage and
+        # mount boundaries. Never contact a real vendor during smoke testing.
+        req=bulk.request({"action":"bulk_create","url":"https://example.org/download","brand":"BULKTEST","mode":"auto","confirmed":True})
+        (p.CONTROL/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req))
+        bulk.submit(p)
+        def fake_raw(value,host,target,run,maximum):
+            assert host=="example.org"
+            if value.endswith("/robots.txt"):data=b"User-agent: *\nAllow: /\n";kind="text/plain"
+            elif value.endswith("/download"):data=b'<html><a href="/docs/file.pdf" download="service.pdf">manual</a></html>';kind="text/html"
+            elif value.endswith("/docs/file.pdf"):data=pdf();kind="application/pdf"
+            elif value.endswith("/sitemap.xml"):raise bulk.NotFound("fixture 404")
+            else:raise AssertionError(value)
+            target.write_bytes(data);os.chown(target,worker.pw_uid,worker.pw_gid);target.chmod(0o400)
+            return kind
+        with patch.object(bulk,"raw",side_effect=fake_raw):
+            for _ in range(3):assert bulk.work(p)
+        j=p.STATE["bulk_jobs"][req["id"]]
+        assert j["status"]=="complete" and j["imported"]==1 and j["pages"]==1,j
+        assert (p.ROOT/"BULKTEST/download/service.pdf").read_bytes()==pdf()
+        print("BULK JOB / DISCOVERY / REAL PDF INGESTION: PASS",flush=True)
     print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
 
 if __name__=="__main__":main()

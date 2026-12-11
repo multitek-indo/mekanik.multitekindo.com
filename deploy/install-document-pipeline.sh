@@ -26,6 +26,9 @@ fi
 if ! id mtk-docworker >/dev/null 2>&1; then
  useradd --system --no-create-home --shell /usr/sbin/nologin mtk-docworker
 fi
+if ! id mtk-download-adapter >/dev/null 2>&1; then
+ useradd --system --no-create-home --shell /usr/sbin/nologin mtk-download-adapter
+fi
 for d in "$VAULT" "$VAULT/originals" "$VAULT/candidates" "$VAULT/incoming" "$LIB" "$CONTROL" "$CONTROL/exports" "$CONTROL/requests"; do
  test ! -L "$d"
  install -d -o root -g root -m 0700 "$d"
@@ -45,6 +48,10 @@ put() {
 }
 put scripts/document_pipeline.py "$LIB/document_pipeline.py" 0644
 put scripts/document_health.py "$LIB/document_health.py" 0644
+put scripts/bulk_download.py "$LIB/bulk_download.py" 0644
+put scripts/download_adapters.py "$LIB/download_adapters.py" 0644
+put scripts/download_range.py "$LIB/download_range.py" 0644
+put scripts/download_adapter_runner.py "$LIB/download_adapter_runner.py" 0644
 put deploy/document-pipeline.service /etc/systemd/system/multitek-mechanic-document-pipeline.service 0644
 put deploy/document-pipeline.timer /etc/systemd/system/multitek-mechanic-document-pipeline.timer 0644
 if [ ! -e /etc/multitek-document-pipeline.json ]; then

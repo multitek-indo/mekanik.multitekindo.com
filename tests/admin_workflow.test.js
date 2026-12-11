@@ -85,3 +85,12 @@ test("Document Recovery Center uses record IDs and private exact API",()=>{
  assert.match(script,/Restore asli/);
  assert.match(script,/export_"\+kind/);
 });
+
+test("Bulk Download Center uses existing private API and explicit confirmation",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ assert.match(html,/id="bulk-download"/);
+ assert.match(html,/id="bulk-confirm" type="checkbox" required/);
+ assert.match(script,/action:"bulk_create"/);
+ assert.match(script,/action:"bulk_list"/);
+ assert.match(script,/job\.blocked/);
+});

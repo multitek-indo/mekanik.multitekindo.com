@@ -1,0 +1,342 @@
+"""Bounded public HTTPS bulk acquisition; external adapters use a separate relay sandbox."""
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import subprocess
+import time
+import uuid
+from html.parser import HTMLParser
+from urllib.parse import urlsplit,urljoin,unquote,parse_qsl
+from urllib.robotparser import RobotFileParser
+import xml.etree.ElementTree as ET
+
+JOB=re.compile(r"[0-9a-f]{32}\Z")
+HOST=re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+BRAND=re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,59}\Z")
+BLOCKED={"private","software","restricted","firmware","eeprom","lan","local","localhost","internal","test","invalid"}
+UA="MultitekManualCrawler/1.0"
+DISCOVERY=("httrack","wget","scrapy","playwright")
+MODES=("auto","deep","direct","aria2",*DISCOVERY)
+PUBLIC_QUERY={"page","p","offset","limit","size","pagesize","page_size","category","cat","lang","language","model","id","type","search","q","keyword","sort","order","product","productid","group","series","download","file","name","format"}
+MAX_JOBS=100
+MAX_ACTIVE=5
+MAX_PAGES=100
+MAX_FILES=300
+MAX_QUEUE=500
+MAX_DEPTH=3
+MAX_BYTES=2*1024**3
+FILE_BYTES=200_000_000
+HTML_BYTES=5_000_000
+TERMINAL={"complete","complete_with_errors","no_pdf","cancelled","limit"}
+ACTIVE={"queued","running","retry","waiting"}
+
+class Refusal(ValueError):pass
+class Retry(ValueError):pass
+class NotFound(ValueError):pass
+
+def url(value,host=None):
+    if not isinstance(value,str) or not 1<=len(value)<=1200 or not value.isascii() or re.search(r"[\x00-\x20\x7f\\]",value):
+        raise ValueError("URL must be ASCII HTTPS without whitespace")
+    u=urlsplit(value)
+    if u.scheme!="https" or not u.hostname or not HOST.fullmatch(u.hostname) or u.netloc!=u.hostname or u.fragment:
+        raise ValueError("Only public HTTPS hostnames, without ports, credentials or fragments")
+    if u.hostname.rsplit(".",1)[-1] in BLOCKED or (host and u.hostname!=host):
+        raise ValueError("Host outside approved public scope")
+    if any(x in {".",".."} for x in unquote(u.path).split("/")) or re.search(r"[\x00-\x1f\x7f\\]",unquote(u.path)):
+        raise ValueError("Unsafe URL path")
+    if u.query:
+        if len(u.query)>500:raise ValueError("Query too long")
+        pairs=parse_qsl(u.query,keep_blank_values=True,strict_parsing=True,max_num_fields=12)
+        if not pairs or any(k.lower() not in PUBLIC_QUERY or len(v)>160 or re.search(r"[\x00-\x1f\x7f\\]",v) for k,v in pairs):
+            raise ValueError("Only bounded public catalog query parameters allowed")
+    return u.geturl()
+
+def clean_brand(value):
+    if not isinstance(value,str) or not BRAND.fullmatch(value) or value!=value.strip() or value.casefold() in BLOCKED:
+        raise ValueError("Invalid brand; use letters, digits, spaces, underscore or hyphen")
+    return value.upper()
+
+def request(data):
+    if not isinstance(data,dict) or data.get("confirmed") is not True:raise ValueError("Confirmation required")
+    action=data.get("action")
+    if action=="bulk_create":
+        if set(data)!={"action","url","brand","mode","confirmed"} or data["mode"] not in MODES:
+            raise ValueError("Invalid download request")
+        return {"action":action,"id":uuid.uuid4().hex,"url":url(data["url"]),"brand":clean_brand(data["brand"]),"mode":data["mode"]}
+    if set(data)!={"action","id","confirmed"} or action not in ("bulk_pause","bulk_resume","bulk_cancel") or not isinstance(data["id"],str) or not JOB.fullmatch(data["id"]):
+        raise ValueError("Invalid job action")
+    return {"action":action,"id":data["id"]}
+
+def public(state):
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results")
+    return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[]))}
+            for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
+
+def enqueue(j,value,kind,depth,name="",model=""):
+    try:value=url(value,j["host"])
+    except (ValueError,TypeError):return
+    if value in j["seen"] or any(x["url"]==value for x in j["queue"]):return
+    if len(j["queue"])>=MAX_QUEUE or len(j["seen"])>=MAX_PAGES+MAX_FILES+20:
+        j["limited"]=True;return
+    if kind=="page" and depth>MAX_DEPTH:j["limited"]=True;return
+    j["queue"].append({"url":value,"kind":kind,"depth":depth,"tries":0,"name":name[:200],"model":model[:160]})
+
+def submit(p):
+    jobs=p.STATE.setdefault("bulk_jobs",{})
+    directory=p.CONTROL/"requests"
+    for file in sorted(directory.glob("bulk-*.json"))[:1]:
+        ident=file.name[5:-5]
+        if not JOB.fullmatch(ident):continue
+        try:
+            fd=os.open(file,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+            with os.fdopen(fd,"rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):raise ValueError("Invalid request file")
+                raw=f.read(2049)
+            if len(raw)>2048:raise ValueError("Request size")
+            req=json.loads(raw);action=req["action"]
+            if req["id"]!=ident:raise ValueError("Job ID mismatch")
+            if action=="bulk_create":
+                if set(req)!={"action","id","url","brand","mode"} or req["mode"] not in MODES:raise ValueError("Invalid request")
+                seed=url(req["url"]);brand=clean_brand(req["brand"])
+                if ident not in jobs:
+                    if len(jobs)>=MAX_JOBS or sum(j["status"] not in TERMINAL for j in jobs.values())>=MAX_ACTIVE:raise ValueError("Job limit; cancel paused jobs or archive history via server administrator")
+                    if any(j["url"]==seed and j["brand"]==brand and j["status"] not in TERMINAL for j in jobs.values()):raise ValueError("Job already exists")
+                    u=urlsplit(seed)
+                    j={"id":ident,"url":seed,"host":u.hostname,"brand":brand,"mode":req["mode"],"status":"queued","method":"pending","queue":[],"seen":[],"pages":0,"files":0,"imported":0,"duplicate":0,"review":0,"failed":0,"bytes":0,"updated":time.time(),"error":"","sitemaps":0,"due":0}
+                    mode=req["mode"]
+                    j["adapters"]=list(DISCOVERY) if mode in ("auto","deep") else [mode] if mode in DISCOVERY else []
+                    j["adapter_results"]=[]
+                    if mode not in DISCOVERY:enqueue(j,seed,"direct" if mode in ("direct","aria2") or u.path.lower().endswith(".pdf") else "seed",0)
+                    jobs[ident]=j
+            elif action in ("bulk_pause","bulk_resume","bulk_cancel"):
+                if set(req)!={"action","id"}:raise ValueError("Invalid action")
+                j=jobs[ident]
+                if j["status"] in TERMINAL:raise ValueError("Job already terminal")
+                if action=="bulk_pause":j["status"]="paused"
+                elif action=="bulk_cancel":j.update(status="cancelled",queue=[])
+                else:
+                    if j.get("blocked"):raise ValueError("Source refusal requires operator review; cannot resume blocked job")
+                    j.update(status="queued",due=0,error="")
+                j["updated"]=time.time()
+            else:raise ValueError("Unknown job action")
+            p.STATE["bulk_error"]="";p.save()
+        except (ValueError,KeyError,TypeError,OSError) as e:
+            p.STATE["bulk_error"]=str(e)[:250];p.save()
+        finally:file.unlink(missing_ok=True)
+
+def raw(value,host,target,run,maximum):
+    value=url(value,host)
+    ips=sorted({a[4][0] for a in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)})
+    if not ips or not all(ipaddress.ip_address(ip).is_global for ip in ips):
+        raise Refusal("Non-public DNS address; stopped")
+    args=["curl","--disable","--globoff","--ipv4","--proto","=https","--noproxy","*","--resolve",host+":443:"+ips[0],
+          "--user-agent",UA,"--connect-timeout","15","--max-time","900" if maximum>HTML_BYTES else "90",
+          "--speed-time","30","--speed-limit","1024","--limit-rate","250K","--max-filesize",str(maximum),
+          "--silent","--show-error","--output",str(target),"--write-out","%{http_code}\n%{content_type}"]
+    time.sleep(3)
+    target.unlink(missing_ok=True)
+    started=time.monotonic()
+    r=run(args+[value],910 if maximum>HTML_BYTES else 100)
+    if time.monotonic()-started<30 and r.returncode in (16,92) and r.stdout.split(b"\n",1)[0] in (b"000",b"200",b""):
+        # Only protocol failure, not access denial or a server response.
+        time.sleep(3);target.unlink(missing_ok=True)
+        r=run(args+["--http1.1",value],910 if maximum>HTML_BYTES else 100)
+    status,_,ctype=r.stdout.decode("ascii","replace").partition("\n")
+    if status in ("401","403","407","429","451"):raise Refusal("HTTP "+status+"; access/rate restriction")
+    if status.startswith("3"):raise Refusal("Redirect requires explicit final public URL")
+    if status in ("404","410"):raise NotFound("HTTP "+status)
+    if r.returncode or status!="200":raise Retry("HTTP "+status[:3]+" / curl "+str(r.returncode))
+    s=target.lstat()
+    if not stat.S_ISREG(s.st_mode) or not 0<s.st_size<=maximum:raise Retry("Invalid response size/type")
+    return ctype.lower().split(";",1)[0]
+
+def robots(j,folder,run):
+    target=folder/"robots.txt"
+    r=RobotFileParser()
+    try:
+        raw("https://"+j["host"]+"/robots.txt",j["host"],target,run,500000)
+    except NotFound:r.parse([])
+    else:r.parse(target.read_text(errors="replace").splitlines())
+    return r
+
+class Links(HTMLParser):
+    def __init__(self,base):
+        super().__init__();self.base=base;self.links=[]
+    def handle_starttag(self,tag,attrs):
+        if tag!="a" or len(self.links)>=MAX_QUEUE:return
+        a=dict(attrs)
+        if not a.get("href"):return
+        value=urljoin(self.base,a["href"])
+        path=urlsplit(value).path.lower()
+        if path.endswith(".pdf") or (a.get("download") or "").lower().endswith(".pdf") or (a.get("type") or "").lower()=="application/pdf":
+            self.links.append((value,"direct",a.get("download") or ""))
+        elif path.endswith(".xml"):self.links.append((value,"sitemap",""))
+        elif not re.search(r"\.(zip|rar|7z|exe|bin|jpg|jpeg|png|gif|webp|css|js|svg|mp4|mp3|docx?|xlsx?)$",path) and not re.search(r"/(login|logout|signin|signout|register|cart|checkout|account)(/|$)",path):
+            self.links.append((value,"page",""))
+
+def discover(j,item,source,ctype,robot):
+    value=item["url"];kind=item["kind"]
+    if kind=="direct":raise ValueError("Expected PDF; received other content")
+    if item["kind"]=="sitemap" or urlsplit(value).path.lower().endswith(".xml") or ctype in ("application/xml","text/xml"):
+        if j["sitemaps"]>=8:j["limited"]=True;return
+        data=source.read_text(encoding="utf-8-sig")
+        if re.search(r"<!DOCTYPE|<!ENTITY",data,re.I):raise Refusal("Unsafe XML declarations")
+        root=ET.fromstring(data);typ=root.tag.split("}")[-1]
+        if typ not in ("urlset","sitemapindex"):raise ValueError("Unsupported sitemap format")
+        j["method"]="SITEMAP";j["sitemaps"]+=1
+        for n in root.iter():
+            if n.tag.split("}")[-1]!="loc" or not n.text:continue
+            if typ=="sitemapindex":k="sitemap"
+            else:k="direct" if urlsplit(n.text.strip()).path.lower().endswith(".pdf") else "page"
+            enqueue(j,n.text.strip(),k,item["depth"]+1)
+    elif ctype in ("text/html","application/xhtml+xml") or source.read_bytes()[:200].lstrip().lower().startswith((b"<!doctype html",b"<html")):
+        j["method"]="HTML_CRAWL"
+        parser=Links(value);parser.feed(source.read_text(errors="replace"))
+        model=unquote(Path(urlsplit(value).path.rstrip("/")).name or "CATALOG")
+        for link,k,name in sorted(parser.links,key=lambda x:{"direct":0,"sitemap":1,"page":2}[x[1]]):
+            enqueue(j,link,k,item["depth"]+1,name,model)
+        # Sitemap is an additional discovery method, only same-host and robots-allowed.
+        if item["kind"]=="seed":
+            for sm in robot.site_maps() or ["https://"+j["host"]+"/sitemap.xml"]:
+                enqueue(j,sm,"sitemap",0)
+    else:raise ValueError("Unsupported non-PDF content")
+
+def pending_adapters(j):
+    return bool(j.get("adapters")) and (j["mode"] in ("deep",*DISCOVERY) or (j["mode"]=="auto" and j["imported"]+j["duplicate"]==0))
+
+def completed_status(j):
+    if j.get("limited"):return "limit"
+    if j["failed"] or j["review"]:return "complete_with_errors"
+    return "complete" if j["files"] else "no_pdf"
+
+def finish_item(j,item):
+    j["seen"].append(item["url"]);j["queue"].pop(0)
+    j["status"]="queued" if j["queue"] or pending_adapters(j) else completed_status(j)
+    j.update(due=0,updated=time.time(),error="")
+
+def clear_transfer(p,j,value):
+    import download_range as ranges
+    try:ranges.clear(p,j,value)
+    except (ValueError,OSError) as e:j["error"]="Range cache cleanup requires review: "+str(e)[:160]
+
+def work(p):
+    jobs=p.STATE.setdefault("bulk_jobs",{})
+    eligible=[j for j in jobs.values() if j["status"] in ACTIVE and j.get("due",0)<=time.time()]
+    if not eligible:return False
+    j=min(eligible,key=lambda x:x.get("updated",0))
+    if not j["queue"]:
+        if pending_adapters(j) and (j["bytes"]>=MAX_BYTES or j["files"]>=MAX_FILES):j["limited"]=True
+        if pending_adapters(j) and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES:
+            return run_discovery_adapter(p,j)
+        j["status"]=completed_status(j);p.save();return True
+    # Prioritize direct PDF discovery over recursive HTML; preserve retries.
+    j["queue"].sort(key=lambda x:0 if x["kind"]=="direct" else 1)
+    item=j["queue"][0];value=item["url"];kind=item["kind"]
+    if j["files"]>=MAX_FILES or j["bytes"]>=MAX_BYTES:
+        j.update(status="limit",error="File or byte budget reached",updated=time.time());p.save();return True
+    if kind!="direct" and j["pages"]>=MAX_PAGES:
+        j["limited"]=True;finish_item(j,item);p.save();return True
+    j.update(status="running",updated=time.time());p.save()
+    try:
+        with p.scratch() as (folder,run,_):
+            r=robots(j,folder,run)
+            if not r.can_fetch(UA,value):raise Refusal("robots.txt disallows request")
+            delay=r.crawl_delay(UA)
+            if delay is not None:
+                if delay>30:raise Refusal("Crawl delay exceeds automatic policy")
+                time.sleep(max(0,delay-3))
+            source=folder/"response.pdf"
+            maximum=min(MAX_BYTES-j["bytes"],FILE_BYTES if kind in ("seed","direct") else HTML_BYTES)
+            use_aria=j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and item["tries"]>=1)
+            if use_aria:
+                import download_adapters as adapters
+                try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
+                except (Refusal,NotFound):raise
+                except (ValueError,OSError,RuntimeError) as e:raise Retry(str(e)) from e
+                source=result["path"];ctype=result["type"];j["method"]="ARIA2_RANGE" if result.get("range_supported") else "ARIA2_RELAY"
+                j.setdefault("adapter_results",[]).append({"tool":"aria2","status":"complete","links":1,"detail":"Verified remote ranges" if result.get("range_supported") else "Origin has no usable strong ETag/range; full relay"})
+            else:
+                ctype=raw(value,j["host"],source,run,maximum)
+                j["bytes"]+=source.stat().st_size
+            with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
+            if is_pdf or ctype=="application/pdf":
+                if not use_aria:j["method"]="DIRECT_CURL"
+                name=p.clean_name(item.get("name") or unquote(Path(urlsplit(value).path).name))
+                if not name.lower().endswith(".pdf"):name+=".pdf"
+                model=p.clean_name(item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG"))
+                rel=j["brand"]+"/"+model+"/"+name
+                sha=p.health.digest(source);key=p.ident(rel,sha)
+                try:
+                    candidate,_,_=p.health.normalize(source,folder,run)
+                    try:status=p.publish_new(rel,candidate)
+                    except p.Busy as e:
+                        if str(e) not in ("Destination conflict; review required","Baseline path protected","Indexed or processed path protected"):raise
+                        p.backup_original(key,source,sha)
+                        dst=p.VAULT/"candidates"/(key+".pdf")
+                        candidate_sha=p.health.digest(candidate)
+                        if not dst.exists():p.copy_checked(candidate,dst,candidate_sha)
+                        if p.health.digest(dst)!=candidate_sha:raise RuntimeError("Candidate archive conflict")
+                        p.mark(key,rel,"REVIEW","Bulk download destination conflict",backup=True,sha=sha,candidate=True,candidate_sha=candidate_sha,origin="bulk",bulk_job=j["id"],url=value)
+                        status="REVIEW"
+                    if status!="REVIEW":p.mark(key,rel,status,"Bulk download "+j["id"],origin="bulk",bulk_job=j["id"],url=value)
+                    j[{"IMPORTED":"imported","DUPLICATE":"duplicate","REVIEW":"review"}[status]]+=1
+                except p.health.Hold as e:
+                    p.backup_original(key,source,sha)
+                    p.mark(key,rel,"REVIEW",str(e),backup=True,sha=sha,origin="bulk",bulk_job=j["id"],url=value)
+                    if str(e).startswith(("INVALID_HEADER","PDFINFO_FAILED","QPDF_FATAL")) and item["tries"]<2:
+                        raise Retry("Downloaded PDF structural failure; retry exact URL")
+                    j["review"]+=1
+                j["files"]+=1
+            else:
+                if source.stat().st_size>HTML_BYTES:raise ValueError("HTML/XML response size limit")
+                discover(j,item,source,ctype,r);j["pages"]+=1
+            finish_item(j,item)
+            if use_aria:clear_transfer(p,j,value)
+    except Refusal as e:
+        j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
+    except NotFound as e:
+        if kind!="sitemap":j["failed"]+=1
+        finish_item(j,item)
+    except p.Busy as e:
+        j.update(status="waiting",due=time.time()+120,error="Index busy; retry safely",updated=time.time())
+    except (Retry,subprocess.SubprocessError,socket.gaierror) as e:
+        item["tries"]+=1
+        if item["tries"]>=3:
+            j["failed"]+=1;finish_item(j,item);j["error"]="Item failed after 3 attempts"
+            clear_transfer(p,j,value)
+        else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error=str(e)[:250],updated=time.time())
+    except (ValueError,ET.ParseError) as e:
+        j["failed"]+=1;finish_item(j,item);j["error"]="Unsupported item: "+str(e)[:150]
+    p.save()
+    return True
+
+def run_discovery_adapter(p,j):
+    """Fallback only after ordinary discovery, or explicit deep/adapter mode.
+    Refusals always stop the job, not trigger a different tool."""
+    import download_adapters as adapters
+    tool=j["adapters"][0]
+    j.update(status="running",method=tool.upper(),updated=time.time());p.save()
+    result={"tool":tool,"status":"failed","links":0}
+    try:
+        with p.scratch() as (folder,run,_):
+            robot=robots(j,folder,run)
+            if not robot.can_fetch(UA,j["url"]):raise Refusal("robots.txt disallows request")
+            found=adapters.execute(p,j,tool,j["url"],folder,run,robot)
+            result.update(status=found["status"],links=len(found["links"]))
+            for value in found["links"]:enqueue(j,value,"direct",0,model=unquote(Path(urlsplit(j["url"]).path.rstrip("/")).name or "CATALOG"))
+    except Refusal as e:
+        result.update(status="blocked",detail=str(e)[:180])
+        j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
+        j.setdefault("adapter_results",[]).append(result);p.save();return True
+    except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as e:
+        result["detail"]=str(e)[:180]
+    j["adapters"].pop(0)
+    j.setdefault("adapter_results",[]).append(result)
+    if result["status"] in ("failed","partial"):j["failed"]+=1
+    j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail",""))
+    p.save();return True

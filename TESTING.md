@@ -38,3 +38,6 @@ Ikuti [operasi](docs/PRODUCTION-OPERATIONS.md) untuk counts, timers, mount, quic
 
 ## Document Pipeline rev.4
 Run all Node/Python suites plus `python3 -m py_compile scripts/document_health.py scripts/document_pipeline.py scripts/document_pipeline_admin.py scripts/auto_index.py scripts/admin_server.py`, `bash -n deploy/install-document-pipeline.sh` and `node --check js/admin_gateway.js`. See docs/DOCUMENT-PIPELINE.md for systemd sandbox, archive/restore, HIKARI migration and browser acceptance tests. No production data in QA.
+
+## Bulk Download Center rev.5
+Run the combined deploy/qa-bulk-download.sh <reviewed SHA> --install-deps entrypoint. It runs full regression, cross-mount actual ingestion, and real isolated HTTrack/Wget/Scrapy/Playwright/aria2 smoke fixtures including verified resume-cache reuse. See docs/BULK-DOWNLOAD.md.
