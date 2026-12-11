@@ -167,3 +167,7 @@
 - QPDF health gate, conservative normalization, review-only structural reconstruction, persistent retries and verified quarantine/restore.
 - Root-owned registered HTTPS downloader and private Admin Recovery Center; one-time HIKARI audit migration.
 - Isolated QA and production acceptance required before activation.
+
+## [Unreleased] — Bulk Download Center rev.5
+- Authenticated bulk download jobs: direct PDF, HTML and nested sitemap discovery, persisted status, pause/resume/cancel, bounded retries and verified rev.4.1 ingestion.
+- Strict public HTTPS/DNS scope and access-denial handling; external HTTrack/browser adapters deferred until isolated network runner is available.
