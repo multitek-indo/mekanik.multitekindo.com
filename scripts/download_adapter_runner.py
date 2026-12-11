@@ -49,7 +49,17 @@ def main():
     os.environ["HOME"]=str(out)
     os.environ["XDG_CACHE_HOME"]=str(out/"cache")
     # The service must have a network namespace containing only loopback.
-    if {name for _,name in socket.if_nameindex()}!={"lo"}:raise RuntimeError("Private network not established")
+    # /proc/net/dev reflects this process's network namespace. Unlike
+    # if_nameindex(), it does not require an AF_NETLINK socket.
+    interfaces={line.split(":",1)[0].strip() for line in Path("/proc/net/dev").read_text().splitlines()[2:] if ":" in line}
+    if interfaces!={"lo"}:raise RuntimeError("Private network not established")
+    # Fail closed if the host's manager socket or production tree is visible.
+    for protected in (Path("/run/systemd/private"),Path("/run/dbus/system_bus_socket"),Path("/home/office.multititekindo.com/port3/MANUAL BOOK")):
+        if os.access(protected,os.R_OK):raise RuntimeError("Unexpected host access")
+    probe=out/".write-probe"
+    with probe.open("xb") as f:f.write(b"ok")
+    probe.unlink()
+    print("ADAPTER STARTUP: private loopback and workspace verified",flush=True)
     class Relay(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def do_HEAD(self):self.relay("HEAD")
@@ -86,7 +96,8 @@ def main():
                 if h.get("accept_ranges"):self.send_header("Accept-Ranges","bytes")
                 self.end_headers()
                 if method!="HEAD":self.wfile.write(body)
-            except (OSError,ValueError,KeyError,TypeError):
+            except (OSError,ValueError,KeyError,TypeError) as exc:
+                print("RELAY ERROR: "+type(exc).__name__,flush=True)
                 try:self.send_error(502)
                 except OSError:pass
     server=http.server.ThreadingHTTPServer(("127.0.0.1",0),Relay)
@@ -94,8 +105,9 @@ def main():
     u=urlsplit(seed);local="http://127.0.0.1:"+str(server.server_port)+(u.path or "/")
     if u.query:local+="?"+u.query
     env={"PATH":"/usr/bin:/bin","HOME":str(out),"LC_ALL":"C","PLAYWRIGHT_BROWSERS_PATH":"/opt/multitek-download-adapters/browsers","NO_PROXY":"*","no_proxy":"*"}
+    print("ADAPTER LOOPBACK RELAY READY: "+a.tool,flush=True)
     if a.tool=="httrack":
-        cmd=["/usr/bin/httrack",local,"-O",str(out/"mirror"),"-r2","-c1","-A250000","-s2","-q","-v","-*","+127.0.0.1:*/*"]
+        cmd=["/usr/bin/httrack",local,"-O",str(out/"mirror"),"-r2","-c1","-A250000","-s2","-q","-v","-*","+127.0.0.1:"+str(server.server_port)+"/*"]
     elif a.tool=="wget":
         cmd=["/usr/bin/wget","--no-config","--no-proxy","--recursive","--level=2","--no-host-directories","--no-parent","--max-redirect=0","--tries=1","--timeout=60","--wait=1","--limit-rate=250k","--quota=32m","--directory-prefix="+str(out/"mirror"),local]
     elif a.tool=="aria2":
@@ -143,7 +155,8 @@ def main():
                 (out/"rendered.html").write_text(page.content()[:5_000_000])
             finally:browser.close()
         return
-    result=subprocess.run(cmd,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=1500 if a.tool=="aria2" else 180)
+    result=subprocess.run(cmd,env=env,stdin=subprocess.DEVNULL,timeout=1500 if a.tool=="aria2" else 180)
+    print("ADAPTER BINARY EXIT: "+str(result.returncode),flush=True)
     if result.returncode:raise SystemExit(result.returncode)
 
 if __name__=="__main__":main()
