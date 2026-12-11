@@ -142,7 +142,7 @@ def scratch():
 @contextmanager
 def index_guard(rel):
     """No mutation of approved/processed paths, no mutation during a batch."""
-    with (DB/".incremental.lock").open("a+b") as a,(DB/".bulk-index.lock").open("a+b") as b:
+    with (DB/".incremental.lock").open("r+b") as a,(DB/".bulk-index.lock").open("r+b") as b:
         try:
             for f in (a,b):fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise Busy("Index worker active")
@@ -191,6 +191,7 @@ def replace_source(key,rel,original_sha,original_sig,candidate=None):
         row=STATE["records"][key]
         row["backup"]=True;save()
         if candidate is None:
+            if health.sig(target)!=original_sig or health.digest(target)!=original_sha:raise Busy("Source changed")
             target.unlink();syncdir(target.parent)
             mark(key,rel,"QUARANTINED",row["reason"],backup=True)
         else:
@@ -282,11 +283,15 @@ def process_local(cfg):
                         if not dst.exists():copy_checked(repaired[0],dst)
                         mark(key,rel,"REVIEW","Structural repair candidate; completeness not proven",candidate=True,attempts=attempt)
                     else:
-                        candidate=redownload(rel,folder,run,cfg)
+                        try:
+                            candidate=redownload(rel,folder,run,cfg)
+                        except health.Hold as redownload_error:
+                            candidate=None
+                            reason+="; redownload: "+str(redownload_error)
                         if candidate is not None:
                             replace_source(key,rel,sha,r["signature"],candidate)
                         elif attempt>=RETRIES:
-                            if cfg.get("quarantine_failed") is True and reason.startswith(("INVALID_HEADER","PDFINFO_FAILED","QPDF_FATAL")):
+                            if cfg.get("quarantine_failed") is True and (reason.startswith("INVALID_HEADER") or any(x in reason.lower() for x in ("couldn\'t find trailer","couldn\'t read xref","unable to find trailer","damaged pdf","invalid xref","unexpected eof","top-level pages object"))):
                                 mark(key,rel,"QUARANTINE_PENDING",reason,attempts=attempt)
                                 replace_source(key,rel,sha,r["signature"])
                             else:mark(key,rel,"REVIEW",reason,attempts=attempt)
@@ -386,9 +391,11 @@ def process_sources(cfg):
             return True
         except (Busy,subprocess.SubprocessError,OSError,ValueError) as exc:
             count=source.get("failures",0)+1
-            # Stop after three errors, including access refusal. Never evade denial.
-            source.update(status="paused" if count>=3 else "retry",error=str(exc)[:300],failures=count,
-                          due=time.time()+(86400 if count>=3 else 300*count))
+            # Explicit access refusals pause immediately; transient failures back off.
+            blocked=any(x in str(exc) for x in ("HTTP 401","HTTP 403","HTTP 429","robots.txt disallows","Non-public host"))
+            paused=blocked or count>=3
+            source.update(status="paused" if paused else "retry",error=str(exc)[:300],failures=count,
+                          due=time.time()+(86400 if paused else 300*count))
             save();return True
     return False
 
@@ -433,17 +440,23 @@ def import_hikari():
     with (run/"publication.tsv").open(newline="",encoding="utf-8") as f:rows=list(csv.DictReader(f,delimiter="\t"))
     by_sha={r["SHA256"]:r for r in rows if r["STATUS"]=="HOLD_QPDF"}
     with report.open(newline="",encoding="utf-8") as f:audits=list(csv.DictReader(f,delimiter="\t"))
+    source=STATE["sources"].setdefault("hikari",{"queue":[],"seen":{},"next":0})
+    for item in rows:
+        if item["STATUS"] in ("IMPORTED","DUPLICATE"):
+            source["seen"][item["URL"]]="prior-download"
     for row in audits:
         src=by_sha.get(row["ORIGINAL_SHA"])
         if not src or src["MODEL"]!=row["MODEL"] or src["NAME"]!=row["NAME"]:raise ValueError("Audit provenance mismatch")
         rel="HIKARI/"+clean_name(row["MODEL"])+"/"+clean_name(row["NAME"])
         key=ident(rel,row["ORIGINAL_SHA"])
-        if STATE["records"].get(key,{}).get("status") in ("IMPORTED","DUPLICATE","REVIEW"):continue
+        if STATE["records"].get(key,{}).get("status") in ("IMPORTED","DUPLICATE","REVIEW"):
+            source["seen"][src["URL"]]=key
+            continue
         original=run/"pdf"/(hashlib.sha256(src["URL"].encode()).hexdigest()[:20]+".pdf")
         if original.is_symlink() or health.digest(original)!=row["ORIGINAL_SHA"]:raise ValueError("Original changed")
         if row["STATUS"] not in ("PASS_NORMALIZED","PASS_ORIGINAL"):
             backup_original(key,original,row["ORIGINAL_SHA"])
-            mark(key,rel,"REVIEW",row["DETAIL"],backup=True,sha=row["ORIGINAL_SHA"]);continue
+            mark(key,rel,"REVIEW",row["DETAIL"],backup=True,sha=row["ORIGINAL_SHA"]);source["seen"][src["URL"]]=key;save();continue
         candidate=Path(row["CANDIDATE"])
         if candidate.parent!=audit/"candidates" or candidate.is_symlink() or candidate.stat().st_uid!=0 or candidate.stat().st_mode&0o022:raise ValueError("Untrusted audit candidate")
         with scratch() as (folder,tool,copy):
@@ -453,6 +466,9 @@ def import_hikari():
             backup_original(key,original,row["ORIGINAL_SHA"])
             status=publish_new(rel,checked)
             mark(key,rel,status,"Prior full-page audit + hash/structure revalidation",backup=True,sha=row["ORIGINAL_SHA"])
+            source["seen"][src["URL"]]=key;save()
+    STATE["hikari_import_complete"]=True
+    save()
     print("HIKARI AUDIT IMPORT COMPLETE",flush=True)
 
 def main():
@@ -474,6 +490,8 @@ def main():
             if args.import_hikari_audit:import_hikari()
             else:
                 request_one()
+                if cfg.get("import_hikari_audit") is True and not STATE.get("hikari_import_complete"):
+                    import_hikari()
                 process_local(cfg)
                 process_sources(cfg)
         except (Busy,subprocess.SubprocessError,OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
