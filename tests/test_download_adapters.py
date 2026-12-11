@@ -63,8 +63,33 @@ class AdapterTests(unittest.TestCase):
                 t=ranges.Transfer(p,j,"https://example.org/a.pdf",root,None,None)
                 self.assertTrue(t.probe());t.piece(0)
                 again=ranges.Transfer(p,j,t.url,root,None,None)
-                self.assertTrue(again.probe());again.piece(0)
-                self.assertEqual(calls.count((0,3)),1)
+                self.assertTrue(again.probe())
+                part=again.cache/"0.part"
+                actual_lstat=Path.lstat
+                # Only simulate ownership of this exact fixture file. The real
+                # mode, type, size and content/hash checks are still exercised.
+                def part_owner(uid):
+                    def lstat(path,*args,**kwargs):
+                        st=actual_lstat(path,*args,**kwargs)
+                        if path==part:
+                            return SimpleNamespace(st_mode=st.st_mode,st_size=st.st_size,st_uid=uid)
+                        return st
+                    return lstat
+                with patch.object(Path,"lstat",part_owner(65534)):
+                    with self.assertRaisesRegex(ValueError,"Unsafe cache part"):
+                        again.piece(0)
+                with patch.object(Path,"lstat",part_owner(0)):
+                    part.chmod(0o640)
+                    with self.assertRaisesRegex(ValueError,"Unsafe cache part"):
+                        again.piece(0)
+                    part.chmod(0o600)
+                    again.piece(0)
+                    self.assertEqual(calls.count((0,3)),1)
+                    # A changed chunk is never silently reused.
+                    part.write_bytes(b"xxxx")
+                    again.piece(0)
+                    self.assertEqual(calls.count((0,3)),2)
+                    self.assertEqual(part.read_bytes(),data[:4])
                 again.piece(4);again.piece(8)
                 final=root/"final";final.write_bytes(data);again.verify(final)
                 final.write_bytes(b"abcdefghix")
@@ -72,4 +97,4 @@ class AdapterTests(unittest.TestCase):
                 tag[0]='"v2"'
                 changed=ranges.Transfer(p,j,t.url,root,None,None)
                 changed.probe();changed.piece(0)
-                self.assertEqual(calls.count((0,3)),2)
+                self.assertEqual(calls.count((0,3)),3)
