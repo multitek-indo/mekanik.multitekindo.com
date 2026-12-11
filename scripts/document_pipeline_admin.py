@@ -1,4 +1,5 @@
-"""Admin API for the root-owned document pipeline. Never accepts paths/URLs/commands."""
+"""Admin API: ID-only recovery actions and bounded public HTTPS bulk requests."""
+import bulk_download as bulk
 import hashlib
 import json
 import os
@@ -44,6 +45,24 @@ def download(payload):
 def handle(payload):
     if not isinstance(payload,dict):raise ValueError("Invalid payload")
     action=payload.get("action")
+    if action=="bulk_list":
+        if set(payload)!={"action"}:raise ValueError("Invalid list request")
+        data=snapshot()
+        return {"available":"bulk_jobs" in data,"jobs":data.get("bulk_jobs",[]),"error":data.get("bulk_error","")}
+    if isinstance(action,str) and action.startswith("bulk_"):
+        req=bulk.request(payload)
+        directory=CONTROL/"requests"
+        if directory.is_symlink() or not directory.is_dir() or not snapshot().get("available"):raise ValueError("Pipeline not installed")
+        if "bulk_jobs" not in snapshot():raise ValueError("Bulk worker not installed")
+        target=directory/("bulk-"+req["id"]+".json")
+        fd,name=tempfile.mkstemp(prefix=".bulk-",dir=directory)
+        try:
+            with os.fdopen(fd,"w") as f:
+                json.dump(req,f);f.flush();os.fsync(f.fileno())
+            try:os.link(name,target)
+            except FileExistsError:raise ValueError("Job request already queued")
+        finally:Path(name).unlink(missing_ok=True)
+        return {"queued":True,"id":req["id"]}
     if action=="list":
         offset=payload.get("offset",0)
         if set(payload)-{"action","offset"} or type(offset)!=int or not 0<=offset<=2000:raise ValueError("Invalid offset")
