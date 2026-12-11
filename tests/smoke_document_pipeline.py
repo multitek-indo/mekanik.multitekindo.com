@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Root-only isolated smoke test; no production paths, DB, requests or network."""
 import csv
+import errno
+import sys
+from contextlib import nullcontext
 import grp
 import hashlib
 import json
@@ -34,11 +37,20 @@ def main():
     worker=pwd.getpwnam("mtk-docworker")
     assert worker.pw_uid not in (0,user.pw_uid)
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix="mtk-smoke-",dir="/var/tmp") as d:
+    if len(sys.argv)>1:
+        fixture=Path(sys.argv[1])
+        assert len(sys.argv)==2 and fixture.parent==Path("/run") and fixture.name.startswith("mtk-cross-mount-")
+        assert fixture.is_dir() and not fixture.is_symlink() and fixture.stat().st_uid==0
+        assert {x.name for x in fixture.iterdir()}=={"manuals","vault"}
+        for x in fixture.iterdir():assert x.is_dir() and not x.is_symlink() and not list(x.iterdir())
+        context=nullcontext(str(fixture))
+    else:
+        context=tempfile.TemporaryDirectory(prefix="mtk-smoke-",dir="/var/tmp")
+    with context as d:
         root=Path(d);os.chown(root,0,gid);root.chmod(0o750)
         p.ROOT=root/"manuals";p.DATA=root/"data";p.DB=p.DATA/"database";p.VAULT=root/"vault";p.CONTROL=root/"control"
         for folder in (p.ROOT,p.ROOT/"TEST",p.DATA,p.DB,p.DATA/"inventory",p.VAULT,p.VAULT/"originals",p.VAULT/"candidates",p.VAULT/"incoming",p.CONTROL,p.CONTROL/"requests",p.CONTROL/"exports"):
-            folder.mkdir(mode=0o700)
+            folder.mkdir(mode=0o700,exist_ok=True)
         for folder in (p.CONTROL,p.CONTROL/"requests",p.CONTROL/"exports"):
             os.chown(folder,0,gid);folder.chmod(0o730 if folder.name=="requests" else 0o750)
         p.STATE={"schema":1,"records":{},"sources":{}}
@@ -49,6 +61,14 @@ def main():
         with sqlite3.connect(p.DB/"manuals.sqlite") as c:
             c.execute("create table docs(rel text)")
             c.execute("insert into docs values('TEST/published.pdf')")
+        if len(sys.argv)>1:
+            probe=p.VAULT/"probe";probe.write_bytes(b"probe")
+            dest=p.ROOT/"probe"
+            try:os.link(probe,dest)
+            except OSError as e:assert e.errno==errno.EXDEV,e
+            else:raise AssertionError("Fixture must reproduce EXDEV with separate mount boundaries")
+            finally:probe.unlink();dest.unlink(missing_ok=True)
+            print("CROSS-MOUNT EXDEV REPRODUCED: PASS",flush=True)
         src=p.ROOT/"TEST/valid.pdf";src.write_bytes(pdf())
         with p.scratch() as (folder,run,copy):
             original,sha=copy(src,h.digest(src))
@@ -81,6 +101,18 @@ def main():
         assert broken.read_bytes()==body and p.STATE["records"][key]["status"]=="RESTORED"
         assert (p.VAULT/"originals"/(key+".pdf")).read_bytes()==body
         print("KEEP / QUARANTINE / ADMIN SPOOL / RESTORE: PASS",flush=True)
+        rel="TEST/replace.pdf";target=p.ROOT/rel;target.write_bytes(body)
+        sha=h.digest(target);signature=h.sig(target);key=p.ident(rel,sha)
+        p.mark(key,rel,"CHECKING","fixture",sha=sha,signature=signature)
+        p.replace_source(key,rel,sha,signature,src)
+        assert target.read_bytes()==pdf()
+        assert (p.VAULT/"originals"/(key+".pdf")).read_bytes()==body
+        try:p.install_bytes(src,target,h.digest(src))
+        except p.Busy:pass
+        else:raise AssertionError("Occupied destination overwritten")
+        assert target.read_bytes()==pdf()
+        assert not list(target.parent.glob(".mtk-stage-*"))
+        print("ATOMIC REPLACEMENT / NO OVERWRITE / STAGE CLEANUP: PASS",flush=True)
         for protected in ("TEST/baseline.pdf","TEST/published.pdf"):
             try:
                 with p.index_guard(protected):raise AssertionError("Protected path mutable")
