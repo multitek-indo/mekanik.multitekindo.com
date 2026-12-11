@@ -196,6 +196,6 @@ function createJobs({filename=process.env.MTK_JOBS_DB,now=Date.now,trust=process
    }catch(e){res.setHeader("Connection","close");if(e.code||e instanceof RangeError)return reply(res,503,{error:"Penyimpanan atau unggahan sedang tidak tersedia."});return reply(res,400,{error:e instanceof SyntaxError?"Formulir tidak valid.":String(e.message).slice(0,180)});}finally{inflight--;}
   }catch{if(!res.headersSent)reply(res,503,{error:"Layanan lowongan/donasi belum tersedia."});else res.destroy();}
  }
- return {handle,close(){if(db){db.close();db=null;}},enabled:!!filename};
+ return {handle,init(){if(filename)try{open();}catch{console.error("Multitek jobs storage unavailable; check private directory and configuration");}},close(){if(db){db.close();db=null;}},enabled:!!filename};
 }
 module.exports={createJobs,fields,imageBytes,ipIdentity};
