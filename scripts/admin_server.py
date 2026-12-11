@@ -129,6 +129,11 @@ def status():
         out["maintenance_scan"]["sample"]=scan.get("documents",[])[:20]
     except (OSError,ValueError,KeyError,TypeError):
         out["maintenance_scan"]=None
+    try:
+        import auto_index_review
+        out["auto_index"]=auto_index_review.summary()
+    except (OSError,ValueError,KeyError,TypeError):
+        out["auto_index"]={"enabled":os.environ.get("MTK_AUTO_INDEX")=="1","error":"Failure report unavailable"}
     out["scheduled_backups"]=sorted(p.name for p in (DATA/"backup/scheduled").glob("????-??-??") if p.is_dir() and (p/"manifest.json").is_file())[-7:]
     import backup_recovery as recovery
     try:
@@ -367,6 +372,18 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as e:
                 self.send_json(409,{"error":str(e)[:250]})
             return
+        if self.path=="/api/auto-index/review":
+            try:
+                import auto_index_review
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=2048:
+                    raise ValueError("Invalid request size")
+                data=json.loads(self.rfile.read(n))
+                storage_guard()
+                self.send_json(200,auto_index_review.handle(data))
+            except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError) as e:
+                self.send_json(409,{"error":str(e)[:2000]})
+            return
         if self.path in ("/api/incremental/approve","/api/incremental/publish","/api/incremental/discard"):
             try:
                 import incremental
@@ -376,6 +393,8 @@ class Handler(BaseHTTPRequestHandler):
                 data=json.loads(self.rfile.read(n))
                 storage_guard()
                 action=self.path.rsplit("/",1)[1]
+                if os.environ.get("MTK_AUTO_INDEX")=="1":
+                    raise ValueError("Automatic indexing active; manual batch actions disabled")
                 if action=="publish" and isinstance(data,dict) and data.get("use_saved_policy") is True:
                     import admin_workflow
                     result=admin_workflow.publish_saved(data)
