@@ -17,6 +17,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 import bulk_download as bulk
+import download_range as ranges
 
 TOOLS=("httrack","wget","scrapy","playwright","aria2")
 DISCOVERY=TOOLS[:-1]
@@ -52,10 +53,11 @@ def range_slice(value,size):
     return first,last,206
 
 class Relay:
-    def __init__(self,j,tool,folder,run,robot,seed):
-        self.j=j;self.tool=tool;self.folder=folder;self.run=run;self.robot=robot
+    def __init__(self,p,j,tool,folder,run,robot,seed):
+        self.p=p;self.j=j;self.tool=tool;self.folder=folder;self.run=run;self.robot=robot
         self.seed=bulk.url(seed,j["host"]);self.cache={};self.links=set();self.requests=0;self.spent=0;self.blocked=None
-        self.deadline=time.monotonic()+(1050 if tool=="aria2" else 200)
+        self.transfer=None;self.probed=False
+        self.deadline=time.monotonic()+(1550 if tool=="aria2" else 200)
 
     def response(self,req):
         if not isinstance(req,dict) or set(req)!={"url","method","range"} or req["method"] not in ("GET","HEAD") or not isinstance(req["range"],str) or len(req["range"])>100:
@@ -66,6 +68,17 @@ class Relay:
         if self.tool=="aria2" and value!=self.seed:raise AdapterError("Transfer URL outside exact seed")
         if self.requests>=MAX_REQUESTS or time.monotonic()>self.deadline:raise AdapterError("Adapter request/time budget")
         self.requests+=1
+        if self.tool=="aria2" and not self.probed:
+            candidate=ranges.Transfer(self.p,self.j,value,self.folder,self.run,self.robot)
+            if candidate.probe():self.transfer=candidate
+            self.probed=True
+        if self.transfer:
+            size=self.transfer.total
+            first,last,status=range_slice(req["range"],size)
+            length=last-first+1
+            header={"status":status,"type":self.transfer.ctype,"length":length,"size":0 if method=="HEAD" else length,"accept_ranges":True}
+            if status==206:header["range"]=f"bytes {first}-{last}/{size}"
+            return header,self.transfer,first,0 if method=="HEAD" else length
         if value not in self.cache:
             if not self.robot.can_fetch(bulk.UA,value):
                 self.blocked="robots.txt disallows request";raise bulk.Refusal(self.blocked)
@@ -112,7 +125,7 @@ def execute(p,j,tool,seed,folder,run,robot):
     user=pwd.getpwnam("mtk-download-adapter")
     if user.pw_uid in (0,pwd.getpwnam("mekanik").pw_uid,pwd.getpwnam("mtk-docworker").pw_uid):
         raise AdapterError("Invalid adapter identity")
-    relay=Relay(j,tool,folder,run,robot,seed)
+    relay=Relay(p,j,tool,folder,run,robot,seed)
     with tempfile.TemporaryDirectory(prefix="job-",dir=RUNTIME) as name:
         work=Path(name);work.chmod(0o755)
         (work/"request.json").write_text(json.dumps({"url":relay.seed}))
@@ -124,7 +137,7 @@ def execute(p,j,tool,seed,folder,run,robot):
             server.listen(4);server.settimeout(0.25)
             unit="mtk-download-adapter-"+work.name+".service"
             interpreter=str(VENV if tool in ("scrapy","playwright") else Path("/usr/bin/python3"))
-            runtime=1100 if tool=="aria2" else 210
+            runtime=1600 if tool=="aria2" else 210
             properties=[
                 "User=mtk-download-adapter","Group=mtk-download-adapter","PrivateNetwork=yes","PrivateTmp=yes","PrivateDevices=yes",
                 "NoNewPrivileges=yes","ProtectHome=yes","ProtectSystem=strict","ProtectKernelTunables=yes","ProtectKernelModules=yes",
@@ -155,7 +168,9 @@ def execute(p,j,tool,seed,folder,run,robot):
                                 req=json.loads(line)
                             header,target,start,length=relay.response(req)
                             conn.sendall(json.dumps(header,separators=(",",":")).encode()+b"\n")
-                            if length:
+                            if length and isinstance(target,ranges.Transfer):
+                                target.stream(conn,start,length)
+                            elif length:
                                 with target.open("rb") as f:
                                     f.seek(start)
                                     left=length
@@ -169,8 +184,7 @@ def execute(p,j,tool,seed,folder,run,robot):
                             # Never fall back around a refusal. Individual bad requests
                             # are isolated; report tool-level failure if no useful output.
                             failure=type(e).__name__
-                            try:conn.sendall(b'{"status":502,"size":0}\n')
-                            except OSError:pass
+                            # Close connection; after a partial response aria2 detects a short body.
             finally:
                 if child.poll() is None:
                     subprocess.run(["/usr/bin/systemctl","stop",unit],timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -178,8 +192,10 @@ def execute(p,j,tool,seed,folder,run,robot):
                     except subprocess.TimeoutExpired:child.kill();child.wait()
             if relay.blocked:raise bulk.Refusal(relay.blocked)
             if tool=="aria2":
-                if child.returncode or relay.seed not in relay.cache:raise AdapterError("aria2 transfer failed")
-                cached,ctype,size=relay.cache[relay.seed]
+                if child.returncode or (not relay.transfer and relay.seed not in relay.cache):raise AdapterError("aria2 transfer failed")
+                if relay.transfer:
+                    cached=None;ctype=relay.transfer.ctype;size=relay.transfer.total
+                else:cached,ctype,size=relay.cache[relay.seed]
                 # Verify exact bytes against the broker response before ingestion.
                 result=out/"transfer.pdf"
                 fd=os.open(result,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -190,7 +206,8 @@ def execute(p,j,tool,seed,folder,run,robot):
                     if not stat.S_ISREG(st.st_mode) or st.st_uid!=user.pw_uid or st.st_size!=size:raise AdapterError("aria2 output mismatch")
                     with os.fdopen(fd,"rb",closefd=False) as src,dest.open("xb") as dst:
                         shutil.copyfileobj(src,dst,1024*1024)
-                    if p.health.digest(cached)!=p.health.digest(dest):raise AdapterError("aria2 SHA mismatch")
+                    if relay.transfer:relay.transfer.verify(dest)
+                    elif p.health.digest(cached)!=p.health.digest(dest):raise AdapterError("aria2 SHA mismatch")
                     worker=pwd.getpwnam("mtk-docworker");os.chown(dest,worker.pw_uid,worker.pw_gid);dest.chmod(0o400)
                 finally:os.close(fd)
                 return {"path":dest,"type":ctype,"links":[],"status":"complete"}
