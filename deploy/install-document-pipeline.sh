@@ -45,6 +45,7 @@ put() {
 }
 put scripts/document_pipeline.py "$LIB/document_pipeline.py" 0644
 put scripts/document_health.py "$LIB/document_health.py" 0644
+put scripts/bulk_download.py "$LIB/bulk_download.py" 0644
 put deploy/document-pipeline.service /etc/systemd/system/multitek-mechanic-document-pipeline.service 0644
 put deploy/document-pipeline.timer /etc/systemd/system/multitek-mechanic-document-pipeline.timer 0644
 if [ ! -e /etc/multitek-document-pipeline.json ]; then
