@@ -162,3 +162,8 @@
 
 ## [0.1.0] — 2026-12-09
 - Fondasi portal, katalog tautan awal, kalkulator, konsultasi dan preview Node.
+
+## [Unreleased] — Document Pipeline rev.4
+- QPDF health gate, conservative normalization, review-only structural reconstruction, persistent retries and verified quarantine/restore.
+- Root-owned registered HTTPS downloader and private Admin Recovery Center; one-time HIKARI audit migration.
+- Isolated QA and production acceptance required before activation.
