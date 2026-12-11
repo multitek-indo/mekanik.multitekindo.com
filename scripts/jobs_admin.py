@@ -1,5 +1,6 @@
 """Admin-only management of jobs SQLite (no access to manual index)."""
 from contextlib import closing
+import base64
 import os
 from pathlib import Path
 import re
@@ -48,6 +49,13 @@ def handle(action,data):
             return {"rows":[dict(x) for x in rows],"total":c.execute("SELECT count(*) FROM jobs").fetchone()[0],
                     "active":c.execute("SELECT count(*) FROM jobs WHERE status='active' AND expires>?",(now,)).fetchone()[0],
                     "blocks":[dict(x) for x in blocks],"donation_url":setting[0] if setting else ""}
+        if action=="poster":
+            if set(data)!={"id"} or not isinstance(data["id"],str) or not ID.fullmatch(data["id"]):
+                raise ValueError("Poster tidak valid")
+            row=c.execute("SELECT poster FROM jobs WHERE id=?",(data["id"],)).fetchone()
+            if not row or not row[0] or len(row[0])>768*1024 or not row[0].startswith(b"\xff\xd8"):
+                raise ValueError("Poster tidak tersedia")
+            return {"jpeg":base64.b64encode(row[0]).decode("ascii")}
         if action=="manage":
             if set(data)!={"id","action","confirm"} or not isinstance(data["id"],str) or not ID.fullmatch(data["id"]) or data["action"] not in ("hide","show","delete") or data["confirm"] is not True:
                 raise ValueError("Konfirmasi pengelolaan diperlukan")
