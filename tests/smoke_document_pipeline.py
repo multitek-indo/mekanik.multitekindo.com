@@ -171,6 +171,31 @@ def main():
         assert j["status"]=="complete" and j["imported"]==1 and j["pages"]==1,j
         assert (p.ROOT/"BULKTEST/download/service.pdf").read_bytes()==pdf()
         print("BULK JOB / DISCOVERY / REAL PDF INGESTION: PASS",flush=True)
+        catalog="https://www.typicalinternational.com/ec/do/xagj/xagj~2000_1000~~1.html?_cid_=FS_20_30"
+        cdn="https://img.typicalinternational.com/dwfile/fixture.pdf"
+        req=bulk.request({"action":"bulk_create","url":catalog,"brand":"TYPICALTEST","mode":"auto","confirmed":True})
+        (p.CONTROL/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req))
+        bulk.submit(p)
+        requests=[]
+        def typical_raw(value,host,target,run,maximum):
+            assert host in ("www.typicalinternational.com","img.typicalinternational.com")
+            assert value.startswith("https://"+host+"/")
+            requests.append(value)
+            if value.endswith("/robots.txt"):data=b"User-agent: *\nAllow: /\n";kind="text/plain"
+            elif value==catalog:data=('<html><a href="'+cdn+'">manual</a></html>').encode();kind="text/html"
+            elif value==cdn:data=pdf();kind="application/pdf"
+            elif value.endswith("/sitemap.xml"):raise bulk.NotFound("fixture 404")
+            else:raise AssertionError(value)
+            target.write_bytes(data);os.chown(target,worker.pw_uid,worker.pw_gid);target.chmod(0o400)
+            return kind
+        with patch.object(bulk,"raw",side_effect=typical_raw):
+            for _ in range(3):assert bulk.work(p)
+        j=p.STATE["bulk_jobs"][req["id"]]
+        assert j["status"]=="complete" and j["imported"]==1,j
+        assert requests.index("https://img.typicalinternational.com/robots.txt")<requests.index(cdn)
+        files=list((p.ROOT/"TYPICALTEST").rglob("*.pdf"))
+        assert len(files)==1 and files[0].read_bytes()==pdf()
+        print("TYPICAL QUERY / CDN ROBOTS / REAL PDF INGESTION: PASS",flush=True)
     print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
 
 if __name__=="__main__":main()

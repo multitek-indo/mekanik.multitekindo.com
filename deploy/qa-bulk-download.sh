@@ -56,6 +56,7 @@ systemd-run \
     2>&1 | tee "$LOG/pipeline-smoke.log"
 grep -Fxq 'CROSS-MOUNT EXDEV REPRODUCED: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'BULK JOB / DISCOVERY / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
+grep -Fxq 'TYPICAL QUERY / CDN ROBOTS / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'ISOLATED SYSTEMD SMOKE: PASS' "$LOG/pipeline-smoke.log"
 
 echo "========== REAL EXTERNAL TOOL SMOKE =========="

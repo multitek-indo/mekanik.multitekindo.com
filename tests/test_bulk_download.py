@@ -73,3 +73,21 @@ class BulkTests(unittest.TestCase):
             admin.handle({"action":"bulk_cancel","id":ident,"confirmed":True});b.submit(p)
             self.assertEqual(j["status"],"cancelled")
             self.assertEqual(j["queue"],[])
+
+    def test_typical_catalog_and_cdn_scope(self):
+        catalog="https://www.typicalinternational.com/ec/do/xagj/xagj~2000_1000~~1.html?_cid_=FS_20_30"
+        pdf="https://img.typicalinternational.com/dwfile/8E/68/16/GC6930A%20intelligent%20sewing%20machine.pdf"
+        host="www.typicalinternational.com"
+        req=b.request({"action":"bulk_create","url":catalog,"brand":"TYPICAL","mode":"auto","confirmed":True})
+        self.assertEqual(req["url"],catalog)
+        self.assertEqual(b.url("https://"+host+"/ec/do/xagj/xagj~2010_1000~~1~0000000000000065-1.html?key=&usetype="),"https://"+host+"/ec/do/xagj/xagj~2010_1000~~1~0000000000000065-1.html?key=&usetype=")
+        for bad in (catalog+"&token=x",catalog.replace("FS_20_30","https%3A%2F%2F127.0.0.1"),catalog.replace(host,"example.org"),"https://"+host+"/other?_cid_=FS_20_30"):
+            with self.assertRaises(ValueError):b.url(bad)
+        self.assertEqual(b.item_url(pdf,host,"direct"),pdf)
+        for bad,origin,kind in ((pdf,"example.org","direct"),(pdf,host,"page"),(pdf+"?id=1",host,"direct"),(pdf.replace("/dwfile/","/other/"),host,"direct"),(pdf.replace("img.typicalinternational.com","evil.example.org"),host,"direct"),(pdf.replace(".pdf",".html"),host,"direct")):
+            with self.assertRaises(ValueError):b.item_url(bad,origin,kind)
+        job={"host":host,"seen":[],"queue":[]}
+        b.enqueue(job,pdf,"direct",1)
+        b.enqueue(job,pdf,"direct",1)
+        b.enqueue(job,"https://img.typicalinternational.com/other.pdf","direct",1)
+        self.assertEqual([i["url"] for i in job["queue"]],[pdf])
