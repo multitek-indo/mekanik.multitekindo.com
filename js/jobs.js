@@ -1,6 +1,7 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto"),{isIP}=require("node:net"),{execFile}=require("node:child_process");
-const {DatabaseSync}=require("node:sqlite");
+// Load SQLite lazily so manual portal remains available if jobs storage is disabled.
+
 const MIN=60000,DAY=86400000,MAX_IMAGE=10*1024*1024,MAX_BODY=14*1024*1024,MAX_POSTER=768*1024;
 const ORIGIN="https://mekanik.multitekindo.com";
 const SCHEMA=String.raw`
@@ -35,7 +36,7 @@ function fields(obj){
 }
 function imageBytes(v){
  if(v===undefined||v==="")return null;
- if(typeof v!=="string"||v.length>Math.ceil(MAX_IMAGE/3)*4||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(v))throw Error("Poster tidak valid (maksimal 10 MB).");
+ if(typeof v!=="string"||v.length>Math.ceil(MAX_IMAGE/3)*4||v.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(v))throw Error("Poster tidak valid (maksimal 10 MB).");
  const b=Buffer.from(v,"base64");if(!b.length||b.length>MAX_IMAGE||b.toString("base64")!==v)throw Error("Poster tidak valid (maksimal 10 MB).");return b;
 }
 function sanitize(b){
@@ -77,7 +78,8 @@ function createJobs({filename=process.env.MTK_JOBS_DB,now=Date.now,trust=process
   if(!filename||!path.isAbsolute(filename)||path.basename(filename)!=="jobs.sqlite")throw Error("Jobs not configured");
   const dir=path.dirname(filename),st=fs.lstatSync(dir);
   if(!st.isDirectory()||st.isSymbolicLink()||fs.realpathSync(dir)!==dir||st.uid!==process.getuid()||(st.mode&0o077))throw Error("Unsafe jobs directory");
-  if(fs.existsSync(filename)){const s=fs.lstatSync(filename);if(!s.isFile()||s.isSymbolicLink()||s.uid!==process.getuid()||(s.mode&0o077))throw Error("Unsafe jobs database");}
+  try{const s=fs.lstatSync(filename);if(!s.isFile()||s.isSymbolicLink()||s.uid!==process.getuid()||(s.mode&0o077))throw Error("Unsafe jobs database");}catch(e){if(e.code!=="ENOENT")throw e;}
+  const {DatabaseSync}=require("node:sqlite");
   const c=new DatabaseSync(filename);
   try{
    fs.chmodSync(filename,0o600);
@@ -116,12 +118,12 @@ function createJobs({filename=process.env.MTK_JOBS_DB,now=Date.now,trust=process
    db.prepare("DELETE FROM identities WHERE t<?").run(t-DAY);
    db.prepare("DELETE FROM blocks WHERE until<? AND last_seen<?").run(t,t-30*DAY);
    for(const [actor,kind,col] of [[ip,"ip","ip"],[browser,"browser","browser"]]){
-    const b=blocked(actor,t);if(b)return Math.ceil((b.until-t)/1000);
+    const b=blocked(actor,t);if(b){report(actor,kind,"Posting berulang saat diblokir",t,b.until);return Math.ceil((b.until-t)/1000);}
     const counts=db.prepare("SELECT count(*) n,coalesce(sum(t>?),0) recent FROM attempts WHERE "+col+"=?").get(t-10*MIN,actor);
     if(counts.recent>=2||counts.n>=5){report(actor,kind,"Posting beruntun",t);return 86400;}
    }
    const total=db.prepare("SELECT count(*) n,coalesce(sum(t>?),0) recent FROM attempts").get(t-60*MIN);
-   if(total.recent>=40||total.n>=150){report("global","global","Batas pengiriman portal tercapai",t,t+60*MIN);return 3600;}
+   if(total.recent>=40||total.n>=150){const wait=total.n>=150?DAY:60*MIN;report("global","global","Batas pengiriman portal tercapai",t,t+wait);return wait/1000;}
    db.prepare("INSERT INTO attempts VALUES(?,?,?)").run(t,ip,browser);return 0;
   });
  }
@@ -131,7 +133,7 @@ function createJobs({filename=process.env.MTK_JOBS_DB,now=Date.now,trust=process
    const ids=[["company",mac("company:"+norm(x.company))]];
    if(x.phone)ids.push(["contact",mac("contact:"+x.phone.replace(/\D/g,""))]);
    for(const [kind,actor] of ids){
-    const b=blocked(actor,t);if(b)return Math.ceil((b.until-t)/1000);
+    const b=blocked(actor,t);if(b){report(actor,kind,"Posting berulang saat diblokir",t,b.until);return Math.ceil((b.until-t)/1000);}
     const n=db.prepare("SELECT count(*) n,coalesce(sum(t>?),0) recent FROM identities WHERE actor=?").get(t-10*MIN,actor);
     if(n.recent>=3||n.n>=8){report(actor,kind,"Identitas posting berulang",t);return 86400;}
    }
@@ -191,7 +193,7 @@ function createJobs({filename=process.env.MTK_JOBS_DB,now=Date.now,trust=process
     if(result.duplicate)return reply(res,409,{error:"Lowongan yang sama sudah dikirim."});
     if(result.capacity)return reply(res,503,{error:"Kapasitas lowongan penuh. Hubungi administrator."});
     return reply(res,201,{id:result.id,message:"Lowongan berhasil diterbitkan."});
-   }catch(e){res.setHeader("Connection","close");return reply(res,400,{error:e instanceof SyntaxError?"Formulir tidak valid.":String(e.message).slice(0,180)});}finally{inflight--;}
+   }catch(e){res.setHeader("Connection","close");if(e.code||e instanceof RangeError)return reply(res,503,{error:"Penyimpanan atau unggahan sedang tidak tersedia."});return reply(res,400,{error:e instanceof SyntaxError?"Formulir tidak valid.":String(e.message).slice(0,180)});}finally{inflight--;}
   }catch{if(!res.headersSent)reply(res,503,{error:"Layanan lowongan/donasi belum tersedia."});else res.destroy();}
  }
  return {handle,close(){if(db){db.close();db=null;}},enabled:!!filename};
