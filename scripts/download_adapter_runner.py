@@ -46,6 +46,8 @@ def main():
     sock=work/"broker.sock";out=work/"out"
     out.mkdir(mode=0o700,exist_ok=True)
     os.chdir(out)
+    os.environ["HOME"]=str(out)
+    os.environ["XDG_CACHE_HOME"]=str(out/"cache")
     # The service must have a network namespace containing only loopback.
     if {name for _,name in socket.if_nameindex()}!={"lo"}:raise RuntimeError("Private network not established")
     class Relay(http.server.BaseHTTPRequestHandler):
