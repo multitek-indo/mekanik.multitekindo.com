@@ -30,7 +30,7 @@ MAX_DEPTH=3
 MAX_BYTES=2*1024**3
 FILE_BYTES=200_000_000
 HTML_BYTES=5_000_000
-TERMINAL={"complete","cancelled","limit"}
+TERMINAL={"complete","complete_with_errors","no_pdf","cancelled","limit"}
 ACTIVE={"queued","running","retry","waiting"}
 
 class Refusal(ValueError):pass
@@ -129,8 +129,9 @@ def raw(value,host,target,run,maximum):
           "--silent","--show-error","--output",str(target),"--write-out","%{http_code}\n%{content_type}"]
     time.sleep(3)
     target.unlink(missing_ok=True)
+    started=time.monotonic()
     r=run(args+[value],910 if maximum>HTML_BYTES else 100)
-    if r.returncode in (16,92) and r.stdout.split(b"\n",1)[0] in (b"000",b"200",b""):
+    if time.monotonic()-started<30 and r.returncode in (16,92) and r.stdout.split(b"\n",1)[0] in (b"000",b"200",b""):
         # Only protocol failure, not access denial or a server response.
         time.sleep(3);target.unlink(missing_ok=True)
         r=run(args+["--http1.1",value],910 if maximum>HTML_BYTES else 100)
@@ -194,9 +195,14 @@ def discover(j,item,source,ctype,robot):
                 enqueue(j,sm,"sitemap",0)
     else:raise Refusal("Unsupported non-PDF content")
 
+def completed_status(j):
+    if j.get("limited"):return "limit"
+    if j["failed"] or j["review"]:return "complete_with_errors"
+    return "complete" if j["files"] else "no_pdf"
+
 def finish_item(j,item):
     j["seen"].append(item["url"]);j["queue"].pop(0)
-    j["status"]="queued" if j["queue"] else ("limit" if j.get("limited") else "complete")
+    j["status"]="queued" if j["queue"] else completed_status(j)
     j.update(due=0,updated=time.time(),error="")
 
 def work(p):
@@ -205,7 +211,7 @@ def work(p):
     if not eligible:return False
     j=min(eligible,key=lambda x:x.get("updated",0))
     if not j["queue"]:
-        j["status"]="limit" if j.get("limited") else "complete";p.save();return True
+        j["status"]=completed_status(j);p.save();return True
     # Prioritize direct PDF discovery over recursive HTML; preserve retries.
     j["queue"].sort(key=lambda x:0 if x["kind"]=="direct" else 1)
     item=j["queue"][0];value=item["url"];kind=item["kind"]
