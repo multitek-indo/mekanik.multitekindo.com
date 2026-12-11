@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased] — Auto Index rev.3
+- Opt-in automatic approval, OCR, saved-policy classification and atomic publication of new PDFs.
+- Persistent three-attempt document retry with 120/240-second backoff, source-specific holds and continuation of other candidates; infrastructure failures remain fail-closed.
+- Admin rev.3 shows real automatic mode, failure reports and authorized bounded PNG preview; review decisions never delete original PDFs.
+- Revalidate latest saved policy before publish and serialize policy writes with publication. See [Auto Index operations](docs/AUTO-INDEX.md). QA and production deployment pending.
+
 ## [1.1.0] — jobs and voluntary developer support (pending QA/deployment)
 - Public job list and immediate no-account posting, optional sanitized poster up to 10 MiB input.
 - Persistent posting-only anti-spam controls, admin moderation and block reports, configurable HTTPS donation link. Separate bounded SQLite store, included in daily backups. No changes to manual index or existing access rules.
