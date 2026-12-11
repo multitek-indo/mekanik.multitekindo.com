@@ -54,6 +54,7 @@ def handle(payload):
         directory=CONTROL/"requests"
         if directory.is_symlink() or not directory.is_dir() or not snapshot().get("available"):raise ValueError("Pipeline not installed")
         if "bulk_jobs" not in snapshot():raise ValueError("Bulk worker not installed")
+        if sum(1 for _ in directory.glob("bulk-*.json"))>=20:raise ValueError("Bulk request queue full; retry after worker processes requests")
         target=directory/("bulk-"+req["id"]+".json")
         fd,name=tempfile.mkstemp(prefix=".bulk-",dir=directory)
         try:
