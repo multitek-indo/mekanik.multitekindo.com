@@ -225,6 +225,7 @@ def work(p):
     if not eligible:return False
     j=min(eligible,key=lambda x:x.get("updated",0))
     if not j["queue"]:
+        if pending_adapters(j) and (j["bytes"]>=MAX_BYTES or j["files"]>=MAX_FILES):j["limited"]=True
         if pending_adapters(j) and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES:
             return run_discovery_adapter(p,j)
         j["status"]=completed_status(j);p.save();return True
@@ -250,7 +251,8 @@ def work(p):
             if use_aria:
                 import download_adapters as adapters
                 try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
-                except adapters.AdapterError as e:raise Retry(str(e)) from e
+                except (Refusal,NotFound):raise
+                except (ValueError,OSError,RuntimeError) as e:raise Retry(str(e)) from e
                 source=result["path"];ctype=result["type"];j["method"]="ARIA2_RANGE" if result.get("range_supported") else "ARIA2_RELAY"
                 j.setdefault("adapter_results",[]).append({"tool":"aria2","status":"complete","links":1,"detail":"Verified remote ranges" if result.get("range_supported") else "Origin has no usable strong ETag/range; full relay"})
             else:
