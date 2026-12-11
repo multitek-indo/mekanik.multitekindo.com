@@ -14,18 +14,25 @@ from urllib.parse import urlsplit,urljoin
 TOOLS=("httrack","wget","scrapy","playwright","aria2")
 MAX_BODY=200_000_000
 
-def exchange(sockpath,value,method="GET",range_header=""):
+from contextlib import contextmanager
+
+@contextmanager
+def exchange_stream(sockpath,value,method="GET",range_header=""):
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
-        s.settimeout(1000)
+        s.settimeout(1200)
         s.connect(str(sockpath))
         s.sendall(json.dumps({"url":value,"method":method,"range":range_header},separators=(",",":")).encode()+b"\n")
         with s.makefile("rb") as f:
             header=json.loads(f.readline(8193))
             size=header["size"]
             if type(size)!=int or not 0<=size<=MAX_BODY:raise ValueError("Invalid relay size")
-            body=f.read(size)
-            if len(body)!=size:raise OSError("Short relay response")
-            return header,body
+            yield header,f
+
+def exchange(sockpath,value,method="GET",range_header=""):
+    with exchange_stream(sockpath,value,method,range_header) as (header,f):
+        size=header["size"];body=f.read(size)
+        if len(body)!=size:raise OSError("Short relay response")
+        return header,body
 
 def main():
     ap=argparse.ArgumentParser()
@@ -40,7 +47,7 @@ def main():
     out.mkdir(mode=0o700,exist_ok=True)
     os.chdir(out)
     # The service must have a network namespace containing only loopback.
-    if set(os.listdir("/sys/class/net"))!={"lo"}:raise RuntimeError("Private network not established")
+    if {name for _,name in socket.if_nameindex()}!={"lo"}:raise RuntimeError("Private network not established")
     class Relay(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def do_HEAD(self):self.relay("HEAD")
@@ -49,6 +56,21 @@ def main():
             try:
                 if not self.path.startswith("/") or self.path.startswith("//"):raise ValueError("Invalid path")
                 remote="https://"+host+self.path
+                if a.tool=="aria2":
+                    # Stream verified remote chunks instead of buffering the whole PDF.
+                    with exchange_stream(sock,remote,method,self.headers.get("Range","")) as (h,f):
+                        self.send_response(h["status"])
+                        self.send_header("Content-Type",h.get("type","application/octet-stream"))
+                        self.send_header("Content-Length",str(h.get("length",h["size"]) if method=="HEAD" else h["size"]))
+                        if h.get("range"):self.send_header("Content-Range",h["range"])
+                        if h.get("accept_ranges"):self.send_header("Accept-Ranges","bytes")
+                        self.end_headers()
+                        left=h["size"]
+                        while left:
+                            block=f.read(min(left,65536))
+                            if not block:raise OSError("Short transfer")
+                            self.wfile.write(block);left-=len(block)
+                    return
                 h,body=exchange(sock,remote,method,self.headers.get("Range",""))
                 ctype=h.get("type","application/octet-stream")
                 if h["status"]==200 and "html" in ctype and a.tool!="aria2":
@@ -75,7 +97,7 @@ def main():
     elif a.tool=="wget":
         cmd=["/usr/bin/wget","--no-config","--no-proxy","--recursive","--level=2","--no-host-directories","--no-parent","--max-redirect=0","--tries=1","--timeout=60","--wait=1","--limit-rate=250k","--quota=32m","--directory-prefix="+str(out/"mirror"),local]
     elif a.tool=="aria2":
-        cmd=["/usr/bin/aria2c","--no-conf","--no-netrc","--no-proxy=*","--max-connection-per-server=1","--split=1","--max-concurrent-downloads=1","--max-tries=1","--timeout=1000","--connect-timeout=10","--continue=true","--allow-overwrite=false","--auto-file-renaming=false","--file-allocation=none","--check-certificate=true","--dir="+str(out),"--out=transfer.pdf",local]
+        cmd=["/usr/bin/aria2c","--no-conf","--no-netrc","--no-proxy=*","--max-connection-per-server=1","--split=1","--max-concurrent-downloads=1","--max-tries=3","--retry-wait=3","--timeout=120","--connect-timeout=10","--continue=true","--allow-overwrite=false","--auto-file-renaming=false","--file-allocation=none","--check-certificate=true","--dir="+str(out),"--out=transfer.pdf",local]
     elif a.tool=="scrapy":
         import scrapy
         from scrapy.crawler import CrawlerProcess
@@ -119,7 +141,7 @@ def main():
                 (out/"rendered.html").write_text(page.content()[:5_000_000])
             finally:browser.close()
         return
-    result=subprocess.run(cmd,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=1000 if a.tool=="aria2" else 180)
+    result=subprocess.run(cmd,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=1500 if a.tool=="aria2" else 180)
     if result.returncode:raise SystemExit(result.returncode)
 
 if __name__=="__main__":main()
