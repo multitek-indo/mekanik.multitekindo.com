@@ -90,14 +90,14 @@ class Transfer:
         if validator:args.extend(["--header","If-Match: "+validator])
         r=self.run(args+[self.url],110)
         status,_,ctype=r.stdout.decode("ascii","replace").partition("\n")
+        if status in ("401","403","407","429","451"):raise bulk.Refusal("HTTP "+status+"; access/rate restriction")
+        if status.startswith("3"):raise bulk.Refusal("Redirect requires explicit final public URL")
+        if status in ("404","410"):raise bulk.NotFound("HTTP "+status)
         if target.exists():
             st=target.lstat()
             if not stat.S_ISREG(st.st_mode) or st.st_size>length:raise bulk.Retry("Unsafe range response")
             self.j["bytes"]+=st.st_size
             self.p.save()
-        if status in ("401","403","407","429","451"):raise bulk.Refusal("HTTP "+status+"; access/rate restriction")
-        if status.startswith("3"):raise bulk.Refusal("Redirect requires explicit final public URL")
-        if status in ("404","410"):raise bulk.NotFound("HTTP "+status)
         if not validator and status in ("200","416"):return None
         if status=="412":raise bulk.Retry("Remote object validator changed")
         if r.returncode or status!="206" or not target.is_file() or target.stat().st_size!=length:
