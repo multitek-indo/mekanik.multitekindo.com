@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import tempfile
+import traceback
 from unittest.mock import patch
 from urllib.robotparser import RobotFileParser
 import document_pipeline as p
@@ -36,25 +37,45 @@ def main():
             assert len(body)<=maximum
             target.write_bytes(body);return kind
         with patch.object(adapters,"RUNTIME",runtime),patch.object(adapters,"LIB",Path(__file__).resolve().parent),patch.object(p,"VAULT",vault),patch.object(p,"save",lambda:None),patch.object(bulk,"raw",side_effect=raw):
+            results={}
             for tool in adapters.DISCOVERY:
-                with p.scratch() as (folder,run,_):
-                    result=adapters.execute(p,j,tool,SEED,folder,run,robot)
-                expected=DYNAMIC if tool=="playwright" else TARGET
-                assert expected in result["links"],(tool,result)
-                print(tool.upper()+": REAL RUNNER / DISCOVERY PASS",flush=True)
-            pieces=[]
-            def request(self,start,end,validator=None):
-                pieces.append((start,end))
-                target=self.folder/"mock-range";target.write_bytes(PDF[start:end+1])
-                return target,len(PDF),'"fixture-etag"',"application/pdf"
-            with patch.object(ranges,"CHUNK",128),patch.object(ranges.Transfer,"request",request):
-                for attempt in range(2):
+                print("\n========== "+tool.upper()+" ==========",flush=True)
+                try:
+                    j["bytes"]=0
                     with p.scratch() as (folder,run,copy):
-                        result=adapters.execute(p,j,"aria2",TARGET,folder,run,robot)
-                        assert result["path"].read_bytes()==PDF and result["range_supported"]
-                    if attempt==0:count=len(pieces)
-                assert len(pieces)==count+1,(count,pieces)
-            print("ARIA2: REAL RUNNER / VERIFIED RANGE / RESUME CACHE PASS",flush=True)
+                        result=adapters.execute(p,j,tool,SEED,folder,run,robot,diagnostics=True)
+                    expected=DYNAMIC if tool=="playwright" else TARGET
+                    assert expected in result["links"],(tool,result)
+                    assert result["status"]=="complete",(tool,result)
+                    results[tool]="PASS"
+                    print(tool.upper()+": REAL RUNNER / DISCOVERY PASS",flush=True)
+                except Exception:
+                    results[tool]="FAIL"
+                    traceback.print_exc()
+            print("\n========== ARIA2 ==========",flush=True)
+            try:
+                pieces=[]
+                j["bytes"]=0
+                def request(self,start,end,validator=None):
+                    pieces.append((start,end))
+                    target=self.folder/"mock-range";target.write_bytes(PDF[start:end+1])
+                    return target,len(PDF),'"fixture-etag"',"application/pdf"
+                with patch.object(ranges,"CHUNK",128),patch.object(ranges.Transfer,"request",request):
+                    for attempt in range(2):
+                        with p.scratch() as (folder,run,copy):
+                            result=adapters.execute(p,j,"aria2",TARGET,folder,run,robot,diagnostics=True)
+                            assert result["path"].read_bytes()==PDF and result["range_supported"]
+                        if attempt==0:count=len(pieces)
+                    assert len(pieces)==count+1,(count,pieces)
+                results["aria2"]="PASS"
+                print("ARIA2: REAL RUNNER / VERIFIED RANGE / RESUME CACHE PASS",flush=True)
+            except Exception:
+                results["aria2"]="FAIL"
+                traceback.print_exc()
+            print("\n========== EXTERNAL ADAPTER SUMMARY ==========",flush=True)
+            for tool,status in results.items():print(tool.upper()+": "+status,flush=True)
+            if len(results)!=len(adapters.TOOLS) or any(v!="PASS" for v in results.values()):
+                raise SystemExit("ALL EXTERNAL DOWNLOAD ADAPTERS: SMOKE FAIL")
         print("ALL EXTERNAL DOWNLOAD ADAPTERS: SMOKE PASS",flush=True)
 
 if __name__=="__main__":main()
