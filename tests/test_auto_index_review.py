@@ -56,6 +56,22 @@ class FailureReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             review.handle({"action":"preview","id":"../../etc/passwd","page":1})
 
+    def test_preview_returns_only_png_and_retry_resets(self):
+        from types import SimpleNamespace
+        import base64
+        row=review.handle({"action":"list"})["rows"][0]
+        image=b"\x89PNG\r\n\x1a\nfixture"
+        def render(args,**kwargs):
+            Path(args[-1]+".png").write_bytes(image)
+            return SimpleNamespace(returncode=0,stderr=b"")
+        with patch.object(review.subprocess,"run",side_effect=render):
+            data=review.handle({"action":"preview","id":row["id"],"page":1})
+            self.assertEqual(set(data),{"page","image"})
+            self.assertEqual(base64.b64decode(data["image"]),image)
+        review.handle({"action":"retry","id":row["id"],"confirmed":True})
+        self.assertEqual(review.handle({"action":"list"})["total"],0)
+        self.assertTrue(self.file.exists())
+
     def test_invalid_scanner_error_and_no_raw_path(self):
         self.scan.write_text(json.dumps({"documents":[{"path":"broken.pdf","status":"invalid",
                               "sha256":None,"signature":self.row["signature"],"error":"Invalid PDF header"}]}))
