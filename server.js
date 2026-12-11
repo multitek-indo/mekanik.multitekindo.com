@@ -153,7 +153,7 @@ function createServer({access=createAccess()}={}){
   if(req.method==="GET"||req.method==="HEAD"){if(blocked(req,res,"seo"))return;}
   void jobs.handle(req,res,url);return;
  }
- if(["lowongan","lowongan/pasang","donasi"].includes(file))file="jobs.html";
+ if(["lowongan","lowongan/pasang","donasi"].includes(file.replace(/\/$/,"")))file="jobs.html";
  if(file==="api/session"&&req.method==="GET"&&!url.search){const d=guard.issue(req,res);if(d){if(d.retry)res.setHeader("Retry-After",String(d.retry));return json(res,d.status,{error:d.reason});}res.writeHead(204,{"Cache-Control":"no-store"});return res.end();}
  const account=/^api\/member\/(login|logout|status)$/.exec(file);
  if(account){
