@@ -1,6 +1,7 @@
 """Opt-in automatic append-only indexing, running inside the private admin process."""
 import json
 import threading
+import tempfile
 import shutil
 import os
 import re
@@ -41,6 +42,23 @@ def preflight(root, row):
     value = encryption.group(1).strip().lower()
     if value != "no" and not (value.startswith("yes") and re.search(r"\bcopy:yes\b", value)):
         return "HOLD: PDF extraction permission not confirmed"
+    if os.environ.get("MTK_DOCUMENT_PIPELINE")=="1":
+        # qpdf may be unable to open paths on the storage mount. Inspect a
+        # private local copy; source and keyword workflow remain read-only.
+        if f.stat().st_size>200_000_000:
+            return "HOLD: PDF exceeds automatic health-check size limit"
+        with tempfile.TemporaryDirectory(prefix="mtk-pdf-health-") as temp:
+            local=Path(temp)/"source.pdf"
+            shutil.copyfile(f,local)
+            if m.digest(local)!=row["sha256"]:
+                return "Source changed; rescan required"
+            check=subprocess.run(["qpdf","--check",str(local)],capture_output=True,text=True,
+                                 timeout=120,encoding="utf-8",errors="replace",env={**os.environ,"LC_ALL":"C"})
+            if check.returncode:
+                reason=(check.stderr+"\n"+check.stdout).strip()[:1800]
+                if "permission denied" in reason.lower():
+                    raise OSError("QPDF health-check infrastructure failure: "+reason)
+                return "QPDF health check (exit "+str(check.returncode)+"): "+reason
     if m.digest(f) != row["sha256"] or list(m.signature(f.stat())) != row["signature"]:
         return "Source changed; rescan required"
     return None
@@ -206,7 +224,7 @@ def _tick():
 def loop():
     while True:
         try:
-            for tool in ("pdfinfo","pdftotext","pdftoppm","tesseract"):
+            for tool in ("pdfinfo","pdftotext","pdftoppm","tesseract",*(("qpdf",) if os.environ.get("MTK_DOCUMENT_PIPELINE")=="1" else ())):
                 if not shutil.which(tool):
                     raise RuntimeError("Required tool missing: "+tool)
             langs=set(m.command(["tesseract","--list-langs"],30).splitlines())
