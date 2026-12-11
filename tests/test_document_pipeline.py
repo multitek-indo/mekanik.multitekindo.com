@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -108,6 +109,15 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(p.Busy):
                 p.replace_source(key,"A/new.pdf",sha,[0,"0","0","0"])
             self.assertTrue(f.exists())
+            ident=hashlib.sha256(json.dumps(["A/new.pdf",[sha,signature]],ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
+            decision=self.db/"auto-index-state.json"
+            decision.write_text(json.dumps({"decisions":{ident:{"action":"keep"}}}))
+            self.assertTrue(p.keep_requested("A/new.pdf",sha,signature))
+            with self.assertRaisesRegex(p.Busy,"retain original"):
+                p.replace_source(key,"A/new.pdf",sha,signature)
+            self.assertTrue(f.exists())
+            self.assertFalse((vault/"originals"/(key+".pdf")).exists())
+            decision.unlink()
             p.replace_source(key,"A/new.pdf",sha,signature)
             self.assertFalse(f.exists())
             self.assertEqual(h.digest(vault/"originals"/(key+".pdf")),sha)
