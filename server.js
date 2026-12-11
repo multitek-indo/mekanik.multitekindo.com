@@ -1,11 +1,12 @@
 "use strict";
 const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),{execFile}=require("node:child_process");
 const {gateway}=require("./js/admin_gateway");
+const {createJobs}=require("./js/jobs");
 const {createPrerender,pauseReason}=require("./js/prerender");
 const crypto=require("node:crypto"),{createDiskCache}=require("./js/render_disk_cache");
 const {createAnalytics}=require("./js/analytics"),seo=require("./js/seo"),{catalogCache,revision}=require("./js/catalog_cache");
 const {createGuard}=require("./js/content_guard"),{workQueue}=require("./js/work_queue"),{createAccess}=require("./js/restricted_access");
-const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","js/outbound.js","assets/emblem.webp","manifest.webmanifest"]);
+const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","js/outbound.js","assets/emblem.webp","manifest.webmanifest","jobs.html","js/jobs_ui.js","css/jobs.css"]);
 const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp",".webmanifest":"application/manifest+json; charset=utf-8"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
 const queryWork=workQueue({workers:6,maxPending:160,maxWait:25000});
@@ -114,7 +115,7 @@ function renderPage(req,res,id,page,cover=false,allowed=()=>true){
  });
 }
 function createServer({access=createAccess()}={}){
- const analytics=createAnalytics(), catalogMeta=new Map();
+ const analytics=createAnalytics(), catalogMeta=new Map(),jobs=createJobs();
  const guard=createGuard({onDenied:reason=>analytics.record("security",reason)});
  function blocked(req,res,kind,doc){const d=guard.check(req,res,kind,doc);if(!d)return false;if(d.retry)res.setHeader("Retry-After",String(d.retry));json(res,d.status,{error:d.reason});return true;}
  function accessDenied(req,res,id){if(access.canRead(req,id))return false;const d=access.classification(id);json(res,d.exists?403:404,{error:d.exists?"member_required":"Document unavailable"});return true;}
@@ -148,6 +149,11 @@ function createServer({access=createAccess()}={}){
  let url,file;try{url=new URL(req.url,"http://localhost");file=decodeURIComponent(url.pathname).replace(/^\//,"")||"index.html";}catch{res.writeHead(400);return res.end("Bad request");}
  if(file!=="admin"&&!file.startsWith("admin/"))lastVisitor=Date.now();
  if(file==="admin"||file.startsWith("admin/")){gateway(req,res).catch(()=>{if(!res.headersSent)json(res,503,{error:"Admin unavailable"});else res.destroy();});return;}
+ if(file==="api/jobs"||file==="api/donation"||/^api\/jobs\/poster\/[a-f0-9]{32}$/.test(file)){
+  if(req.method==="GET"||req.method==="HEAD"){if(blocked(req,res,"seo"))return;}
+  void jobs.handle(req,res,url);return;
+ }
+ if(["lowongan","lowongan/pasang","donasi"].includes(file.replace(/\/$/,"")))file="jobs.html";
  if(file==="api/session"&&req.method==="GET"&&!url.search){const d=guard.issue(req,res);if(d){if(d.retry)res.setHeader("Retry-After",String(d.retry));return json(res,d.status,{error:d.reason});}res.writeHead(204,{"Cache-Control":"no-store"});return res.end();}
  const account=/^api\/member\/(login|logout|status)$/.exec(file);
  if(account){
@@ -253,6 +259,6 @@ function createServer({access=createAccess()}={}){
  const pageMatch=/^api\/page\/([a-f0-9]{64})\/([1-9][0-9]{0,3})$/.exec(file);
  if(pageMatch){const id=pageMatch[1];if(blocked(req,res,"page",id)||accessDenied(req,res,id))return;return renderPage(req,res,id,pageMatch[2],false,()=>access.canRead(req,id));}
  if(!files.has(file)){res.writeHead(404);return res.end("Not found");}
- const full=path.join(__dirname,file);try{const real=fs.realpathSync(full),stat=fs.statSync(real);if(real!==full||!stat.isFile())throw Error("invalid file");res.writeHead(200,{"Content-Type":mime[path.extname(file)],"Content-Length":stat.size,"X-Content-Type-Options":"nosniff","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});if(req.method==="HEAD")return res.end();if(file==="index.html")analytics.record("page","portal");const stream=fs.createReadStream(real);stream.on("error",()=>res.destroy());res.on("close",()=>stream.destroy());stream.pipe(res);}catch{res.writeHead(404);res.end("Not found");}
- });server.on("listening",()=>pre.start());server.on("close",()=>{pre.stop();analytics.close();});return server;}
+ const full=path.join(__dirname,file);try{const real=fs.realpathSync(full),stat=fs.statSync(real);if(real!==full||!stat.isFile())throw Error("invalid file");res.writeHead(200,{...(file==="jobs.html"?{"Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}:{}),"Content-Type":mime[path.extname(file)],"Content-Length":stat.size,"X-Content-Type-Options":"nosniff","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});if(req.method==="HEAD")return res.end();if(file==="index.html")analytics.record("page","portal");const stream=fs.createReadStream(real);stream.on("error",()=>res.destroy());res.on("close",()=>stream.destroy());stream.pipe(res);}catch{res.writeHead(404);res.end("Not found");}
+ });server.on("listening",()=>{jobs.init();pre.start();});server.on("close",()=>{pre.stop();analytics.close();jobs.close();});return server;}
 if(require.main===module){const port=Number(process.env.PORT||8080);createServer().listen(port,"127.0.0.1",()=>console.log("Mechanic Hub: http://localhost:"+port));}module.exports={createServer};

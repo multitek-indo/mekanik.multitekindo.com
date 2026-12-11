@@ -104,7 +104,7 @@ def scan(root,manifest,live,stage,work,output):
     atomic_json(output,result)
     return {k:v for k,v in result.items() if k!="documents"}
 
-def backup(live,review,folder,leads=None):
+def backup(live,review,folder,leads=None,jobs=None):
     if folder.is_symlink():
         raise ValueError("Invalid scheduled backup folder")
     folder.mkdir(mode=0o700,exist_ok=True)
@@ -114,7 +114,7 @@ def backup(live,review,folder,leads=None):
         return {"status":"already_exists","date":stamp}
     if not live.is_file():
         raise ValueError("Production database unavailable")
-    sources=[live]+([review] if review.is_file() else [])+([leads] if leads is not None and leads.is_file() else [])
+    sources=[live]+([review] if review.is_file() else [])+([leads] if leads is not None and leads.is_file() else [])+([jobs] if jobs is not None and jobs.is_file() and not jobs.is_symlink() else [])
     if shutil.disk_usage(folder).free<sum(p.stat().st_size for p in sources)*2+2*1024**3:
         raise ValueError("Insufficient free storage for backup")
     tmp=Path(tempfile.mkdtemp(prefix=".daily-",dir=folder))
@@ -139,7 +139,7 @@ def backup(live,review,folder,leads=None):
     sets=sorted(p for p in folder.iterdir() if re.fullmatch(r"\d{4}-\d{2}-\d{2}",p.name) and p.is_dir() and not p.is_symlink() and (p/"manifest.json").is_file())
     for p in sets[:-7]:
         names={x.name for x in p.iterdir()}
-        if names<= {"manuals.sqlite","technical-reviews.sqlite","business-leads.sqlite","document-access.json","member-accounts.json","manifest.json"} and {"manuals.sqlite","manifest.json"}<=names:
+        if names<= {"manuals.sqlite","technical-reviews.sqlite","business-leads.sqlite","jobs.sqlite","document-access.json","member-accounts.json","manifest.json"} and {"manuals.sqlite","manifest.json"}<=names:
             for x in p.iterdir():
                 x.unlink()
             p.rmdir()
@@ -157,7 +157,7 @@ def main():
             raise ValueError("Manual root outside storage mount")
         result=scan(root,a.MANIFEST,a.LIVE,a.STAGE,a.WORK,a.DATA/"inventory/maintenance-scan.json")
     else:
-        result=backup(a.LIVE,a.LIVE.with_name("technical-reviews.sqlite"),a.DATA/"backup/scheduled",a.LIVE.with_name("business-leads.sqlite"))
+        result=backup(a.LIVE,a.LIVE.with_name("technical-reviews.sqlite"),a.DATA/"backup/scheduled",a.LIVE.with_name("business-leads.sqlite"),a.DATA/"jobs/jobs.sqlite")
     m.emit(result)
 
 if __name__=="__main__":

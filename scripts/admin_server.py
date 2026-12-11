@@ -293,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Referrer-Policy","no-referrer")
-        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if challenge:
             self.send_header("WWW-Authenticate",'Basic realm="Multitek Admin", charset="UTF-8"')
         self.end_headers()
@@ -335,6 +335,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("Origin")!="http://"+self.headers.get("Host","") or self.headers.get("X-MTK-Admin")!="1" or self.headers.get("Content-Type")!="application/json":
             self.send_json(403,{"error":"Invalid request origin"})
+            return
+        if self.path in tuple("/api/jobs/"+x for x in ("list","manage","unblock","donation","poster")):
+            try:
+                import jobs_admin
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=2048:raise ValueError("Invalid request size")
+                data=json.loads(self.rfile.read(n))
+                storage_guard()
+                self.send_json(200,jobs_admin.handle(self.path.rsplit("/",1)[1],data))
+            except (ValueError,KeyError,TypeError) as e:
+                self.send_json(409,{"error":str(e)[:180]})
+            except (sqlite3.Error,OSError):
+                self.send_json(503,{"error":"Penyimpanan lowongan belum siap"})
             return
         if self.path in tuple("/api/access/"+x for x in ("list","classify","document","account")):
             try:
