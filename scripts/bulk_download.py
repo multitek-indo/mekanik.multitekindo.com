@@ -246,17 +246,19 @@ def work(p):
                 time.sleep(max(0,delay-3))
             source=folder/"response.pdf"
             maximum=min(MAX_BYTES-j["bytes"],FILE_BYTES if kind in ("seed","direct") else HTML_BYTES)
-            if j["mode"]=="aria2":
+            use_aria=j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and item["tries"]>=1)
+            if use_aria:
                 import download_adapters as adapters
                 try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
                 except adapters.AdapterError as e:raise Retry(str(e)) from e
-                source=result["path"];ctype=result["type"];j["method"]="ARIA2_RELAY"
+                source=result["path"];ctype=result["type"];j["method"]="ARIA2_RANGE" if result.get("range_supported") else "ARIA2_RELAY"
+                j.setdefault("adapter_results",[]).append({"tool":"aria2","status":"complete","links":1,"detail":"Verified remote ranges" if result.get("range_supported") else "Origin has no usable strong ETag/range; full relay"})
             else:
                 ctype=raw(value,j["host"],source,run,maximum)
                 j["bytes"]+=source.stat().st_size
             with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
             if is_pdf or ctype=="application/pdf":
-                if j["mode"]!="aria2":j["method"]="DIRECT_CURL"
+                if not use_aria:j["method"]="DIRECT_CURL"
                 name=p.clean_name(item.get("name") or unquote(Path(urlsplit(value).path).name))
                 if not name.lower().endswith(".pdf"):name+=".pdf"
                 model=p.clean_name(item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG"))
@@ -287,6 +289,9 @@ def work(p):
                 if source.stat().st_size>HTML_BYTES:raise ValueError("HTML/XML response size limit")
                 discover(j,item,source,ctype,r);j["pages"]+=1
             finish_item(j,item)
+            if use_aria:
+                import download_range as ranges
+                ranges.clear(p,j,value)
     except Refusal as e:
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
     except NotFound as e:
@@ -298,6 +303,8 @@ def work(p):
         item["tries"]+=1
         if item["tries"]>=3:
             j["failed"]+=1;finish_item(j,item);j["error"]="Item failed after 3 attempts"
+            import download_range as ranges
+            ranges.clear(p,j,value)
         else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error="Transient transfer/recovery failure",updated=time.time())
     except (ValueError,ET.ParseError) as e:
         j["failed"]+=1;finish_item(j,item);j["error"]="Unsupported item: "+str(e)[:150]
