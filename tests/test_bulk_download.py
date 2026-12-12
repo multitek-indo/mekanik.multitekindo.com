@@ -152,3 +152,20 @@ class BulkTests(unittest.TestCase):
         self.assertFalse(b.intel.defer_mirrors({**j,"mode":"deep"}))
         self.assertFalse(b.intel.defer_mirrors({**j,"queue":[{"url":value}]}))
         self.assertFalse(b.intel.defer_mirrors({**j,"adapter_results":j["adapter_results"][:1]}))
+
+    def test_v61_filename_source_and_hint_priority(self):
+        import document_pipeline as p
+        base="https://example.org/docs/"
+        for filename,hint,expected in (
+            ("file.pdf","service.pdf","service.pdf"),
+            ("download.pdf","GC6930A manual.pdf","GC6930A manual.pdf"),
+            ("GC6930A%20manual.pdf","test.png","GC6930A manual.pdf"),
+            ("GC6930A%20manual.pdf","other.pdf","GC6930A manual.pdf"),
+            ("file.pdf","test.png.pdf","file.pdf"),
+            ("file.pdf","../outside.pdf","file.pdf"),
+            ("export","service.pdf","service.pdf"),
+            ("123456.pdf","service.pdf","service.pdf"),
+            ("file.pdf","","file.pdf"),
+        ):
+            with self.subTest(filename=filename,hint=hint):
+                self.assertEqual(b.document_names(p,{"name":hint,"model":"MODEL"},base+filename),("MODEL",expected))
