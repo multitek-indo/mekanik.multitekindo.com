@@ -91,3 +91,44 @@ class BulkTests(unittest.TestCase):
         b.enqueue(job,pdf,"direct",1)
         b.enqueue(job,"https://img.typicalinternational.com/other.pdf","direct",1)
         self.assertEqual([i["url"] for i in job["queue"]],[pdf])
+
+    def test_public_redirect_validation(self):
+        host="example.org";seed="https://example.org/catalog";destination="https://example.org/public"
+        robot=RobotFileParser();robot.parse(["User-agent: *","Disallow: /private"])
+        with tempfile.TemporaryDirectory() as d,patch.object(b.time,"sleep"):
+            target=Path(d)/"body"
+            calls=[]
+            def redirect(value,h,path,run,maximum):
+                calls.append(value)
+                if value==seed:raise b.Redirect("302","/public")
+                return "text/html"
+            with patch.object(b,"raw",side_effect=redirect):
+                self.assertEqual(b.fetch_public(seed,host,target,None,100,robot),("text/html",destination))
+            self.assertEqual(calls,[seed,destination])
+            for location in ("/login","/members?rollback_url=/catalog","https://127.0.0.1/x","https://other.org/a","http://example.org/a","/catalog","/public?token=secret"):
+                with self.subTest(location=location):
+                    with patch.object(b,"raw",side_effect=b.Redirect("302",location)) as raw:
+                        with self.assertRaises(b.ItemSkipped):b.fetch_public(seed,host,target,None,100,robot)
+                        self.assertEqual(raw.call_count,1)
+            with patch.object(b,"raw",side_effect=b.Redirect("302","/private")) as raw:
+                with self.assertRaises(b.Refusal):b.fetch_public(seed,host,target,None,100,robot)
+                self.assertEqual(raw.call_count,1)
+            with patch.object(b,"raw",side_effect=[b.Redirect("302","/public"),b.Refusal("HTTP 403")]) as raw:
+                with self.assertRaises(b.Refusal):b.fetch_public(seed,host,target,None,100,robot)
+                self.assertEqual(raw.call_count,2)
+
+    def test_resume_only_legacy_redirect(self):
+        j={"id":"a"*32,"status":"paused","blocked":True,"error":b.LEGACY_REDIRECT,"queue":[{"url":"https://example.org/catalog","kind":"page"}]}
+        self.assertTrue(b.legacy_resume(j))
+        for error in ("HTTP 403; access/rate restriction","HTTP 429; access/rate restriction","robots.txt disallows request","HTTP 302 redirect requires validation"):
+            self.assertFalse(b.legacy_resume({**j,"error":error}))
+        self.assertFalse(b.legacy_resume({**j,"status":"cancelled"}))
+        with tempfile.TemporaryDirectory() as d,patch.object(admin,"CONTROL",Path(d)):
+            root=Path(d);(root/"requests").mkdir()
+            (root/"status.json").write_text(json.dumps({"schema":1,"bulk_jobs":[]}))
+            p=SimpleNamespace(CONTROL=root,STATE={"bulk_jobs":{j["id"]:j}},save=lambda:None)
+            admin.handle({"action":"bulk_resume","id":j["id"],"confirmed":True})
+            b.submit(p)
+            self.assertEqual(j["status"],"queued")
+            self.assertFalse(j["blocked"])
+            self.assertEqual(len(j["queue"]),1)
