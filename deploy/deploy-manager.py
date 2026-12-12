@@ -87,11 +87,13 @@ def preflight(old,tested,target):
     require(not gtext("status","--porcelain","--untracked-files=no"),"Tracked checkout changes")
     git("fetch","origin","main")
     for rev in (old,tested,target):verify_commit(rev)
+    require(old!=target,"Target already installed; no deployment needed")
     require(git("merge-base","--is-ancestor",old,target,check=False).returncode==0,"Not a fast-forward")
     require(git("merge-base","--is-ancestor",target,"origin/main",check=False).returncode==0,"Target not in origin/main")
     require(git("diff","--quiet",tested,target,check=False).returncode==0,"Target differs from tested tree")
     paths=git("diff","--name-only","-z","--no-renames",old,target).stdout.decode("utf-8").split("\0")
     modules=changed_modules([p for p in paths if p])
+    require(bool(blob(target,"admin/index.html")),"Missing target Admin UI")
     for name in MODULES:
         path=LIB/name
         trusted(path)
@@ -222,7 +224,10 @@ def main():
     require(5<=a.drain_seconds<=2700,"Invalid drain timeout")
     def interrupted(signum,frame):raise KeyboardInterrupt("Signal "+str(signum))
     signal.signal(signal.SIGTERM,interrupted)
-    with open("/run/lock/multitek-deployment.lock","a") as lock:
+    fd=os.open("/run/lock/multitek-deployment.lock",os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    with os.fdopen(fd,"a") as lock:
+        st=os.fstat(lock.fileno())
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022,"Unsafe deployment lock")
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         deploy(a.old,a.tested,a.target,a.apply,a.drain_seconds)
 
