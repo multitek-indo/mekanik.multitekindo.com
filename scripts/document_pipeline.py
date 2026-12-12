@@ -76,7 +76,7 @@ def save():
     counts={}
     for row in rows:counts[row["status"]]=counts.get(row["status"],0)+1
     # Never expose private absolute paths or network credentials.
-    public=[{k:r[k] for k in ("id","path","status","reason","attempts","updated","backup","candidate","exports","origin") if k in r}
+    public=[{k:r[k] for k in ("id","path","status","reason","attempts","updated","backup","candidate","exports","origin","candidate_equivalent","publish_path") if k in r}
             for r in rows[:2000]]
     atomic(CONTROL/"status.json",{"schema":1,"updated":time.time(),"counts":counts,"rows":public,
            "sources":[{"id":k,"status":v.get("status","idle"),"remaining":len(v.get("queue",[])),"error":v.get("error","")} for k,v in STATE["sources"].items()],
@@ -443,7 +443,57 @@ def process_sources(cfg):
             save();return True
     return False
 
+def bulk_candidate_path(row):
+    rel=Path(row["path"])
+    model,name=bulk.document_names(__import__("sys").modules[__name__],{"name":rel.name,"model":rel.parent.name},row["url"])
+    return str(Path(rel.parts[0])/model/name)
+
+def process_bulk_archive():
+    """Explicit admin retry only; no network and no automatic publication."""
+    for key,row in list(STATE["records"].items()):
+        if row.get("origin")!="bulk" or row["status"]!="RETRY_BULK" or row.get("due",0)>time.time():continue
+        if not bulk.intel.resource_budget(__import__("sys").modules[__name__])[0]:return False
+        rel=row["path"];attempt=row.get("attempts",0)+1
+        try:
+            if not row.get("backup") or not row.get("sha"):raise ValueError("No archived original")
+            with scratch() as (folder,run,copy):
+                original,_=copy(VAULT/"originals"/(key+".pdf"),row["sha"])
+                candidate,pages,kind=health.normalize(original,folder,run,review_other=True)
+                sha=health.digest(candidate);dst=VAULT/"candidates"/(key+".pdf")
+                if not dst.exists():
+                    temp=dst.with_name("."+key+".audit")
+                    temp.unlink(missing_ok=True)
+                    try:
+                        copy_checked(candidate,temp,sha)
+                        os.link(temp,dst);syncdir(dst.parent)
+                    finally:temp.unlink(missing_ok=True)
+                if health.digest(dst)!=sha:raise ValueError("Existing candidate differs; retain for operator review")
+                target=bulk_candidate_path(row)
+                mark(key,rel,"REVIEW","Full text/render equivalence audit passed ("+str(pages)+" pages); explicit publication approval required",attempts=attempt,candidate=True,candidate_sha=sha,candidate_equivalent=True,publish_path=target)
+        except (Busy,health.Hold,ValueError,OSError,subprocess.SubprocessError) as e:
+            mark(key,rel,"REVIEW","Archived audit failed: "+str(e),attempts=attempt,candidate_equivalent=False)
+        return True
+    return False
+
+def publish_bulk_candidate(key,row):
+    if row.get("origin")!="bulk" or row.get("status")!="REVIEW" or not row.get("candidate_equivalent") or not row.get("candidate") or not row.get("backup"):
+        raise ValueError("Equivalent bulk candidate not available")
+    rel=row["path"];target=bulk_candidate_path(row)
+    if target!=row.get("publish_path"):raise ValueError("Candidate destination changed")
+    if health.digest(VAULT/"originals"/(key+".pdf"))!=row.get("sha"):raise ValueError("Original archive changed")
+    with scratch() as (folder,run,copy):
+        candidate,_=copy(VAULT/"candidates"/(key+".pdf"),row["candidate_sha"])
+        health.inspect(candidate,run)
+        if health.check(candidate,run).returncode:raise ValueError("Candidate structure changed")
+        try:status=publish_new(target,candidate)
+        except Busy as e:
+            if str(e) in ("Destination conflict; review required","Baseline path protected","Indexed or processed path protected"):
+                raise ValueError(str(e)) from e
+            raise
+    mark(key,rel,status,"Administrator approved audited bulk candidate: "+target,published_path=target)
+
 def process_archived(cfg):
+    if process_bulk_archive():return True
     for key,row in list(STATE["records"].items()):
         if row.get("origin")!="download" or row["status"]!="RETRY_DOWNLOAD" or row.get("due",0)>time.time():continue
         conf=next((s for s in cfg.get("sources",[]) if s["id"]==row.get("source_id") and s.get("enabled") is True),None)
@@ -508,7 +558,12 @@ def request_one():
                     install_bytes(original,target,row["sha"])
                     mark(key,rel,"RESTORED","Original restored; automatic quarantine suppressed",backup=True)
             elif req["action"]=="retry" and row["status"] in ("REVIEW","VALID","WAIT","RETRY","RESTORED"):
-                mark(key,rel,"RETRY_DOWNLOAD" if row.get("origin")=="download" else "RETRY","Administrator requested review",attempts=0,due=0)
+                if row.get("origin")=="bulk":
+                    if not row.get("backup"):raise ValueError("Archived bulk original unavailable")
+                    mark(key,rel,"RETRY_BULK","Administrator requested offline archive audit",attempts=0,due=0,candidate_equivalent=False)
+                else:mark(key,rel,"RETRY_DOWNLOAD" if row.get("origin")=="download" else "RETRY","Administrator requested review",attempts=0,due=0)
+            elif req["action"]=="publish_candidate":
+                publish_bulk_candidate(key,row)
             elif req["action"] in ("export_original","export_candidate"):
                 export_review(key,row,req["action"].split("_",1)[1])
             else:raise ValueError("Action unavailable")
