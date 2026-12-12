@@ -46,3 +46,8 @@ class DeploymentManagerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"rollback error"):m.deploy("old","tested","new",True)
             self.assertEqual(ctl.call_args_list[-1],call("stop",m.TIMER))
             self.assertNotIn(call("start",m.TIMER),ctl.call_args_list)
+
+    def test_explicit_recovery_worker_scope(self):
+        self.assertEqual(m.changed_modules(["scripts/document_pipeline.py"],True),["document_pipeline.py"])
+        with self.assertRaises(RuntimeError):m.changed_modules(["scripts/document_health.py"],True)
+        with self.assertRaises(RuntimeError):m.changed_modules(["deploy/document-pipeline.service"],True)
