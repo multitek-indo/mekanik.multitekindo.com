@@ -44,6 +44,70 @@ ACTIVE={"queued","running","retry","waiting"}
 class Refusal(ValueError):pass
 class Retry(ValueError):pass
 class NotFound(ValueError):pass
+
+class TransportBlocked(Refusal):
+    def __init__(self,code,host,message,action):
+        super().__init__(message)
+        self.diagnostic={"code":code,"host":host,"phase":"HTTPS","cause":message,"action":action,"recheck":True}
+
+class TransportRetry(Retry):
+    def __init__(self,code,host,message,action):
+        super().__init__(message)
+        self.diagnostic={"code":code,"host":host,"phase":"HTTPS","cause":message,"action":action,"recheck":True}
+
+def transport_check(result,status,host):
+    """Classify the common transport failure once, before choosing another crawler.
+    Store bounded fixed explanations, never raw remote stderr or certificates."""
+    rc=result.returncode
+    if rc in (51,60,77,82,83,90,91):
+        err=getattr(result,"stderr",b"")
+        if isinstance(err,bytes):err=err.decode("utf-8","replace")
+        err=str(err).lower()
+        detail="certificate verification failed"
+        if "expired" in err:detail="certificate reported expired"
+        elif "not yet valid" in err:detail="certificate reported not yet valid"
+        elif "subject name" in err or "hostname" in err:detail="certificate hostname verification failed"
+        elif "local issuer" in err or "unable to get issuer" in err:detail="issuer/chain not trusted"
+        elif rc==77:detail="local CA bundle could not be read"
+        raise TransportBlocked("TLS_VERIFY",host,"TLS verification: "+detail+" (curl "+str(rc)+")",
+            "Check server clock, system CA bundle, hostname and vendor certificate chain. Correct the cause, then Recheck. Never disable verification.")
+    if status in ("","000"):
+        labels={5:("DNS","Proxy name resolution failed"),6:("DNS","DNS resolution failed"),
+                7:("CONNECT","Connection failed"),28:("TIMEOUT","Connection/response timed out"),
+                35:("TLS_HANDSHAKE","TLS handshake failed"),52:("NETWORK","Empty response"),
+                55:("NETWORK","Send failed"),56:("NETWORK","Receive failed")}
+        if rc in labels:
+            code,message=labels[rc]
+            raise TransportRetry(code,host,message+" (curl "+str(rc)+")","Check public DNS, route, firewall, TLS or origin availability; bounded retry before manual recheck.")
+
+def resolve_public(host):
+    try:ips=sorted({a[4][0] for a in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)})
+    except socket.gaierror as e:
+        failure=TransportRetry("DNS",host,"DNS resolution failed","Check public DNS and hostname; bounded retry before manual recheck.")
+        failure.diagnostic["phase"]="DNS"
+        raise failure from e
+    if not ips or not all(ipaddress.ip_address(ip).is_global for ip in ips):
+        raise Refusal("Non-public DNS address; stopped")
+    return ips
+
+def diagnostic(j,e,phase=None):
+    row=getattr(e,"diagnostic",None)
+    if row is None:return
+    row=dict(row)
+    if phase:row["phase"]=phase
+    j["diagnosis"]=row
+    a=j.get("analysis")
+    if a is not None and a.get("status") in ("pending","legacy_queue","blocked"):
+        a.update(status="blocked",primary="Transport diagnosis",evidence=[row["cause"],row["phase"]])
+
+def diagnostic_resume(j):
+    d=j.get("diagnosis",{})
+    return j.get("status")=="paused" and j.get("blocked") is True and d.get("recheck") is True and d.get("code") in {"TLS_VERIFY","DNS","CONNECT","TIMEOUT","TLS_HANDSHAKE","NETWORK"}
+
+def pause_transport(j,e,phase=None):
+    diagnostic(j,e,phase)
+    j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time(),current_url="")
+
 class Redirect(Refusal):
     def __init__(self,code,location):
         super().__init__("HTTP "+code+" redirect requires validation")
@@ -121,8 +185,8 @@ def request(data):
     return {"action":action,"id":data["id"]}
 
 def public(state):
-    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated","adapter_deferred")
-    return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[])),"can_resume":j.get("status")=="paused" and (not j.get("blocked") or legacy_resume(j))}
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated","adapter_deferred","diagnosis")
+    return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[])),"can_resume":j.get("status")=="paused" and (not j.get("blocked") or legacy_resume(j) or diagnostic_resume(j))}
             for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
 def enqueue(j,value,kind,depth,name="",model=""):
@@ -168,7 +232,11 @@ def submit(p):
                 if action=="bulk_pause":j["status"]="paused"
                 elif action=="bulk_cancel":j.update(status="cancelled",queue=[])
                 else:
-                    if j.get("blocked") and not legacy_resume(j):raise ValueError("Source refusal requires operator review; cannot resume blocked job")
+                    if j.get("blocked") and not (legacy_resume(j) or diagnostic_resume(j)):raise ValueError("Source refusal requires operator review; cannot resume blocked job")
+                    if diagnostic_resume(j):
+                        for item in j["queue"]:item["tries"]=0
+                        if j.get("analysis",{}).get("status")=="blocked":j["analysis"].update(status="pending",primary="cURL",evidence=[])
+                        j.pop("diagnosis",None)
                     # Only an exact legacy redirect pause can be re-evaluated.
                     # The new worker still enforces robots/DNS/access refusals.
                     j.update(status="queued",blocked=False,due=0,error="")
@@ -181,9 +249,7 @@ def submit(p):
 
 def raw(value,host,target,run,maximum):
     value=url(value,host)
-    ips=sorted({a[4][0] for a in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)})
-    if not ips or not all(ipaddress.ip_address(ip).is_global for ip in ips):
-        raise Refusal("Non-public DNS address; stopped")
+    ips=resolve_public(host)
     args=["curl","--disable","--globoff","--ipv4","--proto","=https","--noproxy","*","--resolve",host+":443:"+ips[0],
           "--user-agent",UA,"--connect-timeout","15","--max-time","900" if maximum>HTML_BYTES else "90",
           "--speed-time","30","--speed-limit","1024","--limit-rate","250K","--max-filesize",str(maximum),
@@ -202,6 +268,7 @@ def raw(value,host,target,run,maximum):
     if status in ("401","403","407","429","451"):raise Refusal("HTTP "+status+"; access/rate restriction")
     if status.startswith("3"):raise Redirect(status,location)
     if status in ("404","410"):raise NotFound("HTTP "+status)
+    transport_check(r,status,host)
     if r.returncode or status!="200":raise Retry("HTTP "+status[:3]+" / curl "+str(r.returncode))
     s=target.lstat()
     if not stat.S_ISREG(s.st_mode) or not 0<s.st_size<=maximum:raise Retry("Invalid response size/type")
@@ -242,6 +309,9 @@ def robots(j,folder,run,host=None):
     try:
         raw("https://"+host+"/robots.txt",host,target,run,500000)
     except NotFound:r.parse([])
+    except (TransportBlocked,TransportRetry) as e:
+        e.diagnostic["phase"]="robots.txt / "+e.diagnostic["phase"]
+        raise
     else:r.parse(target.read_text(errors="replace").splitlines())
     if _ROBOTS_CACHE is not None:_ROBOTS_CACHE[host]=(time.monotonic(),r)
     return r
@@ -409,7 +479,7 @@ def work(p):
             if use_aria:
                 import download_adapters as adapters
                 try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
-                except (Refusal,NotFound):raise
+                except (Refusal,NotFound,TransportRetry):raise
                 except (ValueError,OSError,RuntimeError) as e:raise Retry(str(e)) from e
                 source=result["path"];ctype=result["type"];j["method"]="ARIA2_RANGE" if result.get("range_supported") else "ARIA2_RELAY"
                 j.setdefault("adapter_results",[]).append({"tool":"aria2","status":"complete","links":1,"detail":"Verified remote ranges" if result.get("range_supported") else "Origin has no usable strong ETag/range; full relay"})
@@ -451,6 +521,7 @@ def work(p):
                 discover(j,{**item,"url":value},source,ctype,r,time.monotonic()-started);j["pages"]+=1
                 if v6:intel.pick(p,j)
             finish_item(j,item)
+            j.pop("diagnosis",None)
             if use_aria:clear_transfer(p,j,value)
     except ItemSkipped as e:
         outcome="skipped";reason=str(e)
@@ -458,6 +529,14 @@ def work(p):
             j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
         else:
             record_skip(j,item["url"],str(e));finish_item(j,item)
+    except TransportBlocked as e:
+        outcome="blocked";reason=str(e);pause_transport(j,e)
+    except TransportRetry as e:
+        outcome="retry";reason=str(e);diagnostic(j,e)
+        item["tries"]+=1
+        if item["tries"]>=3:
+            pause_transport(j,e);outcome="blocked"
+        else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error=str(e)[:250],updated=time.time())
     except Refusal as e:
         outcome="blocked";reason=str(e)
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
@@ -503,6 +582,12 @@ def run_discovery_adapter(p,j):
             for value in found["links"]:
                 n=len(j["queue"]);enqueue(j,value,"direct",0,model=unquote(Path(urlsplit(j["url"]).path.rstrip("/")).name or "CATALOG"))
                 if len(j["queue"])>n:j["queue"][-1]["discovered_by"]=tool
+    except (TransportBlocked,TransportRetry) as e:
+        result.update(status="blocked",detail=str(e)[:180])
+        pause_transport(j,e)
+        j.setdefault("adapter_results",[]).append(result)
+        intel.event(j,j["url"],tool,"blocked",time.monotonic()-started,j["bytes"]-before,str(e));intel.report(p,j)
+        p.save();return True
     except Refusal as e:
         result.update(status="blocked",detail=str(e)[:180])
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
