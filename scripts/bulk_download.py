@@ -40,6 +40,30 @@ ACTIVE={"queued","running","retry","waiting"}
 class Refusal(ValueError):pass
 class Retry(ValueError):pass
 class NotFound(ValueError):pass
+class Redirect(Refusal):
+    def __init__(self,code,location):
+        super().__init__("HTTP "+code+" redirect requires validation")
+        self.code=code;self.location=location
+class ItemSkipped(ValueError):pass
+
+LEGACY_REDIRECT="Redirect requires explicit final public URL"
+
+def legacy_resume(j):
+    return j.get("status")=="paused" and j.get("blocked") is True and j.get("error")==LEGACY_REDIRECT and bool(j.get("queue"))
+
+def auth_target(value):
+    u=urlsplit(value)
+    path=unquote(u.path).lower()
+    if re.search(r"(?:^|[/_.-])(login|logout|signin|signout|signup|register|account|oauth|sso|cart|checkout)(?:$|[/_.-])",path):return True
+    if re.search(r"(?:^|&)(rollback_url|return_url|returnurl|redirect_uri|token|password|session|sessionid|auth|code)=",unquote(u.query).lower()):return True
+    return False
+
+def record_skip(j,value,reason):
+    j["skipped"]=j.get("skipped",0)+1
+    rows=j.setdefault("recent_skips",[])
+    rows.append({"url":value[:1200],"reason":reason[:200]})
+    del rows[:-5]
+    print("BULK ITEM SKIPPED",j["id"],reason[:200],value[:1200],flush=True)
 
 def url(value,host=None):
     if not isinstance(value,str) or not 1<=len(value)<=1200 or not value.isascii() or re.search(r"[\x00-\x20\x7f\\]",value):
@@ -92,8 +116,8 @@ def request(data):
     return {"action":action,"id":data["id"]}
 
 def public(state):
-    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results")
-    return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[]))}
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url")
+    return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[])),"can_resume":j.get("status")=="paused" and (not j.get("blocked") or legacy_resume(j))}
             for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
 def enqueue(j,value,kind,depth,name="",model=""):
@@ -139,8 +163,10 @@ def submit(p):
                 if action=="bulk_pause":j["status"]="paused"
                 elif action=="bulk_cancel":j.update(status="cancelled",queue=[])
                 else:
-                    if j.get("blocked"):raise ValueError("Source refusal requires operator review; cannot resume blocked job")
-                    j.update(status="queued",due=0,error="")
+                    if j.get("blocked") and not legacy_resume(j):raise ValueError("Source refusal requires operator review; cannot resume blocked job")
+                    # Only an exact legacy redirect pause can be re-evaluated.
+                    # The new worker still enforces robots/DNS/access refusals.
+                    j.update(status="queued",blocked=False,due=0,error="")
                 j["updated"]=time.time()
             else:raise ValueError("Unknown job action")
             p.STATE["bulk_error"]="";p.save()
@@ -156,7 +182,7 @@ def raw(value,host,target,run,maximum):
     args=["curl","--disable","--globoff","--ipv4","--proto","=https","--noproxy","*","--resolve",host+":443:"+ips[0],
           "--user-agent",UA,"--connect-timeout","15","--max-time","900" if maximum>HTML_BYTES else "90",
           "--speed-time","30","--speed-limit","1024","--limit-rate","250K","--max-filesize",str(maximum),
-          "--silent","--show-error","--output",str(target),"--write-out","%{http_code}\n%{content_type}"]
+          "--silent","--show-error","--output",str(target),"--write-out","%{http_code}\n%{content_type}\n%{redirect_url}"]
     time.sleep(3)
     target.unlink(missing_ok=True)
     started=time.monotonic()
@@ -165,14 +191,41 @@ def raw(value,host,target,run,maximum):
         # Only protocol failure, not access denial or a server response.
         time.sleep(3);target.unlink(missing_ok=True)
         r=run(args+["--http1.1",value],910 if maximum>HTML_BYTES else 100)
-    status,_,ctype=r.stdout.decode("ascii","replace").partition("\n")
+    fields=r.stdout.decode("ascii","replace").split("\n",2)
+    status=fields[0];ctype=fields[1] if len(fields)>1 else ""
+    location=fields[2].strip() if len(fields)>2 else ""
     if status in ("401","403","407","429","451"):raise Refusal("HTTP "+status+"; access/rate restriction")
-    if status.startswith("3"):raise Refusal("Redirect requires explicit final public URL")
+    if status.startswith("3"):raise Redirect(status,location)
     if status in ("404","410"):raise NotFound("HTTP "+status)
     if r.returncode or status!="200":raise Retry("HTTP "+status[:3]+" / curl "+str(r.returncode))
     s=target.lstat()
     if not stat.S_ISREG(s.st_mode) or not 0<s.st_size<=maximum:raise Retry("Invalid response size/type")
     return ctype.lower().split(";",1)[0]
+
+def fetch_public(value,host,target,run,maximum,robot):
+    """Follow at most three normal redirects on the exact approved host.
+    Never send a request to an auth target, unknown host or disallowed path."""
+    visited=set()
+    for hop in range(4):
+        if auth_target(value):raise ItemSkipped("Login/account URL; not requested")
+        if value in visited:raise ItemSkipped("Redirect loop")
+        visited.add(value)
+        if not robot.can_fetch(UA,value):raise Refusal("robots.txt disallows request")
+        delay=robot.crawl_delay(UA) or 0
+        if delay>30:raise Refusal("Crawl delay exceeds automatic policy")
+        time.sleep(max(0,delay-3))
+        try:return raw(value,host,target,run,maximum),value
+        except Redirect as e:
+            if e.code not in ("301","302","303","307","308") or not e.location or len(e.location)>1200:raise ItemSkipped("Unsupported redirect status/target")
+            try:
+                destination=urljoin(value,e.location)
+                if auth_target(destination):raise ItemSkipped("Redirect to login/account; not followed")
+                destination=url(destination,host)
+            except ItemSkipped:raise
+            except ValueError:raise ItemSkipped("Redirect outside approved public URL scope; review required")
+            if hop==3:raise ItemSkipped("Redirect hop limit")
+            value=destination
+    raise ItemSkipped("Redirect hop limit")
 
 def robots(j,folder,run,host=None):
     host=host or j["host"]
@@ -231,13 +284,13 @@ def pending_adapters(j):
 
 def completed_status(j):
     if j.get("limited"):return "limit"
-    if j["failed"] or j["review"]:return "complete_with_errors"
+    if j["failed"] or j["review"] or j.get("skipped"):return "complete_with_errors"
     return "complete" if j["files"] else "no_pdf"
 
 def finish_item(j,item):
     j["seen"].append(item["url"]);j["queue"].pop(0)
     j["status"]="queued" if j["queue"] or pending_adapters(j) else completed_status(j)
-    j.update(due=0,updated=time.time(),error="")
+    j.update(due=0,updated=time.time(),error="",last_url=item["url"],current_url="")
 
 def clear_transfer(p,j,value):
     import download_range as ranges
@@ -261,17 +314,14 @@ def work(p):
         j.update(status="limit",error="File or byte budget reached",updated=time.time());p.save();return True
     if kind!="direct" and j["pages"]>=MAX_PAGES:
         j["limited"]=True;finish_item(j,item);p.save();return True
-    j.update(status="running",updated=time.time());p.save()
+    j.update(status="running",current_url=value,updated=time.time());p.save()
     try:
         with p.scratch() as (folder,run,_):
             value=item_url(value,j["host"],kind)
+            if auth_target(value):raise ItemSkipped("Login/account URL; not requested")
             item_host=urlsplit(value).hostname
             r=robots(j,folder,run,host=item_host) if item_host!=j["host"] else robots(j,folder,run)
             if not r.can_fetch(UA,value):raise Refusal("robots.txt disallows request")
-            delay=r.crawl_delay(UA)
-            if delay is not None:
-                if delay>30:raise Refusal("Crawl delay exceeds automatic policy")
-                time.sleep(max(0,delay-3))
             source=folder/"response.pdf"
             maximum=min(MAX_BYTES-j["bytes"],FILE_BYTES if kind in ("seed","direct") else HTML_BYTES)
             use_aria=item_host==j["host"] and (j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and item["tries"]>=1))
@@ -283,7 +333,7 @@ def work(p):
                 source=result["path"];ctype=result["type"];j["method"]="ARIA2_RANGE" if result.get("range_supported") else "ARIA2_RELAY"
                 j.setdefault("adapter_results",[]).append({"tool":"aria2","status":"complete","links":1,"detail":"Verified remote ranges" if result.get("range_supported") else "Origin has no usable strong ETag/range; full relay"})
             else:
-                ctype=raw(value,item_host,source,run,maximum)
+                ctype,value=fetch_public(value,item_host,source,run,maximum,r)
                 j["bytes"]+=source.stat().st_size
             with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
             if is_pdf or ctype=="application/pdf":
@@ -316,9 +366,14 @@ def work(p):
                 j["files"]+=1
             else:
                 if source.stat().st_size>HTML_BYTES:raise ValueError("HTML/XML response size limit")
-                discover(j,item,source,ctype,r);j["pages"]+=1
+                discover(j,{**item,"url":value},source,ctype,r);j["pages"]+=1
             finish_item(j,item)
             if use_aria:clear_transfer(p,j,value)
+    except ItemSkipped as e:
+        if item["url"]==j["url"]:
+            j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
+        else:
+            record_skip(j,item["url"],str(e));finish_item(j,item)
     except Refusal as e:
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
     except NotFound as e:
