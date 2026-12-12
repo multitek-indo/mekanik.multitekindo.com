@@ -21,6 +21,8 @@ if [ "${2:-}" = "--install-deps" ]; then
     rm "$SMOKE/install-deps.sh"
 fi
 
+echo "========== UPSTREAM DEPENDENCY INVENTORY =========="
+/opt/multitek-download-adapters/bin/python -I -c 'from importlib.metadata import version; import scrapy, parsel, playwright; print("Scrapy:",version("Scrapy"),"Parsel:",version("parsel"),"Playwright:",version("playwright"))'
 echo "========== ISOLATED REGRESSION =========="
 runuser -u mekanik -- git -C "$APP" archive "$REV" | tar -xf - -C "$QA"
 chown -R mekanik:mekanik "$QA"
@@ -59,12 +61,14 @@ grep -Fxq 'BULK JOB / DISCOVERY / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke
 grep -Fxq 'TYPICAL QUERY / CDN ROBOTS / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'LOGIN REDIRECT ISOLATION / PUBLIC REDIRECT / PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'V6 EARLY TOOL SELECTION / BATCH / REPORT / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
+grep -Fxq 'V61 ARCHIVE AUDIT / EXPLICIT PUBLICATION / ORIGINAL RETAINED: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'ISOLATED SYSTEMD SMOKE: PASS' "$LOG/pipeline-smoke.log"
 
 echo "========== REAL EXTERNAL TOOL SMOKE =========="
 /usr/bin/python3 -E -s "$SMOKE/smoke_download_adapters.py" 2>&1 | tee "$LOG/adapters-smoke.log"
+grep -Fxq 'PLAYWRIGHT / PARSEL / PUBLIC JSON DISCOVERY: PASS' "$LOG/adapters-smoke.log"
 grep -Fxq 'ALL EXTERNAL DOWNLOAD ADAPTERS: SMOKE PASS' "$LOG/adapters-smoke.log"
 
 echo "COMMIT: $REV"
 echo "LOG: $LOG"
-echo "INTELLIGENT DOWNLOAD ENGINE V6: ALL QA PASS"
+echo "INTELLIGENT DOWNLOAD ENGINE V6.1: ALL QA PASS"

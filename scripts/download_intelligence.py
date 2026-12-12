@@ -82,13 +82,13 @@ def pick(p,j):
     """Preference is evidence, not permission. Existing explicit modes win."""
     if j["mode"] not in ("auto","deep") or not j.get("adapters"):return
     a=j["analysis"];preferred=None
-    if a.get("dynamic_hint") and not a.get("pdf_links"):preferred="playwright"
+    if a.get("dynamic_hint") and not a.get("pdf_links") and "playwright" in j["adapters"]:preferred="playwright"
     else:
         row=p.STATE.get("bulk_knowledge",{}).get(j["host"],{})
-        candidates=[(m,(v.get("success",0)/max(1,v.get("attempts",0)),v.get("new_links",0)/max(1,v.get("seconds",0)),v.get("success",0))) for m,v in row.get("methods",{}).items() if m in j["adapters"] and time.time()-v.get("updated",0)<30*86400 and v.get("success",0)>0]
+        candidates=[(m,(v.get("verified",0)/max(1,v.get("new_links",0)),v.get("success",0)/max(1,v.get("attempts",0)),v.get("new_links",0)/max(1,v.get("seconds",0)),v.get("success",0))) for m,v in row.get("methods",{}).items() if m in j["adapters"] and time.time()-v.get("updated",0)<30*86400 and v.get("success",0)>0]
         if candidates:preferred=max(candidates,key=lambda v:v[1])[0]
         elif profiles().get(j["host"],{}).get("prefer") in j["adapters"]:preferred=profiles()[j["host"]]["prefer"]
-        elif a.get("html_links",0)>=20:preferred="scrapy"
+        elif a.get("html_links",0)>=20 or a.get("dynamic_hint"):preferred="scrapy"
     if preferred in j["adapters"]:
         j["adapters"].remove(preferred);j["adapters"].insert(0,preferred)
         a["preferred_adapter"]=preferred
@@ -111,8 +111,22 @@ def learn(p,j,method,success,links=0,seconds=0):
         oldest=min(db,key=lambda k:db[k].get("updated",0));del db[oldest]
     now=time.time();row=db.setdefault(j["host"],{"methods":{}})
     m=row["methods"].setdefault(method,{"success":0,"attempts":0})
-    if now-m.get("updated",0)>30*86400:m.update(success=0,attempts=0,new_links=0,seconds=0)
+    if now-m.get("updated",0)>30*86400:m.update(success=0,attempts=0,new_links=0,seconds=0,verified=0)
     m["attempts"]+=1;m["success"]+=int(bool(success));m["new_links"]=m.get("new_links",0)+max(0,links);m["seconds"]=m.get("seconds",0)+max(0,seconds);m["updated"]=now;row["updated"]=now
+
+def verified(p,j,method):
+    if j.get("engine")!=VERSION or method not in METHODS:return
+    row=p.STATE.get("bulk_knowledge",{}).get(j["host"],{}).get("methods",{}).get(method)
+    if row and time.time()-row.get("updated",0)<30*86400:
+        row["verified"]=row.get("verified",0)+1
+
+def defer_mirrors(j):
+    """Auto may stop redundant mirrors after two successful empty probes.
+    Deep and explicit modes still try all requested tools. Never claim coverage."""
+    if j["mode"]!="auto" or j.get("queue") or not j.get("adapters"):return False
+    if not set(j["adapters"])<= {"httrack","wget"}:return False
+    empty={r["tool"] for r in j.get("adapter_results",[]) if r.get("status")=="complete" and r.get("new_links")==0}
+    return {"playwright","scrapy"}<=empty
 
 def event(j,value,method,outcome,seconds,byte_delta,reason=""):
     if j.get("engine")!=VERSION:return

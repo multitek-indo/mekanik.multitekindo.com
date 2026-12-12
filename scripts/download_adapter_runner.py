@@ -120,9 +120,11 @@ def main():
             name="multitek"
             start_urls=[local]
             custom_settings={"ROBOTSTXT_OBEY":False,"CONCURRENT_REQUESTS":1,"DOWNLOAD_DELAY":1,"DEPTH_LIMIT":2,"CLOSESPIDER_PAGECOUNT":12,"DOWNLOAD_TIMEOUT":100,"RETRY_ENABLED":False,"REDIRECT_ENABLED":False,"TELNETCONSOLE_ENABLED":False,"COOKIES_ENABLED":False,"LOG_LEVEL":"WARNING"}
+            # Upstream Scrapy lxml/Parsel extraction, not an independent downloader.
+            extractor=LinkExtractor(tags=("a","area","iframe","embed","object"),attrs=("href","src","data","data-pdf","data-pdf-url","data-download-url"),deny_extensions=["png","jpg","jpeg","gif","webp","css","js","svg","mp4","mp3","woff","woff2"])
             def parse(self,response):
                 if not hasattr(response,"xpath"):return
-                for link in LinkExtractor(deny_extensions=[]).extract_links(response):
+                for link in self.extractor.extract_links(response):
                     if urlsplit(link.url).netloc==urlsplit(local).netloc:
                         yield scrapy.Request(link.url,callback=self.parse)
         process=CrawlerProcess();process.crawl(Spider);process.start()
@@ -134,7 +136,9 @@ def main():
             context=browser.new_context(service_workers="block",accept_downloads=False)
             def route(r):
                 req=r.request
-                if req.method!="GET" or urlsplit(req.url).hostname!=host:
+                # Avoid spending the relay budget on decorative assets; retain
+                # document/script/XHR/fetch requests through the original broker.
+                if req.method!="GET" or urlsplit(req.url).hostname!=host or req.resource_type in ("image","font","media"):
                     r.abort();return
                 try:
                     h,body=exchange(sock,req.url)
@@ -145,14 +149,19 @@ def main():
             try:
                 page.goto(seed,wait_until="domcontentloaded",timeout=60000)
                 page.wait_for_timeout(4000)
-                for link in page.locator("a[href]").evaluate_all("(els)=>els.slice(0,200).map(e=>e.href)"):
-                    if isinstance(link,str) and urlsplit(link).hostname==host:
-                        # Ask the gateway to record the PDF URL, not the browser.
-                        if urlsplit(link).path.lower().endswith(".pdf"):
-                            try:exchange(sock,link)
-                            except Exception:pass
-                # Output is advisory. Root broker independently validates every URL.
-                (out/"rendered.html").write_text(page.content()[:5_000_000])
+                # Reuse upstream Parsel (already a Scrapy dependency) to extract
+                # structured document metadata from the rendered DOM.
+                # Do not fetch PDF candidates again in the browser.
+                from parsel import Selector
+                html=page.content()[:5_000_000]
+                (out/"rendered.html").write_text(html)
+                structured=[]
+                total=0
+                for value in Selector(text=html).css('script[type="application/ld+json"]::text').getall()[:10]:
+                    if len(value)>200000 or total+len(value)>500000:continue
+                    try:structured.append(json.loads(value));total+=len(value)
+                    except (ValueError,RecursionError):continue
+                (out/"structured.json").write_text(json.dumps(structured,ensure_ascii=False))
             finally:browser.close()
         return
     result=subprocess.run(cmd,env=env,stdin=subprocess.DEVNULL,timeout=1500 if a.tool=="aria2" else 180)

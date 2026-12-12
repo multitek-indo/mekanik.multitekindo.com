@@ -264,6 +264,38 @@ def main():
             else:raise AssertionError("Report accepted invalid ID")
         assert len(list((p.ROOT/"V6TEST").rglob("*.pdf")))==1
         print("V6 EARLY TOOL SELECTION / BATCH / REPORT / REAL PDF INGESTION: PASS",flush=True)
+        # Actual qpdf rewrite/render on an isolated PDF. Inject the observed
+        # warning class (the vendor's actual 68-page audit is separate evidence).
+        source=root/"v61-original.pdf";source.write_bytes(pdf());sha=h.digest(source)
+        rel="V61TEST/legacy.html/test.png.pdf";key=p.ident(rel,sha)
+        p.backup_original(key,source,sha)
+        p.mark(key,rel,"REVIEW","OTHER_QPDF_WARNING fixture",backup=True,sha=sha,origin="bulk",url="https://example.org/docs/GC6930A%20manual.pdf")
+        with patch.object(admin,"CONTROL",p.CONTROL):
+            try:admin.handle({"action":"publish_candidate","id":key,"confirmed":True})
+            except ValueError:pass
+            else:raise AssertionError("Unaudited publication accepted")
+            admin.handle({"action":"retry","id":key,"confirmed":True})
+            assert p.request_one()
+            assert p.STATE["records"][key]["status"]=="RETRY_BULK"
+            real_check=h.check
+            def warning(path,run):
+                result=real_check(path,run)
+                if path.name=="original.pdf" and result.returncode==0:
+                    return subprocess.CompletedProcess([],3,result.stdout,b"WARNING: object has offset 0\nWARNING: expected endobj\n")
+                return result
+            with patch.object(h,"check",side_effect=warning),patch.object(bulk.intel,"resource_budget",return_value=(8,"Normal")):
+                assert p.process_bulk_archive()
+            row=p.STATE["records"][key]
+            assert row["candidate_equivalent"] and row["status"]=="REVIEW",row
+            assert row["publish_path"]=="V61TEST/GC6930A/GC6930A manual.pdf",row
+            assert not (p.ROOT/row["publish_path"]).exists()
+            assert h.digest(p.VAULT/"originals"/(key+".pdf"))==sha
+            admin.handle({"action":"publish_candidate","id":key,"confirmed":True})
+            assert p.request_one()
+            assert row["status"]=="IMPORTED",row
+            assert h.digest(p.ROOT/row["publish_path"])==row["candidate_sha"]
+            assert h.digest(p.VAULT/"originals"/(key+".pdf"))==sha
+        print("V61 ARCHIVE AUDIT / EXPLICIT PUBLICATION / ORIGINAL RETAINED: PASS",flush=True)
     print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
 
 if __name__=="__main__":main()

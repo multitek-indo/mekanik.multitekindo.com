@@ -121,7 +121,7 @@ def request(data):
     return {"action":action,"id":data["id"]}
 
 def public(state):
-    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated")
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated","adapter_deferred")
     return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[])),"can_resume":j.get("status")=="paused" and (not j.get("blocked") or legacy_resume(j))}
             for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
@@ -246,20 +246,76 @@ def robots(j,folder,run,host=None):
     if _ROBOTS_CACHE is not None:_ROBOTS_CACHE[host]=(time.monotonic(),r)
     return r
 
+def pdf_path(value):
+    return urlsplit(value).path.lower().endswith(".pdf")
+
+def json_pdf_links(base,data):
+    """Only explicit document URLs in real JSON responses, never guessed endpoints."""
+    if len(data)>HTML_BYTES:return []
+    try:root=json.loads(data)
+    except (ValueError,RecursionError,UnicodeError):return []
+    stack=[(root,0)];links=[];seen=set();nodes=0
+    while stack and nodes<10000 and len(links)<MAX_QUEUE:
+        obj,depth=stack.pop();nodes+=1
+        if depth>16:continue
+        if isinstance(obj,dict):stack.extend((v,depth+1) for v in list(obj.values())[:1000])
+        elif isinstance(obj,list):stack.extend((v,depth+1) for v in obj[:1000])
+        elif isinstance(obj,str) and len(obj)<=1200 and obj==obj.strip():
+            if not obj.startswith(("https://","//","/","./","../")) and (":" in obj or not pdf_path(obj)):continue
+            try:
+                v=urljoin(base,obj)
+                if pdf_path(v) and v not in seen and not auth_target(v):
+                    links.append((v,"direct",""));seen.add(v)
+            except ValueError:continue
+    return links
+
 class Links(HTMLParser):
+    """Collect document anchors, embedded viewers and explicit download attributes."""
     def __init__(self,base):
         super().__init__();self.base=base;self.links=[]
     def handle_starttag(self,tag,attrs):
-        if tag!="a" or len(self.links)>=MAX_QUEUE:return
-        a=dict(attrs)
-        if not a.get("href"):return
-        value=urljoin(self.base,a["href"])
-        path=urlsplit(value).path.lower()
-        if path.endswith(".pdf") or (a.get("download") or "").lower().endswith(".pdf") or (a.get("type") or "").lower()=="application/pdf":
-            self.links.append((value,"direct",a.get("download") or ""))
-        elif path.endswith(".xml"):self.links.append((value,"sitemap",""))
-        elif not re.search(r"\.(zip|rar|7z|exe|bin|jpg|jpeg|png|gif|webp|css|js|svg|mp4|mp3|docx?|xlsx?)$",path) and not re.search(r"/(login|logout|signin|signout|register|cart|checkout|account)(/|$)",path):
-            self.links.append((value,"page",""))
+        if len(self.links)>=MAX_QUEUE:return
+        a=dict(attrs);values=[]
+        if tag in ("a","area") and a.get("href"):values.append((a["href"],"anchor"))
+        if tag in ("iframe","embed") and a.get("src"):values.append((a["src"],"embed"))
+        if tag=="object" and a.get("data"):values.append((a["data"],"embed"))
+        for key in ("data-pdf","data-pdf-url","data-download-url","data-file"):
+            if a.get(key):values.append((a[key],"document"))
+        for raw,source in values:
+            if len(self.links)>=MAX_QUEUE:break
+            if len(raw)>1200 or raw.startswith(("#","javascript:","data:","blob:","mailto:")):continue
+            try:
+                value=urljoin(self.base,raw);u=urlsplit(value)
+                if u.scheme!="https" or auth_target(value):continue
+                path=u.path.lower()
+                if pdf_path(value) or "download" in a or (a.get("type") or "").lower()=="application/pdf" or source=="document":
+                    self.links.append((value,"direct",a.get("download") or ""))
+                elif path.endswith(".xml"):self.links.append((value,"sitemap",""))
+                elif source=="anchor" and not re.search(r"\.(zip|rar|7z|exe|bin|jpg|jpeg|png|gif|webp|css|js|svg|mp4|mp3|docx?|xlsx?)$",path):
+                    self.links.append((value,"page",""))
+            except ValueError:continue
+
+def document_names(p,item,value):
+    """Keep meaningful source names, but prefer a useful hint over generic URLs."""
+    basename=unquote(Path(urlsplit(value).path).name)
+    hint=item.get("name","")
+    def useful_pdf(name):
+        if not isinstance(name,str) or not name.lower().endswith(".pdf") or re.search(r'[/\\:\x00-\x1f\x7f]',name):return False
+        stem=name[:-4].strip().casefold()
+        if not stem or stem in {"file","download","document","pdf","attachment","untitled","test"}:return False
+        if stem.endswith((".png",".jpg",".jpeg",".gif",".webp",".html",".htm",".php",".aspx",".svg",".zip",".exe")):return False
+        return not bool(re.fullmatch(r"\d+|[a-f0-9]{16,}",stem))
+    if useful_pdf(basename):name=basename
+    elif useful_pdf(hint):name=hint
+    else:name=basename or "manual"
+    name=p.clean_name(name)
+    if not name.lower().endswith(".pdf"):name+=".pdf"
+    model=item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG")
+    if model.lower().endswith((".html",".htm",".php",".aspx")) or model.isdigit():
+        # Only a clear alphanumeric model prefix, otherwise CATALOG.
+        match=re.match(r"^([A-Za-z]{1,12}[-_]?\d[A-Za-z0-9_-]{0,24})(?=[ ._]|$)",name)
+        model=match[1].upper() if match else "CATALOG"
+    return p.clean_name(model),name
 
 def discover(j,item,source,ctype,robot,elapsed=0):
     value=item["url"];kind=item["kind"]
@@ -290,6 +346,10 @@ def discover(j,item,source,ctype,robot,elapsed=0):
         if item["kind"]=="seed":
             for sm in robot.site_maps() or ["https://"+j["host"]+"/sitemap.xml"]:
                 enqueue(j,sm,"sitemap",0)
+    elif ctype in ("application/json","text/json") or ctype.endswith("+json"):
+        j["method"]="JSON_DISCOVERY"
+        for link,k,name in json_pdf_links(value,source.read_bytes()):
+            enqueue(j,link,k,item["depth"]+1,name,"CATALOG")
     else:raise ValueError("Unsupported non-PDF content")
 
 def pending_adapters(j):
@@ -318,6 +378,9 @@ def work(p):
     v6=intel.prepare(p,j)
     if v6 and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES and intel.early(p,j):return run_discovery_adapter(p,j)
     if not j["queue"]:
+        if v6 and pending_adapters(j) and intel.defer_mirrors(j):
+            j.update(status="limit",limited=True,adapter_deferred=list(j["adapters"]),current_url="",error="Auto discovery budget: browser and structured probes yielded no new PDF URLs; use Deep for remaining mirrors",updated=time.time())
+            j["adapters"]=[];p.save();return True
         if pending_adapters(j) and (j["bytes"]>=MAX_BYTES or j["files"]>=MAX_FILES):j["limited"]=True
         if pending_adapters(j) and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES:
             if v6:intel.pick(p,j)
@@ -357,9 +420,7 @@ def work(p):
             if is_pdf or ctype=="application/pdf":
                 if not use_aria:j["method"]="DIRECT_CURL"
                 if v6 and j["analysis"]["status"] in ("pending","legacy_queue"):j["analysis"].update(status="observed",kind="pdf",primary=j["method"],evidence=["PDF header or MIME observed"],seconds=round(time.monotonic()-started,3))
-                name=p.clean_name(item.get("name") or unquote(Path(urlsplit(value).path).name))
-                if not name.lower().endswith(".pdf"):name+=".pdf"
-                model=p.clean_name(item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG"))
+                model,name=document_names(p,item,value)
                 rel=j["brand"]+"/"+model+"/"+name
                 sha=p.health.digest(source);key=p.ident(rel,sha)
                 try:
@@ -376,7 +437,9 @@ def work(p):
                         status="REVIEW"
                     if status!="REVIEW":p.mark(key,rel,status,"Bulk download "+j["id"],origin="bulk",bulk_job=j["id"],url=value)
                     j[{"IMPORTED":"imported","DUPLICATE":"duplicate","REVIEW":"review"}[status]]+=1
+                    if status in ("IMPORTED","DUPLICATE"):intel.verified(p,j,item.get("discovered_by"))
                 except p.health.Hold as e:
+                    reason=str(e)
                     p.backup_original(key,source,sha)
                     p.mark(key,rel,"REVIEW",str(e),backup=True,sha=sha,origin="bulk",bulk_job=j["id"],url=value)
                     if str(e).startswith(("INVALID_HEADER","PDFINFO_FAILED","QPDF_FATAL")) and item["tries"]<2:
@@ -436,8 +499,10 @@ def run_discovery_adapter(p,j):
             robot=robots(j,folder,run)
             if not robot.can_fetch(UA,j["url"]):raise Refusal("robots.txt disallows request")
             found=adapters.execute(p,j,tool,j["url"],folder,run,robot)
-            result.update(status=found["status"],links=len(found["links"]))
-            for value in found["links"]:enqueue(j,value,"direct",0,model=unquote(Path(urlsplit(j["url"]).path.rstrip("/")).name or "CATALOG"))
+            result.update(status=found["status"],links=len(found["links"]),detail=found.get("detail","")[:250])
+            for value in found["links"]:
+                n=len(j["queue"]);enqueue(j,value,"direct",0,model=unquote(Path(urlsplit(j["url"]).path.rstrip("/")).name or "CATALOG"))
+                if len(j["queue"])>n:j["queue"][-1]["discovered_by"]=tool
     except Refusal as e:
         result.update(status="blocked",detail=str(e)[:180])
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
@@ -452,7 +517,7 @@ def run_discovery_adapter(p,j):
     intel.event(j,j["url"],tool,result["status"],time.monotonic()-started,j["bytes"]-before,result.get("detail",""));intel.report(p,j)
     j.setdefault("adapter_results",[]).append(result)
     if result["status"] in ("failed","partial"):j["failed"]+=1
-    j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail",""),last_url=j["url"],current_url="")
+    j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail","") if result["status"] in ("failed","partial") else "",last_url=j["url"],current_url="")
     p.save();return True
 
 def ready(p):
