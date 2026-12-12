@@ -328,7 +328,7 @@ def work(p):
         j.update(status="limit",error="File or byte budget reached",updated=time.time());p.save();return True
     if kind!="direct" and j["pages"]>=MAX_PAGES:
         j["limited"]=True;finish_item(j,item);p.save();return True
-    j.update(status="running",current_url=value,updated=time.time());p.save()
+    j.update(status="running",method="DIRECT_CURL" if kind=="direct" else "SITEMAP" if kind=="sitemap" else "HTML_CRAWL",current_url=value,updated=time.time());p.save()
     started=time.monotonic();before=j["bytes"];counts={k:j.get(k,0) for k in ("imported","duplicate","review","failed","skipped","pages")}
     outcome="processed";reason=""
     try:
@@ -426,7 +426,7 @@ def run_discovery_adapter(p,j):
     Refusals always stop the job, not trigger a different tool."""
     import download_adapters as adapters
     tool=j["adapters"][0]
-    j.update(status="running",method=tool.upper(),updated=time.time());p.save()
+    j.update(status="running",method=tool.upper(),current_url=j["url"],updated=time.time());p.save()
     result={"tool":tool,"status":"failed","links":0}
     started=time.monotonic();before=j["bytes"];queued=len(j["queue"])
     try:
@@ -446,11 +446,11 @@ def run_discovery_adapter(p,j):
         result["detail"]=str(e)[:180]
     j["adapters"].pop(0)
     result["new_links"]=max(0,len(j["queue"])-queued)
-    intel.learn(p,j,tool,result["new_links"]>0)
+    intel.learn(p,j,tool,result["new_links"]>0,result["new_links"],time.monotonic()-started)
     intel.event(j,j["url"],tool,result["status"],time.monotonic()-started,j["bytes"]-before,result.get("detail",""));intel.report(p,j)
     j.setdefault("adapter_results",[]).append(result)
     if result["status"] in ("failed","partial"):j["failed"]+=1
-    j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail",""))
+    j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail",""),last_url=j["url"],current_url="")
     p.save();return True
 
 def ready(p):
@@ -463,13 +463,18 @@ def work_batch(p):
     p.STATE["bulk_throttle"]={"limit":limit,"reason":reason,"updated":time.time()}
     if not limit:return 0
     _ROBOTS_CACHE={}
+    processed=0
     def guarded(current):
+        nonlocal processed
         # Recheck pressure and give due recovery the next service invocation.
         if time.time()>=current.STATE.get("recovery_due",float("inf")):return False
         allowed,why=intel.resource_budget(current)
         if not allowed:
             current.STATE["bulk_throttle"]={"limit":0,"reason":why,"updated":time.time()}
             return False
-        return work(current)
+        if processed>=allowed:return False
+        result=work(current)
+        if result:processed+=1
+        return result
     try:return intel.batch(p,guarded,submit,limit=limit,seconds=intel.BATCH_SECONDS if limit>2 else 20)
     finally:_ROBOTS_CACHE=None
