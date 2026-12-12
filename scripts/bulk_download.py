@@ -246,20 +246,68 @@ def robots(j,folder,run,host=None):
     if _ROBOTS_CACHE is not None:_ROBOTS_CACHE[host]=(time.monotonic(),r)
     return r
 
+def pdf_path(value):
+    return urlsplit(value).path.lower().endswith(".pdf")
+
+def json_pdf_links(base,data):
+    """Only explicit document URLs in real JSON responses, never guessed endpoints."""
+    if len(data)>HTML_BYTES:return []
+    try:root=json.loads(data)
+    except (ValueError,RecursionError,UnicodeError):return []
+    stack=[(root,0)];links=[];seen=set();nodes=0
+    while stack and nodes<10000 and len(links)<MAX_QUEUE:
+        obj,depth=stack.pop();nodes+=1
+        if depth>16:continue
+        if isinstance(obj,dict):stack.extend((v,depth+1) for v in list(obj.values())[:1000])
+        elif isinstance(obj,list):stack.extend((v,depth+1) for v in obj[:1000])
+        elif isinstance(obj,str) and len(obj)<=1200 and obj==obj.strip():
+            if not obj.startswith(("https://","//","/","./","../")):continue
+            try:
+                v=urljoin(base,obj)
+                if pdf_path(v) and v not in seen and not auth_target(v):
+                    links.append((v,"direct",""));seen.add(v)
+            except ValueError:continue
+    return links
+
 class Links(HTMLParser):
+    """Collect document anchors, embedded viewers and explicit download attributes."""
     def __init__(self,base):
         super().__init__();self.base=base;self.links=[]
     def handle_starttag(self,tag,attrs):
-        if tag!="a" or len(self.links)>=MAX_QUEUE:return
-        a=dict(attrs)
-        if not a.get("href"):return
-        value=urljoin(self.base,a["href"])
-        path=urlsplit(value).path.lower()
-        if path.endswith(".pdf") or (a.get("download") or "").lower().endswith(".pdf") or (a.get("type") or "").lower()=="application/pdf":
-            self.links.append((value,"direct",a.get("download") or ""))
-        elif path.endswith(".xml"):self.links.append((value,"sitemap",""))
-        elif not re.search(r"\.(zip|rar|7z|exe|bin|jpg|jpeg|png|gif|webp|css|js|svg|mp4|mp3|docx?|xlsx?)$",path) and not re.search(r"/(login|logout|signin|signout|register|cart|checkout|account)(/|$)",path):
-            self.links.append((value,"page",""))
+        if len(self.links)>=MAX_QUEUE:return
+        a=dict(attrs);values=[]
+        if tag in ("a","area") and a.get("href"):values.append((a["href"],"anchor"))
+        if tag in ("iframe","embed") and a.get("src"):values.append((a["src"],"embed"))
+        if tag=="object" and a.get("data"):values.append((a["data"],"embed"))
+        for key in ("data-pdf","data-pdf-url","data-download-url","data-file"):
+            if a.get(key):values.append((a[key],"document"))
+        for raw,source in values:
+            if len(self.links)>=MAX_QUEUE:break
+            if len(raw)>1200 or raw.startswith(("#","javascript:","data:","blob:","mailto:")):continue
+            try:
+                value=urljoin(self.base,raw);u=urlsplit(value)
+                if u.scheme!="https" or auth_target(value):continue
+                path=u.path.lower()
+                if pdf_path(value) or (a.get("download") or "").lower().endswith(".pdf") or (a.get("type") or "").lower()=="application/pdf" or source=="document":
+                    self.links.append((value,"direct",a.get("download") or ""))
+                elif path.endswith(".xml"):self.links.append((value,"sitemap",""))
+                elif source=="anchor" and not re.search(r"\.(zip|rar|7z|exe|bin|jpg|jpeg|png|gif|webp|css|js|svg|mp4|mp3|docx?|xlsx?)$",path):
+                    self.links.append((value,"page",""))
+            except ValueError:continue
+
+def document_names(p,item,value):
+    """Prefer the actual PDF basename over a misleading HTML download attribute."""
+    basename=unquote(Path(urlsplit(value).path).name)
+    hint=item.get("name","")
+    name=basename if basename.lower().endswith(".pdf") else hint if hint.lower().endswith(".pdf") and not hint.lower().endswith((".png.pdf",".jpg.pdf",".html.pdf")) else basename or "manual"
+    name=p.clean_name(name)
+    if not name.lower().endswith(".pdf"):name+=".pdf"
+    model=item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG")
+    if model.lower().endswith((".html",".htm",".php",".aspx")):
+        # Only a clear alphanumeric model prefix, otherwise CATALOG.
+        match=re.match(r"^([A-Za-z]{1,12}[-_]?\d[A-Za-z0-9_-]{0,24})(?=[ ._]|$)",name)
+        model=match[1].upper() if match else "CATALOG"
+    return p.clean_name(model),name
 
 def discover(j,item,source,ctype,robot,elapsed=0):
     value=item["url"];kind=item["kind"]
@@ -290,6 +338,10 @@ def discover(j,item,source,ctype,robot,elapsed=0):
         if item["kind"]=="seed":
             for sm in robot.site_maps() or ["https://"+j["host"]+"/sitemap.xml"]:
                 enqueue(j,sm,"sitemap",0)
+    elif ctype in ("application/json","text/json") or ctype.endswith("+json"):
+        j["method"]="JSON_DISCOVERY"
+        for link,k,name in json_pdf_links(value,source.read_bytes()):
+            enqueue(j,link,k,item["depth"]+1,name,"CATALOG")
     else:raise ValueError("Unsupported non-PDF content")
 
 def pending_adapters(j):
@@ -357,9 +409,7 @@ def work(p):
             if is_pdf or ctype=="application/pdf":
                 if not use_aria:j["method"]="DIRECT_CURL"
                 if v6 and j["analysis"]["status"] in ("pending","legacy_queue"):j["analysis"].update(status="observed",kind="pdf",primary=j["method"],evidence=["PDF header or MIME observed"],seconds=round(time.monotonic()-started,3))
-                name=p.clean_name(item.get("name") or unquote(Path(urlsplit(value).path).name))
-                if not name.lower().endswith(".pdf"):name+=".pdf"
-                model=p.clean_name(item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG"))
+                model,name=document_names(p,item,value)
                 rel=j["brand"]+"/"+model+"/"+name
                 sha=p.health.digest(source);key=p.ident(rel,sha)
                 try:
@@ -377,6 +427,7 @@ def work(p):
                     if status!="REVIEW":p.mark(key,rel,status,"Bulk download "+j["id"],origin="bulk",bulk_job=j["id"],url=value)
                     j[{"IMPORTED":"imported","DUPLICATE":"duplicate","REVIEW":"review"}[status]]+=1
                 except p.health.Hold as e:
+                    reason=str(e)
                     p.backup_original(key,source,sha)
                     p.mark(key,rel,"REVIEW",str(e),backup=True,sha=sha,origin="bulk",bulk_job=j["id"],url=value)
                     if str(e).startswith(("INVALID_HEADER","PDFINFO_FAILED","QPDF_FATAL")) and item["tries"]<2:
@@ -436,7 +487,7 @@ def run_discovery_adapter(p,j):
             robot=robots(j,folder,run)
             if not robot.can_fetch(UA,j["url"]):raise Refusal("robots.txt disallows request")
             found=adapters.execute(p,j,tool,j["url"],folder,run,robot)
-            result.update(status=found["status"],links=len(found["links"]))
+            result.update(status=found["status"],links=len(found["links"]),detail=found.get("detail","")[:250])
             for value in found["links"]:enqueue(j,value,"direct",0,model=unquote(Path(urlsplit(j["url"]).path.rstrip("/")).name or "CATALOG"))
     except Refusal as e:
         result.update(status="blocked",detail=str(e)[:180])
