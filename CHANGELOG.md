@@ -171,3 +171,8 @@
 ## [Unreleased] — Bulk Download Center rev.5
 - Authenticated bulk download jobs: direct PDF, HTML and nested sitemap discovery, persisted status, pause/resume/cancel, bounded retries and verified rev.4.1 ingestion.
 - Strict public HTTPS/DNS scope and access-denial handling; isolated HTTrack/Wget/Scrapy/Playwright discovery and aria2 verified remote-range resume cache, all seven methods pending combined host QA.
+
+## [Unreleased] — Intelligent Download Engine v6
+- Initial evidence-based tool selection, early discovery adapter, crawl priorities, per-host discovery performance history and root-reviewed vendor profiles.
+- Bounded adaptive batches and fast timer; retain a single state writer, publication locks and recovery priority. Resource pressure gates new bulk work.
+- Additive job migration, analysis and effective item throughput, bounded authenticated JSON report export. No production deployment before host QA.

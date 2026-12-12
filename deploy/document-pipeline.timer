@@ -3,7 +3,8 @@ Description=Run Multitek automatic document pipeline
 
 [Timer]
 OnBootSec=3min
-OnUnitInactiveSec=2min
+OnUnitInactiveSec=15s
+AccuracySec=1s
 Unit=multitek-mechanic-document-pipeline.service
 
 [Install]

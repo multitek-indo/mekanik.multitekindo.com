@@ -48,7 +48,25 @@ def handle(payload):
     if action=="bulk_list":
         if set(payload)!={"action"}:raise ValueError("Invalid list request")
         data=snapshot()
-        return {"available":"bulk_jobs" in data,"jobs":data.get("bulk_jobs",[]),"error":data.get("bulk_error","")}
+        return {"available":"bulk_jobs" in data,"jobs":data.get("bulk_jobs",[]),"error":data.get("bulk_error",""),"engine":data.get("bulk_engine",5),"throttle":data.get("bulk_throttle",{})}
+    if action=="bulk_report":
+        if set(payload)!={"action","id","offset"} or not isinstance(payload["id"],str) or not bulk.JOB.fullmatch(payload["id"]) or type(payload["offset"])!=int or not 0<=payload["offset"]<=1500:
+            raise ValueError("Invalid report request")
+        ident=payload["id"]
+        if not any(j["id"]==ident for j in snapshot().get("bulk_jobs",[])):raise ValueError("Job unavailable")
+        path=CONTROL/"bulk-reports"/(ident+".json")
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as f:
+            st=os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o022 or st.st_size>4*1024**2:raise ValueError("Unsafe bulk report")
+            data=json.load(f)
+        if data["id"]!=ident:raise ValueError("Report identity mismatch")
+        rows=data.pop("events")
+        offset=payload["offset"]
+        # Paginated JSON only; no arbitrary file paths or executable exports.
+        result={**data,"events":rows[offset:offset+50],"total":len(rows),"offset":offset}
+        if offset:result.pop("pending_at_last_event",None)
+        return result
     if isinstance(action,str) and action.startswith("bulk_"):
         req=bulk.request(payload)
         directory=CONTROL/"requests"

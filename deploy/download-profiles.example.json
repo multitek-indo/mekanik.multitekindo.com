@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "vendors": {
+    "www.typicalinternational.com": {
+      "catalog_prefixes": [
+        "/ec/do/xagj/"
+      ],
+      "query_keys": [
+        "_cid_",
+        "usetype"
+      ],
+      "pdf_assets": {
+        "img.typicalinternational.com": [
+          "/dwfile/"
+        ]
+      }
+    },
+    "typicalinternational.com": {
+      "catalog_prefixes": [
+        "/ec/do/xagj/"
+      ],
+      "query_keys": [
+        "_cid_",
+        "usetype"
+      ],
+      "pdf_assets": {
+        "img.typicalinternational.com": [
+          "/dwfile/"
+        ]
+      }
+    }
+  }
+}

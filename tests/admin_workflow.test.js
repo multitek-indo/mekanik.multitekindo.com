@@ -94,3 +94,11 @@ test("Bulk Download Center uses existing private API and explicit confirmation",
  assert.match(script,/action:"bulk_list"/);
  assert.match(script,/job\.blocked/);
 });
+
+test("V6 bulk analysis and report export use the existing authenticated API",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ assert.match(script,/action:"bulk_report",id,offset:0/);
+ assert.match(script,/job\.analysis/);
+ assert.match(script,/data\.throttle/);
+ assert.match(script,/offset\+=50/);
+});
