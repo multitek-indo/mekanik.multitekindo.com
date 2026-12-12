@@ -76,8 +76,7 @@ class Transfer:
         length=last-first+1
         if self.j["bytes"]+length>bulk.MAX_BYTES:raise bulk.Retry("Transfer byte budget")
         host=self.j["host"]
-        ips=sorted({a[4][0] for a in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)})
-        if not ips or not all(ipaddress.ip_address(ip).is_global for ip in ips):raise bulk.Refusal("Non-public DNS address; stopped")
+        ips=bulk.resolve_public(host)
         target=self.folder/"range-response";head=self.folder/"range-headers"
         for f in (target,head):f.unlink(missing_ok=True)
         delay=self.robot.crawl_delay(bulk.UA) or 0
@@ -93,6 +92,7 @@ class Transfer:
         if status in ("401","403","407","429","451"):raise bulk.Refusal("HTTP "+status+"; access/rate restriction")
         if status.startswith("3"):raise bulk.Refusal("Redirect requires explicit final public URL")
         if status in ("404","410"):raise bulk.NotFound("HTTP "+status)
+        bulk.transport_check(r,status,host)
         if target.exists():
             st=target.lstat()
             if not stat.S_ISREG(st.st_mode) or st.st_size>length:raise bulk.Retry("Unsafe range response")
