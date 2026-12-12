@@ -1,5 +1,10 @@
 # Changelog
 
+## Operational baseline V6.2 — 2026-12-12
+- Production runtime c87f94076bf759fd5d011a3d83da79c28299a6fb (PR #19); QA 55 Node + 115 Python and five external adapter smoke PASS, deployment HTTP 200 and all Multitek services/timers active.
+- Consolidated current installation, migration (including pipeline vault/control/config), maintenance, troubleshooting, queue semantics and release notes. Start at [docs/START-HERE.md](docs/START-HERE.md).
+- Documentation-only revision; runtime and package 1.1.0 unchanged. Older Unreleased/pending entries below record historical stages, not the current installation target. V6.3 remains future work.
+
 ## [Unreleased] — Admin review rev.3.1
 - Scroll directly to PDF preview and hide empty warning box.
 - Optional MuPDF fallback for failed Poppler preview, with bounded rendering; no change to indexing decisions.

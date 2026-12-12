@@ -1,5 +1,8 @@
 # Instalasi VPS baru — v1.0.0
 
+> **Referensi historis.** Untuk baseline V6.2 gunakan [panduan aktif](INSTALL-CURRENT.md) dan [START-HERE](START-HERE.md). Jangan checkout SHA lama atau menjalankan urutan deployment lama tanpa mengikuti override panduan aktif.
+
+
 Gunakan dokumen ini untuk VPS kosong. Untuk memindahkan data lama, ikuti [migrasi](VPS-MIGRATION.md), jangan membuat manifest/index baru. Jalankan blok Bash satu per satu; root hanya untuk administrasi OS, aplikasi dan OCR sebagai mekanik. Semua contoh memakai path tetap di [runbook](MECHANIC-HUB-RUNBOOK.md). Jangan menyalin prompt terminal. Simpan kredensial di luar repo.
 
 ## 1. Persiapan

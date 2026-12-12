@@ -1,4 +1,7 @@
-# QA — Multitek Mechanic Hub v1.0.0
+# QA — Multitek Mechanic Hub
+
+## Current baseline V6.2 (12 December 2026)
+Exact host-tested commit 40c03f72b73429b565c539fb0a2a6c68e8651b11; runtime merge c87f94076bf759fd5d011a3d83da79c28299a6fb has identical tree. 55 Node + 115 Python = 170/170, cross-mount pipeline and five actual adapter binaries in isolated fixtures PASS. See [release notes](docs/RELEASE-2026-12-12.md). For install/upgrade use deploy/qa-bulk-download.sh with the reviewed commit; do not pass --install-deps on existing production just to retest. Docs-only changes need link/tree verification, not a worker restart. Fresh installation and migration acceptance remain outstanding. Historical sections below preserve original test scope, not latest version numbers.
 
 Acuan stable app commit 4e53af604749f9293909d312a304af583260a983, Admin rev2 043ce14a21841bf0162f2b1c1b561b1b84e9666c. Baseline rev2 lulus 44 Node +65 Python (109/109), 8 acceptance browser dinyatakan lulus. Final server quick_check ok, six services active, public HTTP 200. 122/122 pada PR #4 bukan stable release. QA code baru wajib diulang sesuai scope.
 
@@ -40,4 +43,4 @@ Ikuti [operasi](docs/PRODUCTION-OPERATIONS.md) untuk counts, timers, mount, quic
 Run all Node/Python suites plus `python3 -m py_compile scripts/document_health.py scripts/document_pipeline.py scripts/document_pipeline_admin.py scripts/auto_index.py scripts/admin_server.py`, `bash -n deploy/install-document-pipeline.sh` and `node --check js/admin_gateway.js`. See docs/DOCUMENT-PIPELINE.md for systemd sandbox, archive/restore, HIKARI migration and browser acceptance tests. No production data in QA.
 
 ## Bulk Download Center rev.5
-Run the combined deploy/qa-bulk-download.sh <reviewed SHA> --install-deps entrypoint. It runs full regression, cross-mount actual ingestion, and real isolated HTTrack/Wget/Scrapy/Playwright/aria2 smoke fixtures including verified resume-cache reuse. See docs/BULK-DOWNLOAD.md.
+Run the combined deploy/qa-bulk-download.sh <reviewed SHA> entrypoint. Use --install-deps only when explicitly provisioning a new compatible host and after reviewing dependency changes. It runs full regression, cross-mount actual ingestion, and real isolated HTTrack/Wget/Scrapy/Playwright/aria2 smoke fixtures including verified resume-cache reuse. See docs/BULK-DOWNLOAD.md.

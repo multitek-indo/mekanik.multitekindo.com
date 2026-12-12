@@ -1,5 +1,8 @@
 # Operasional produksi, backup dan maintenance — v1.0.0
 
+> **Referensi historis.** Untuk baseline V6.2 gunakan [panduan aktif](OPERATIONS-CURRENT.md) dan [START-HERE](START-HERE.md). Jangan checkout SHA lama atau menjalankan urutan deployment lama tanpa mengikuti override panduan aktif.
+
+
 > Mode otomatis baru (opt-in): ikuti [Auto Index rev.3](AUTO-INDEX.md) untuk retry, laporan gagal, timer 5 menit dan deployment. Langkah approval/publish manual di bawah hanya berlaku saat otomatisasi nonaktif.
 
 Mulai dari [runbook utama](MECHANIC-HUB-RUNBOOK.md). Tidak ada kewajiban melakukan OCR full ulang atau restart VPS untuk pekerjaan rutin.
