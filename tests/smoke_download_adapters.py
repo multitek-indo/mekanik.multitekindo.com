@@ -16,6 +16,8 @@ HOST="example.org"
 SEED="https://example.org/catalog"
 TARGET="https://example.org/manual.pdf"
 DYNAMIC="https://example.org/dynamic.pdf"
+JSON_PDF="https://example.org/api-manual.pdf"
+STRUCTURED_PDF="https://example.org/structured.pdf"
 
 def main():
     assert os.geteuid()==0
@@ -31,8 +33,9 @@ def main():
             assert host==HOST
             calls.append(value)
             if value.endswith("/robots.txt"):body=b"User-agent: *\nAllow: /\n";kind="text/plain"
-            elif value==SEED:body=b'<html><body><a href="/manual.pdf">Manual PDF</a><script>const a=document.createElement("a");a.href="/dynamic.pdf";a.textContent="Dynamic PDF";document.body.appendChild(a)</script></body></html>';kind="text/html"
-            elif value in (TARGET,DYNAMIC):body=PDF;kind="application/pdf"
+            elif value==SEED:body=b'<html><body><a href="/manual.pdf">Manual PDF</a><script>const a=document.createElement("a");a.href="/dynamic.pdf";a.textContent="Dynamic PDF";document.body.appendChild(a);fetch("/api/documents").then(r=>r.json())</script><script type="application/ld+json">{"contentUrl":"/structured.pdf"}</script></body></html>';kind="text/html"
+            elif value=="https://example.org/api/documents":body=b'{"files":[{"url":"/api-manual.pdf"},{"url":"https://unapproved.example.org/blocked.pdf"}]}';kind="application/json"
+            elif value in (TARGET,DYNAMIC,JSON_PDF,STRUCTURED_PDF):body=PDF;kind="application/pdf"
             else:raise bulk.NotFound("fixture 404")
             assert len(body)<=maximum
             target.write_bytes(body);return kind
@@ -47,6 +50,10 @@ def main():
                     expected=DYNAMIC if tool=="playwright" else TARGET
                     assert expected in result["links"],(tool,result)
                     assert result["status"]=="complete",(tool,result)
+                    if tool=="playwright":
+                        assert JSON_PDF in result["links"] and STRUCTURED_PDF in result["links"],result
+                        assert "https://unapproved.example.org/blocked.pdf" not in result["links"],result
+                        print("PLAYWRIGHT / PARSEL / PUBLIC JSON DISCOVERY: PASS",flush=True)
                     results[tool]="PASS"
                     print(tool.upper()+": REAL RUNNER / DISCOVERY PASS",flush=True)
                 except Exception:
