@@ -296,10 +296,18 @@ class Links(HTMLParser):
             except ValueError:continue
 
 def document_names(p,item,value):
-    """Prefer the actual PDF basename over a misleading HTML download attribute."""
+    """Keep meaningful source names, but prefer a useful hint over generic URLs."""
     basename=unquote(Path(urlsplit(value).path).name)
     hint=item.get("name","")
-    name=basename if basename.lower().endswith(".pdf") else hint if hint.lower().endswith(".pdf") and not hint.lower().endswith((".png.pdf",".jpg.pdf",".html.pdf")) else basename or "manual"
+    def useful_pdf(name):
+        if not isinstance(name,str) or not name.lower().endswith(".pdf") or re.search(r'[/\\:\x00-\x1f\x7f]',name):return False
+        stem=name[:-4].strip().casefold()
+        if not stem or stem in {"file","download","document","pdf","attachment","untitled","test"}:return False
+        if stem.endswith((".png",".jpg",".jpeg",".gif",".webp",".html",".htm",".php",".aspx",".svg",".zip",".exe")):return False
+        return not bool(re.fullmatch(r"\d+|[a-f0-9]{16,}",stem))
+    if useful_pdf(basename):name=basename
+    elif useful_pdf(hint):name=hint
+    else:name=basename or "manual"
     name=p.clean_name(name)
     if not name.lower().endswith(".pdf"):name+=".pdf"
     model=item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG")
