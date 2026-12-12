@@ -277,4 +277,6 @@ def execute(p,j,tool,seed,folder,run,robot,*,diagnostics=False):
                 parser=bulk.Links(relay.seed)
                 parser.feed(read_regular(out/"rendered.html",5_000_000,user.pw_uid).decode("utf-8","replace"))
                 relay.collect(parser.links)
+                if (out/"structured.json").exists():
+                    relay.collect(bulk.json_pdf_links(relay.seed,read_regular(out/"structured.json",3_000_000,user.pw_uid)))
             return {"links":sorted(relay.links),"status":"complete" if child.returncode==0 else "partial" if relay.links else "failed","detail":summary+"; "+",".join(k+"="+str(v) for k,v in relay.diagnostics.items())}
