@@ -56,7 +56,7 @@ class Relay:
     def __init__(self,p,j,tool,folder,run,robot,seed):
         self.p=p;self.j=j;self.tool=tool;self.folder=folder;self.run=run;self.robot=robot
         self.seed=bulk.url(seed,j["host"]);self.cache={};self.links=set();self.requests=0;self.spent=0;self.blocked=None
-        self.transfer=None;self.probed=False;self.diagnostics={"html":0,"json":0,"pdf":0,"unsupported":0,"redirect":0,"not_found":0,"rejected":0}
+        self.transport_error=None;self.transfer=None;self.probed=False;self.diagnostics={"html":0,"json":0,"pdf":0,"unsupported":0,"redirect":0,"not_found":0,"rejected":0}
         self.deadline=time.monotonic()+(1550 if tool=="aria2" else 200)
 
     def collect(self,links):
@@ -191,7 +191,7 @@ def execute(p,j,tool,seed,folder,run,robot,*,diagnostics=False):
             child=subprocess.Popen(cmd,stdout=launch_log,stderr=subprocess.STDOUT)
             failure=None
             try:
-                while child.poll() is None and time.monotonic()<relay.deadline and not relay.blocked:
+                while child.poll() is None and time.monotonic()<relay.deadline and not relay.blocked and relay.transport_error is None:
                     # Bound runner workspace accumulation (all network responses are separately capped).
                     usage=0;entries=0
                     for base,dirs,files in os.walk(out,followlinks=False):
@@ -224,6 +224,8 @@ def execute(p,j,tool,seed,folder,run,robot,*,diagnostics=False):
                                         block=f.read(min(left,1024*1024))
                                         if not block:raise OSError("Short relay file")
                                         conn.sendall(block);left-=len(block)
+                        except (bulk.TransportBlocked,bulk.TransportRetry) as e:
+                            relay.transport_error=e
                         except bulk.Refusal as e:
                             relay.blocked=str(e)
                         except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError) as e:
@@ -252,6 +254,7 @@ def execute(p,j,tool,seed,folder,run,robot,*,diagnostics=False):
                     if logs.returncode:print("journalctl exit="+str(logs.returncode),flush=True)
                 except (OSError,subprocess.SubprocessError) as exc:
                     print("Journal diagnostic unavailable: "+type(exc).__name__,flush=True)
+            if relay.transport_error is not None:raise relay.transport_error
             if relay.blocked:raise bulk.Refusal(relay.blocked)
             if tool=="aria2":
                 if child.returncode or (not relay.transfer and relay.seed not in relay.cache):raise AdapterError("aria2 transfer failed: "+summary)
