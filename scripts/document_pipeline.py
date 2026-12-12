@@ -469,7 +469,7 @@ def process_bulk_archive():
                     finally:temp.unlink(missing_ok=True)
                 if health.digest(dst)!=sha:raise ValueError("Existing candidate differs; retain for operator review")
                 target=bulk_candidate_path(row)
-                mark(key,rel,"REVIEW","Full text/render equivalence audit passed ("+str(pages)+" pages); explicit publication approval required",attempts=attempt,candidate=True,candidate_sha=sha,candidate_equivalent=True,publish_path=target)
+                mark(key,rel,"REVIEW",("Unchanged valid archived PDF" if kind=="VALID" else "Full text/render equivalence audit passed")+" ("+str(pages)+" pages); explicit publication approval required",attempts=attempt,candidate=True,candidate_sha=sha,candidate_equivalent=True,publish_path=target)
         except (Busy,health.Hold,ValueError,OSError,subprocess.SubprocessError) as e:
             mark(key,rel,"REVIEW","Archived audit failed: "+str(e),attempts=attempt,candidate_equivalent=False)
         return True
