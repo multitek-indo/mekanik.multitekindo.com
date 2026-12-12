@@ -1,5 +1,8 @@
 # Troubleshooting Multitek Mechanic Hub — v1.0.0
 
+> **Referensi historis.** Untuk baseline V6.2 gunakan [panduan aktif](OPERATIONS-CURRENT.md) dan [START-HERE](START-HERE.md). Jangan checkout SHA lama atau menjalankan urutan deployment lama tanpa mengikuti override panduan aktif.
+
+
 Prinsip: observasi -> isolasi -> uji -> koreksi minimum -> verifikasi. Jangan restart semua service, menghapus checkpoint, memaksa SQL, chmod 777, membuka port admin, atau menjalankan helper mutable sebagai root. Periksa [runbook](MECHANIC-HUB-RUNBOOK.md) untuk baseline. Jangan mengirim secret/env, JWT, akun, isi manual terbatas atau log privat ke pihak luar.
 
 ## 1. Pemeriksaan awal (read-only)
