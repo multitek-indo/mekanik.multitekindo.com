@@ -88,11 +88,12 @@ def handle(payload):
         result=snapshot()
         rows=result.pop("rows")
         return {**result,"rows":rows[offset:offset+30],"total":len(rows),"offset":offset}
-    if set(payload)!={"action","id","confirmed"} or payload["confirmed"] is not True or action not in ("restore","retry","export_original","export_candidate"):
+    if set(payload)!={"action","id","confirmed"} or payload["confirmed"] is not True or action not in ("restore","retry","export_original","export_candidate","publish_candidate"):
         raise ValueError("Explicit confirmation required")
     row=find(payload["id"])
     if action=="restore" and (row["status"] not in ("QUARANTINED","QUARANTINE_PENDING") or not row.get("backup")):raise ValueError("Not restorable")
     if action=="retry" and row["status"] not in ("REVIEW","VALID","WAIT","RETRY","RESTORED"):raise ValueError("Retry not available")
+    if action=="publish_candidate" and (row.get("origin")!="bulk" or row["status"]!="REVIEW" or not row.get("candidate_equivalent") or not row.get("candidate") or not row.get("backup")):raise ValueError("No approved-equivalence candidate available")
     if action=="export_original" and not row.get("backup"):raise ValueError("Original not archived")
     if action=="export_candidate" and not row.get("candidate"):raise ValueError("No repair candidate")
     directory=CONTROL/"requests"
