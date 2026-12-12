@@ -102,3 +102,13 @@ test("V6 bulk analysis and report export use the existing authenticated API",()=
  assert.match(script,/data\.throttle/);
  assert.match(script,/offset\+=50/);
 });
+
+test("Recovery Center V6.2 selects only eligible visible rows and submits confirmed IDs",()=>{
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ for(const id of ["pipeline-brand","pipeline-view","pipeline-q","pipeline-select-all","pipeline-audit","pipeline-approve"])assert.ok(html.includes('id="'+id+'"'));
+ assert.match(script,/action:"recovery_list"/);
+ assert.match(script,/action:"recovery_batch",operation,ids:selected\.map\(r=>r\.id\),confirmed:true/);
+ assert.match(script,/row\.group==="audit"\|\|row\.group==="approve"/);
+ assert.match(script,/if\(!confirm\(msg\)\)return/);
+ assert.match(script,/pipelineSelection\.clear\(\)/);
+});
