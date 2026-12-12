@@ -21,6 +21,8 @@ if [ "${2:-}" = "--install-deps" ]; then
     rm "$SMOKE/install-deps.sh"
 fi
 
+echo "========== UPSTREAM DEPENDENCY INVENTORY =========="
+/opt/multitek-download-adapters/bin/python -I -c 'from importlib.metadata import version; import scrapy, parsel, playwright; print("Scrapy:",version("Scrapy"),"Parsel:",version("parsel"),"Playwright:",version("playwright"))'
 echo "========== ISOLATED REGRESSION =========="
 runuser -u mekanik -- git -C "$APP" archive "$REV" | tar -xf - -C "$QA"
 chown -R mekanik:mekanik "$QA"
