@@ -1,5 +1,8 @@
 # Multitek Document Pipeline rev.4
 
+> **Referensi historis.** Untuk baseline V6.2 gunakan [panduan aktif](BULK-DOWNLOAD.md) dan [START-HERE](START-HERE.md). Jangan checkout SHA lama atau menjalankan urutan deployment lama tanpa mengikuti override panduan aktif.
+
+
 One release integrates recovery, reversible quarantine, registered-source downloads and Admin Center. Existing append-only OCR, keyword policy and backup workflow remain authoritative.
 
 ## Activation and isolation
