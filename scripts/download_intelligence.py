@@ -7,6 +7,7 @@ from pathlib import Path
 import json
 import os
 import stat
+import shutil
 from functools import lru_cache
 
 VERSION=6
@@ -97,6 +98,7 @@ def early(p,j):
     a=j["analysis"]
     # Prefer early JS probe on positive evidence; otherwise sample at most
     # two ordinary pages before trying the highest ranked discovery adapter.
+    if a.get("status")!="observed":return False
     if not a.get("dynamic_hint") and j["pages"]<2:return False
     pick(p,j)
     j["early_probe_done"]=True
@@ -138,7 +140,7 @@ def report(p,j):
         if not rows or rows[-1]["seq"]<row["seq"]:
             if len(rows)<REPORT_LIMIT:rows.append(row)
             else:j["report_truncated"]=True
-        p.atomic(path,{"id":j["id"],"engine":VERSION,"brand":j["brand"],"start_seen":j.get("report_start_seen",0),"truncated":j.get("report_truncated",False),"events":rows,"analysis":j["analysis"]},0o640,grp.getgrnam("mekanik").gr_gid)
+        p.atomic(path,{"id":j["id"],"engine":VERSION,"brand":j["brand"],"start_seen":j.get("report_start_seen",0),"truncated":j.get("report_truncated",False),"events":rows,"analysis":j["analysis"],"pending_at_last_event":[{"url":x["url"],"kind":x["kind"],"tries":x.get("tries",0)} for x in j.get("queue",[])[:500]]},0o640,grp.getgrnam("mekanik").gr_gid)
         j.pop("report_error",None)
     except (OSError,ValueError,KeyError,TypeError,RuntimeError) as e:
         j["report_error"]="Report unavailable: "+type(e).__name__
@@ -152,3 +154,18 @@ def batch(p,work,submit,*,limit=BATCH_ITEMS,seconds=BATCH_SECONDS):
         if not work(p):break
         done+=1
     return done
+
+def resource_budget(p):
+    """Conservative host guard: do not start another bulk item under pressure.
+    Existing systemd CPU/memory limits still apply. No change to OCR settings."""
+    try:
+        info={line.split(":",1)[0]:int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines() if ":" in line and len(line.split())>=2}
+        if info.get("MemAvailable",0)<1024*1024:return 0,"Available RAM below 1 GiB"
+        if shutil.disk_usage("/var/tmp").free<1024**3 or shutil.disk_usage(p.VAULT).free<2*1024**3:return 0,"Insufficient staging space"
+        cpus=max(1,len(os.sched_getaffinity(0)))
+        if os.getloadavg()[0]>=cpus:return 0,"Host load above CPU capacity"
+        job=p.read(p.DB/"incremental-job.json",{})
+        if job.get("status") not in ("idle","published","discarded","failed",None):return 2,"Incremental batch active"
+        if os.getloadavg()[0]>=0.7*cpus:return 2,"Host load elevated"
+        return BATCH_ITEMS,"Normal"
+    except (OSError,ValueError,TypeError,KeyError):return 0,"Resource telemetry unavailable"
