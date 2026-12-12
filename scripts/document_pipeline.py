@@ -598,16 +598,18 @@ def main():
                 bulk.submit(__import__("sys").modules[__name__])
                 if cfg.get("import_hikari_audit") is True and not STATE.get("hikari_import_complete"):
                     import_hikari()
-                # Alternate potentially long bulk transfers with the existing
-                # recovery/registered-source cycle. No simultaneous vendor crawls.
+                # Single writer and existing index_guard remain authoritative.
+                # Recovery retains its 120-second cadence and priority when due.
+                # The faster timer permits bounded bulk batches between recovery.
                 current=__import__("sys").modules[__name__]
-                if STATE.get("bulk_turn",True) and bulk.work(current):
-                    STATE["bulk_turn"]=False
-                else:
+                STATE["bulk_engine"]=6
+                if time.time()>=STATE.get("recovery_due",0):
                     process_local(cfg)
                     process_archived(cfg)
                     process_sources(cfg)
-                    STATE["bulk_turn"]=True
+                    STATE["recovery_due"]=time.time()+bulk.intel.RECOVERY_INTERVAL
+                else:
+                    bulk.work_batch(current)
                 ranges.prune(current)
         except (Busy,subprocess.SubprocessError,OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
             STATE["error"]=str(exc)[:500];save();print("PIPELINE PAUSED:",exc,flush=True)
