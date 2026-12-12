@@ -1,4 +1,6 @@
 # Operasi, maintenance & troubleshooting — V6.2
+
+> **Update operasional 12 Desember 2026:** runtime terakhir terverifikasi V6.3 (`b9ee3f3`); V6.4 (`2723ed1`) telah lulus 178 regression tests dan 5 adapter smoke tests, tetapi deployment belum terkonfirmasi. [Deployment Manager](DEPLOYMENT-MANAGER.md) disiapkan untuk update terkontrol, QA manager masih pending. Baseline V6.2 di bawah adalah referensi instalasi/migrasi kumulatif, bukan bukti runtime terbaru.
 Baca [START-HERE](START-HERE.md). Tidak perlu menjalankan ulang instalasi untuk monitoring. Semua diagnosis awal read-only.
 
 ## 1. Health check (root)
