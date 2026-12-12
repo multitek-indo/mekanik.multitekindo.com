@@ -1,5 +1,8 @@
 # Runbook produksi Multitek Mechanic Hub v1.0.0
 
+> **Referensi historis.** Untuk baseline V6.2 gunakan [panduan aktif](START-HERE.md) dan [START-HERE](START-HERE.md). Jangan checkout SHA lama atau menjalankan urutan deployment lama tanpa mengikuti override panduan aktif.
+
+
 > Untuk mode penambahan PDF otomatis, retry per dokumen, laporan kegagalan dan konfigurasi deployment terbaru, lihat [Multitek Auto Index rev.3](AUTO-INDEX.md). Workflow manual di bawah hanya digunakan saat mode otomatis dinonaktifkan.
 
 Revisi 02 — 11 Desember 2026. Dokumentasi operator berbahasa Indonesia. Acuan kode stabil:
