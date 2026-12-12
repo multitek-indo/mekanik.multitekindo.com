@@ -98,7 +98,7 @@ def diagnostic(j,e,phase=None):
     j["diagnosis"]=row
     a=j.get("analysis")
     if a is not None and a.get("status") in ("pending","legacy_queue","blocked"):
-        a.update(status="blocked",primary="Transport diagnosis",evidence=[row["cause"],row["phase"]])
+        a.update(status="pending",primary="Transport diagnosis",evidence=[row["cause"],row["phase"]])
 
 def diagnostic_resume(j):
     d=j.get("diagnosis",{})
@@ -106,6 +106,7 @@ def diagnostic_resume(j):
 
 def pause_transport(j,e,phase=None):
     diagnostic(j,e,phase)
+    if j.get("analysis",{}).get("status")=="pending":j["analysis"]["status"]="blocked"
     j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time(),current_url="")
 
 class Redirect(Refusal):
@@ -486,6 +487,7 @@ def work(p):
             else:
                 ctype,value=fetch_public(value,item_host,source,run,maximum,r)
                 j["bytes"]+=source.stat().st_size
+            j.pop("diagnosis",None)
             with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
             if is_pdf or ctype=="application/pdf":
                 if not use_aria:j["method"]="DIRECT_CURL"
@@ -524,6 +526,7 @@ def work(p):
             j.pop("diagnosis",None)
             if use_aria:clear_transfer(p,j,value)
     except ItemSkipped as e:
+        j.pop("diagnosis",None)
         outcome="skipped";reason=str(e)
         if item["url"]==j["url"]:
             j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
@@ -538,6 +541,7 @@ def work(p):
             pause_transport(j,e);outcome="blocked"
         else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error=str(e)[:250],updated=time.time())
     except Refusal as e:
+        j.pop("diagnosis",None)
         outcome="blocked";reason=str(e)
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
     except NotFound as e:
@@ -578,6 +582,7 @@ def run_discovery_adapter(p,j):
             robot=robots(j,folder,run)
             if not robot.can_fetch(UA,j["url"]):raise Refusal("robots.txt disallows request")
             found=adapters.execute(p,j,tool,j["url"],folder,run,robot)
+            j.pop("diagnosis",None)
             result.update(status=found["status"],links=len(found["links"]),detail=found.get("detail","")[:250])
             for value in found["links"]:
                 n=len(j["queue"]);enqueue(j,value,"direct",0,model=unquote(Path(urlsplit(j["url"]).path.rstrip("/")).name or "CATALOG"))
@@ -589,6 +594,7 @@ def run_discovery_adapter(p,j):
         intel.event(j,j["url"],tool,"blocked",time.monotonic()-started,j["bytes"]-before,str(e));intel.report(p,j)
         p.save();return True
     except Refusal as e:
+        j.pop("diagnosis",None)
         result.update(status="blocked",detail=str(e)[:180])
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
         j.setdefault("adapter_results",[]).append(result)
