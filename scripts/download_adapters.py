@@ -56,8 +56,17 @@ class Relay:
     def __init__(self,p,j,tool,folder,run,robot,seed):
         self.p=p;self.j=j;self.tool=tool;self.folder=folder;self.run=run;self.robot=robot
         self.seed=bulk.url(seed,j["host"]);self.cache={};self.links=set();self.requests=0;self.spent=0;self.blocked=None
-        self.transfer=None;self.probed=False
+        self.transfer=None;self.probed=False;self.diagnostics={"html":0,"json":0,"pdf":0,"unsupported":0,"redirect":0,"not_found":0,"rejected":0}
         self.deadline=time.monotonic()+(1550 if tool=="aria2" else 200)
+
+    def collect(self,links):
+        for link,kind,*_ in links:
+            if kind!="direct" or len(self.links)>=bulk.MAX_QUEUE:continue
+            try:
+                v=bulk.item_url(link,self.j["host"],kind)
+                if bulk.auth_target(v):continue
+                if urlsplit(v).hostname!=self.j["host"] or self.robot.can_fetch(bulk.UA,v):self.links.add(v)
+            except (ValueError,TypeError):self.diagnostics["rejected"]+=1
 
     def response(self,req):
         if not isinstance(req,dict) or set(req)!={"url","method","range"} or req["method"] not in ("GET","HEAD") or not isinstance(req["range"],str) or len(req["range"])>100:
@@ -102,30 +111,35 @@ class Relay:
                     self.blocked=str(e);raise
                 # The relay does not follow redirects: its local URL mapping
                 # would otherwise give the crawler the wrong relative base.
+                self.diagnostics["redirect"]+=1
                 bulk.record_skip(self.j,value,"Adapter subrequest redirect; not followed")
                 return {"status":404,"size":0},None,0,0
             except bulk.Refusal as e:
                 self.blocked=str(e);raise
             except bulk.NotFound:
+                self.diagnostics["not_found"]+=1
                 return {"status":404,"size":0},None,0,0
             size=target.stat().st_size
             self.spent+=size;self.j["bytes"]+=size
             with target.open("rb") as f:pdf=f.read(5)==b"%PDF-"
-            # Collect only explicit approved cross-host PDF links from actual
-            # catalog responses; the runner still cannot fetch cross-host content.
+            # Collect all explicit document candidates from actual fetched HTML
+            # and public JSON; broker still enforces exact host and policy.
             if self.tool!="aria2" and ctype in ("text/html","application/xhtml+xml"):
+                self.diagnostics["html"]+=1
                 parser=bulk.Links(value);parser.feed(target.read_text(errors="replace"))
-                for link,kind,*_ in parser.links:
-                    if kind=="direct" and urlsplit(link).hostname!=self.j["host"]:
-                        try:self.links.add(bulk.item_url(link,self.j["host"],kind))
-                        except ValueError:pass
+                self.collect(parser.links)
+            if self.tool!="aria2" and (ctype in ("application/json","text/json") or ctype.endswith("+json")):
+                self.diagnostics["json"]+=1
+                self.collect(bulk.json_pdf_links(value,target.read_bytes()))
             if pdf or ctype=="application/pdf":
                 if self.tool!="aria2":
+                    self.diagnostics["pdf"]+=1
                     self.links.add(value)
                     return {"status":200,"type":"application/pdf","size":0,"length":0},None,0,0
             elif self.tool=="aria2":raise AdapterError("Expected PDF from transfer URL")
             # Serve only content needed for public catalog discovery.
-            elif ctype not in ("text/html","application/xhtml+xml","text/javascript","application/javascript","application/x-javascript","application/json","text/plain","text/css","application/xml","text/xml"):
+            elif ctype not in ("text/html","application/xhtml+xml","text/javascript","application/javascript","application/x-javascript","application/json","text/json","text/plain","text/css","application/xml","text/xml") and not ctype.endswith("+json"):
+                self.diagnostics["unsupported"]+=1
                 return {"status":415,"size":0},None,0,0
             self.cache[value]=(target,ctype,size)
         target,ctype,size=self.cache[value]
@@ -262,12 +276,5 @@ def execute(p,j,tool,seed,folder,run,robot,*,diagnostics=False):
             if tool=="playwright" and (out/"rendered.html").exists():
                 parser=bulk.Links(relay.seed)
                 parser.feed(read_regular(out/"rendered.html",5_000_000,user.pw_uid).decode("utf-8","replace"))
-                for value,kind,*_ in parser.links:
-                    if kind=="direct":
-                        try:
-                            v=bulk.item_url(value,j["host"],kind)
-                            # Cross-host approved PDFs get their own robots check
-                            # before transfer in bulk.work; no request here.
-                            if urlsplit(v).hostname!=j["host"] or robot.can_fetch(bulk.UA,v):relay.links.add(v)
-                        except ValueError:pass
-            return {"links":sorted(relay.links),"status":"complete" if child.returncode==0 else "partial" if relay.links else "failed","detail":summary}
+                relay.collect(parser.links)
+            return {"links":sorted(relay.links),"status":"complete" if child.returncode==0 else "partial" if relay.links else "failed","detail":summary+"; "+",".join(k+"="+str(v) for k,v in relay.diagnostics.items())}
