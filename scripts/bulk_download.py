@@ -545,6 +545,7 @@ def work(p):
         outcome="blocked";reason=str(e)
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
     except NotFound as e:
+        j.pop("diagnosis",None)
         outcome="not_found";reason=str(e)
         if kind!="sitemap":j["failed"]+=1
         finish_item(j,item)
@@ -552,6 +553,7 @@ def work(p):
         outcome="waiting";reason="Index busy"
         j.update(status="waiting",due=time.time()+120,error="Index busy; retry safely",updated=time.time())
     except (Retry,subprocess.SubprocessError,socket.gaierror) as e:
+        j.pop("diagnosis",None)
         outcome="retry";reason=str(e)
         item["tries"]+=1
         if item["tries"]>=3:
@@ -559,6 +561,7 @@ def work(p):
             clear_transfer(p,j,value)
         else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error=str(e)[:250],updated=time.time())
     except (ValueError,ET.ParseError) as e:
+        j.pop("diagnosis",None)
         outcome="failed";reason=str(e)
         j["failed"]+=1;finish_item(j,item);j["error"]="Unsupported item: "+str(e)[:150]
     if v6:
