@@ -196,6 +196,35 @@ def main():
         files=list((p.ROOT/"TYPICALTEST").rglob("*.pdf"))
         assert len(files)==1 and files[0].read_bytes()==pdf()
         print("TYPICAL QUERY / CDN ROBOTS / REAL PDF INGESTION: PASS",flush=True)
+        # Reproduce a catalog with a login redirect before a public product.
+        seed="https://example.org/catalog";private="https://example.org/user-center"
+        product="https://example.org/product";final="https://example.org/public-product"
+        pdf_url="https://example.org/docs/redirect-fixture.pdf"
+        req=bulk.request({"action":"bulk_create","url":seed,"brand":"REDIRECTTEST","mode":"auto","confirmed":True})
+        (p.CONTROL/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req))
+        bulk.submit(p)
+        requests=[]
+        def redirect_raw(value,host,target,run,maximum):
+            assert host=="example.org"
+            requests.append(value)
+            if value.endswith("/robots.txt"):data=b"User-agent: *\nAllow: /\n";kind="text/plain"
+            elif value==seed:data=b'<html><a href="/user-center">User Center</a><a href="/product">Product</a></html>';kind="text/html"
+            elif value==private:raise bulk.Redirect("302","/members?rollback_url=/user-center")
+            elif value==product:raise bulk.Redirect("301","/public-product")
+            elif value==final:data=b'<html><a href="/docs/redirect-fixture.pdf">Manual</a></html>';kind="text/html"
+            elif value==pdf_url:data=pdf();kind="application/pdf"
+            elif value.endswith("/sitemap.xml"):raise bulk.NotFound("fixture 404")
+            else:raise AssertionError("Unexpected request "+value)
+            target.write_bytes(data);os.chown(target,worker.pw_uid,worker.pw_gid);target.chmod(0o400)
+            return kind
+        with patch.object(bulk,"raw",side_effect=redirect_raw):
+            for _ in range(5):assert bulk.work(p)
+        j=p.STATE["bulk_jobs"][req["id"]]
+        assert j["status"]=="complete_with_errors" and j["imported"]==1 and j["skipped"]==1,j
+        assert private in requests and final in requests and pdf_url in requests
+        assert not any("/members" in v for v in requests)
+        assert len(list((p.ROOT/"REDIRECTTEST").rglob("*.pdf")))==1
+        print("LOGIN REDIRECT ISOLATION / PUBLIC REDIRECT / PDF INGESTION: PASS",flush=True)
     print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
 
 if __name__=="__main__":main()
