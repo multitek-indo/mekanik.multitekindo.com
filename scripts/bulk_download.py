@@ -14,6 +14,10 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit,urljoin,unquote,parse_qsl
 from urllib.robotparser import RobotFileParser
 import xml.etree.ElementTree as ET
+import download_intelligence as intel
+
+# Only populated within a bounded production batch; never persisted.
+_ROBOTS_CACHE=None
 
 JOB=re.compile(r"[0-9a-f]{32}\Z")
 HOST=re.compile(r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
@@ -85,7 +89,7 @@ def url(value,host=None):
             if u.hostname in TYPICAL_CATALOG and u.path.startswith("/ec/do/xagj/") and u.path.endswith(".html"):
                 if k=="_cid_":return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}",v))
                 if k in ("key","usetype"):return bool(re.fullmatch(r"[A-Za-z0-9 _.-]{0,80}",v))
-            return False
+            return intel.allowed_query(u,k,v)
         if not pairs or any(not allowed(k,v) for k,v in pairs):
             raise ValueError("Parameter URL tidak didukung untuk katalog publik (query) — gunakan URL katalog atau PDF publik")
     return u.geturl()
@@ -97,6 +101,7 @@ def item_url(value,host,kind):
     if u.hostname==host:return value
     if host in TYPICAL_CATALOG and kind=="direct" and u.hostname==TYPICAL_ASSET and u.path.startswith("/dwfile/") and u.path.lower().endswith(".pdf") and not u.query:
         return value
+    if intel.allowed_asset(u,host,kind):return value
     raise ValueError("Host outside approved public scope")
 
 def clean_brand(value):
@@ -116,7 +121,7 @@ def request(data):
     return {"action":action,"id":data["id"]}
 
 def public(state):
-    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url")
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated")
     return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[])),"can_resume":j.get("status")=="paused" and (not j.get("blocked") or legacy_resume(j))}
             for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
@@ -229,12 +234,16 @@ def fetch_public(value,host,target,run,maximum,robot):
 
 def robots(j,folder,run,host=None):
     host=host or j["host"]
+    if _ROBOTS_CACHE is not None and host in _ROBOTS_CACHE:
+        stamp,robot=_ROBOTS_CACHE[host]
+        if time.monotonic()-stamp<60:return robot
     target=folder/"robots.txt"
     r=RobotFileParser()
     try:
         raw("https://"+host+"/robots.txt",host,target,run,500000)
     except NotFound:r.parse([])
     else:r.parse(target.read_text(errors="replace").splitlines())
+    if _ROBOTS_CACHE is not None:_ROBOTS_CACHE[host]=(time.monotonic(),r)
     return r
 
 class Links(HTMLParser):
@@ -252,7 +261,7 @@ class Links(HTMLParser):
         elif not re.search(r"\.(zip|rar|7z|exe|bin|jpg|jpeg|png|gif|webp|css|js|svg|mp4|mp3|docx?|xlsx?)$",path) and not re.search(r"/(login|logout|signin|signout|register|cart|checkout|account)(/|$)",path):
             self.links.append((value,"page",""))
 
-def discover(j,item,source,ctype,robot):
+def discover(j,item,source,ctype,robot,elapsed=0):
     value=item["url"];kind=item["kind"]
     if kind=="direct":raise ValueError("Expected PDF; received other content")
     if item["kind"]=="sitemap" or urlsplit(value).path.lower().endswith(".xml") or ctype in ("application/xml","text/xml"):
@@ -269,7 +278,9 @@ def discover(j,item,source,ctype,robot):
             enqueue(j,n.text.strip(),k,item["depth"]+1)
     elif ctype in ("text/html","application/xhtml+xml") or source.read_bytes()[:200].lstrip().lower().startswith((b"<!doctype html",b"<html")):
         j["method"]="HTML_CRAWL"
-        parser=Links(value);parser.feed(source.read_text(errors="replace"))
+        html=source.read_text(errors="replace")
+        parser=Links(value);parser.feed(html)
+        intel.observe(j,parser,html,elapsed)
         model=unquote(Path(urlsplit(value).path.rstrip("/")).name or "CATALOG")
         for link,k,name in sorted(parser.links,key=lambda x:{"direct":0,"sitemap":1,"page":2}[x[1]]):
             enqueue(j,link,k,item["depth"]+1,name,model)
@@ -302,19 +313,24 @@ def work(p):
     eligible=[j for j in jobs.values() if j["status"] in ACTIVE and j.get("due",0)<=time.time()]
     if not eligible:return False
     j=min(eligible,key=lambda x:x.get("updated",0))
+    v6=intel.prepare(p,j)
+    if v6 and intel.early(p,j):return run_discovery_adapter(p,j)
     if not j["queue"]:
         if pending_adapters(j) and (j["bytes"]>=MAX_BYTES or j["files"]>=MAX_FILES):j["limited"]=True
         if pending_adapters(j) and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES:
+            if v6:intel.pick(p,j)
             return run_discovery_adapter(p,j)
         j["status"]=completed_status(j);p.save();return True
     # Prioritize direct PDF discovery over recursive HTML; preserve retries.
-    j["queue"].sort(key=lambda x:0 if x["kind"]=="direct" else 1)
+    j["queue"].sort(key=intel.priority if v6 else lambda x:0 if x["kind"]=="direct" else 1)
     item=j["queue"][0];value=item["url"];kind=item["kind"]
     if j["files"]>=MAX_FILES or j["bytes"]>=MAX_BYTES:
         j.update(status="limit",error="File or byte budget reached",updated=time.time());p.save();return True
     if kind!="direct" and j["pages"]>=MAX_PAGES:
         j["limited"]=True;finish_item(j,item);p.save();return True
     j.update(status="running",current_url=value,updated=time.time());p.save()
+    started=time.monotonic();before=j["bytes"];counts={k:j.get(k,0) for k in ("imported","duplicate","review","failed","skipped","pages")}
+    outcome="processed";reason=""
     try:
         with p.scratch() as (folder,run,_):
             value=item_url(value,j["host"],kind)
@@ -338,6 +354,7 @@ def work(p):
             with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
             if is_pdf or ctype=="application/pdf":
                 if not use_aria:j["method"]="DIRECT_CURL"
+                if v6 and j["analysis"]["status"]=="pending":j["analysis"].update(status="observed",primary=j["method"],evidence=["PDF header or MIME observed"],seconds=round(time.monotonic()-started,3))
                 name=p.clean_name(item.get("name") or unquote(Path(urlsplit(value).path).name))
                 if not name.lower().endswith(".pdf"):name+=".pdf"
                 model=p.clean_name(item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG"))
@@ -366,29 +383,41 @@ def work(p):
                 j["files"]+=1
             else:
                 if source.stat().st_size>HTML_BYTES:raise ValueError("HTML/XML response size limit")
-                discover(j,{**item,"url":value},source,ctype,r);j["pages"]+=1
+                discover(j,{**item,"url":value},source,ctype,r,time.monotonic()-started);j["pages"]+=1
+                if v6:intel.pick(p,j)
             finish_item(j,item)
             if use_aria:clear_transfer(p,j,value)
     except ItemSkipped as e:
+        outcome="skipped";reason=str(e)
         if item["url"]==j["url"]:
             j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
         else:
             record_skip(j,item["url"],str(e));finish_item(j,item)
     except Refusal as e:
+        outcome="blocked";reason=str(e)
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
     except NotFound as e:
+        outcome="not_found";reason=str(e)
         if kind!="sitemap":j["failed"]+=1
         finish_item(j,item)
     except p.Busy as e:
+        outcome="waiting";reason="Index busy"
         j.update(status="waiting",due=time.time()+120,error="Index busy; retry safely",updated=time.time())
     except (Retry,subprocess.SubprocessError,socket.gaierror) as e:
+        outcome="retry";reason=str(e)
         item["tries"]+=1
         if item["tries"]>=3:
             j["failed"]+=1;finish_item(j,item);j["error"]="Item failed after 3 attempts"
             clear_transfer(p,j,value)
         else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error=str(e)[:250],updated=time.time())
     except (ValueError,ET.ParseError) as e:
+        outcome="failed";reason=str(e)
         j["failed"]+=1;finish_item(j,item);j["error"]="Unsupported item: "+str(e)[:150]
+    if v6:
+        if outcome=="processed":outcome=next((k for k,n in counts.items() if j.get(k,0)>n),"processed")
+        if outcome=="retry" and j.get("failed",0)>counts["failed"]:outcome="failed"
+        intel.event(j,item["url"],j["method"],outcome,time.monotonic()-started,j["bytes"]-before,reason)
+        intel.report(p,j)
     p.save()
     return True
 
@@ -399,6 +428,7 @@ def run_discovery_adapter(p,j):
     tool=j["adapters"][0]
     j.update(status="running",method=tool.upper(),updated=time.time());p.save()
     result={"tool":tool,"status":"failed","links":0}
+    started=time.monotonic();before=j["bytes"];queued=len(j["queue"])
     try:
         with p.scratch() as (folder,run,_):
             robot=robots(j,folder,run)
@@ -409,11 +439,22 @@ def run_discovery_adapter(p,j):
     except Refusal as e:
         result.update(status="blocked",detail=str(e)[:180])
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
-        j.setdefault("adapter_results",[]).append(result);p.save();return True
+        j.setdefault("adapter_results",[]).append(result)
+        intel.event(j,j["url"],tool,"blocked",time.monotonic()-started,j["bytes"]-before,str(e));intel.report(p,j)
+        p.save();return True
     except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as e:
         result["detail"]=str(e)[:180]
     j["adapters"].pop(0)
+    result["new_links"]=max(0,len(j["queue"])-queued)
+    intel.learn(p,j,tool,result["new_links"]>0)
+    intel.event(j,j["url"],tool,result["status"],time.monotonic()-started,j["bytes"]-before,result.get("detail",""));intel.report(p,j)
     j.setdefault("adapter_results",[]).append(result)
     if result["status"] in ("failed","partial"):j["failed"]+=1
     j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail",""))
     p.save();return True
+
+def work_batch(p):
+    global _ROBOTS_CACHE
+    _ROBOTS_CACHE={}
+    try:return intel.batch(p,work,submit)
+    finally:_ROBOTS_CACHE=None
