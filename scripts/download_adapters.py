@@ -65,6 +65,9 @@ class Relay:
         if self.blocked:raise bulk.Refusal(self.blocked)
         value=bulk.url(req["url"],self.j["host"])
         method=req["method"]
+        if self.tool!="aria2" and bulk.auth_target(value):
+            if value==self.seed:raise bulk.Refusal("Login/account seed; not requested")
+            return {"status":404,"size":0},None,0,0
         if self.tool=="aria2" and value!=self.seed:raise AdapterError("Transfer URL outside exact seed")
         if self.requests>=MAX_REQUESTS or time.monotonic()>self.deadline:raise AdapterError("Adapter request/time budget")
         self.requests+=1
@@ -94,6 +97,13 @@ class Relay:
                 time.sleep(max(0,delay-3))
             target=self.folder/("relay-"+hashlib.sha256(value.encode()).hexdigest())
             try:ctype=bulk.raw(value,self.j["host"],target,self.run,maximum)
+            except bulk.Redirect as e:
+                if self.tool=="aria2" or value==self.seed:
+                    self.blocked=str(e);raise
+                # The relay does not follow redirects: its local URL mapping
+                # would otherwise give the crawler the wrong relative base.
+                bulk.record_skip(self.j,value,"Adapter subrequest redirect; not followed")
+                return {"status":404,"size":0},None,0,0
             except bulk.Refusal as e:
                 self.blocked=str(e);raise
             except bulk.NotFound:
