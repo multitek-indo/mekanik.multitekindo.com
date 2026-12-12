@@ -1,5 +1,8 @@
 # Migrasi VPS dan Disaster Recovery — v1.0.0
 
+> **Referensi historis.** Untuk baseline V6.2 gunakan [panduan aktif](MIGRATION-CURRENT.md) dan [START-HERE](START-HERE.md). Jangan checkout SHA lama atau menjalankan urutan deployment lama tanpa mengikuti override panduan aktif.
+
+
 Tujuan: memindahkan website, koleksi manual, hasil OCR, proteksi, akun dan konfigurasi tanpa OCR ulang yang tidak diperlukan. Prosedur ini dirancang dari source v1.0.0 dan pengalaman produksi; belum merupakan hasil simulasi cutover VPS baru. Pertahankan server lama dan backup independen sampai sign-off. Jangan migrasi sambil upgrade aplikasi.
 
 ## 1. Pilih skenario
