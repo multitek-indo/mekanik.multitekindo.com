@@ -513,6 +513,23 @@ def process_auto_archive(cfg):
             return audit_bulk_row(key,row,automatic=True)
     return False
 
+def publish_bulk_candidate(key,row):
+    if row.get("origin")!="bulk" or row.get("status")!="REVIEW" or not row.get("candidate_equivalent") or not row.get("candidate") or not row.get("backup"):
+        raise ValueError("Equivalent bulk candidate not available")
+    rel=row["path"];target=bulk_candidate_path(row)
+    if target!=row.get("publish_path"):raise ValueError("Candidate destination changed")
+    if health.digest(VAULT/"originals"/(key+".pdf"))!=row.get("sha"):raise ValueError("Original archive changed")
+    with scratch() as (folder,run,copy):
+        candidate,_=copy(VAULT/"candidates"/(key+".pdf"),row["candidate_sha"])
+        health.inspect(candidate,run)
+        if health.check(candidate,run).returncode:raise ValueError("Candidate structure changed")
+        try:status=publish_new(target,candidate)
+        except Busy as e:
+            if str(e) in ("Destination conflict; review required","Baseline path protected","Indexed or processed path protected"):
+                raise ValueError(str(e)) from e
+            raise
+    mark(key,rel,status,"Administrator approved audited bulk candidate: "+target,published_path=target)
+
 def process_archived(cfg):
     if process_bulk_archive():return True
     for key,row in list(STATE["records"].items()):
