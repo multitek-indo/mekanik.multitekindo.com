@@ -82,7 +82,9 @@ def pick(p,j):
     """Preference is evidence, not permission. Existing explicit modes win."""
     if j["mode"] not in ("auto","deep") or not j.get("adapters"):return
     a=j["analysis"];preferred=None
-    if a.get("dynamic_hint") and not a.get("pdf_links") and "playwright" in j["adapters"]:preferred="playwright"
+    # A script-bearing empty HTML response is a weak rendering hypothesis, not proof.
+    empty_script=bool(a.get("scripts") and not a.get("html_links") and not a.get("pdf_links"))
+    if (a.get("dynamic_hint") or empty_script) and not a.get("pdf_links") and "playwright" in j["adapters"]:preferred="playwright"
     else:
         row=p.STATE.get("bulk_knowledge",{}).get(j["host"],{})
         candidates=[(m,(v.get("verified",0)/max(1,v.get("new_links",0)),v.get("success",0)/max(1,v.get("attempts",0)),v.get("new_links",0)/max(1,v.get("seconds",0)),v.get("success",0))) for m,v in row.get("methods",{}).items() if m in j["adapters"] and time.time()-v.get("updated",0)<30*86400 and v.get("success",0)>0]
@@ -99,7 +101,8 @@ def early(p,j):
     # Prefer early JS probe on positive evidence; otherwise sample at most
     # two ordinary pages before trying the highest ranked discovery adapter.
     if a.get("status")!="observed" or a.get("kind")!="html":return False
-    if not a.get("dynamic_hint") and j["pages"]<2:return False
+    empty_script=bool(a.get("scripts") and not a.get("html_links") and not a.get("pdf_links"))
+    if not (a.get("dynamic_hint") or empty_script) and j["pages"]<2:return False
     pick(p,j)
     j["early_probe_done"]=True
     return True
