@@ -120,9 +120,11 @@ def main():
             name="multitek"
             start_urls=[local]
             custom_settings={"ROBOTSTXT_OBEY":False,"CONCURRENT_REQUESTS":1,"DOWNLOAD_DELAY":1,"DEPTH_LIMIT":2,"CLOSESPIDER_PAGECOUNT":12,"DOWNLOAD_TIMEOUT":100,"RETRY_ENABLED":False,"REDIRECT_ENABLED":False,"TELNETCONSOLE_ENABLED":False,"COOKIES_ENABLED":False,"LOG_LEVEL":"WARNING"}
+            # Upstream Scrapy lxml/Parsel extraction, not an independent downloader.
+            extractor=LinkExtractor(tags=("a","area","iframe","embed","object"),attrs=("href","src","data","data-pdf","data-pdf-url","data-download-url"),deny_extensions=["png","jpg","jpeg","gif","webp","css","js","svg","mp4","mp3","woff","woff2"])
             def parse(self,response):
                 if not hasattr(response,"xpath"):return
-                for link in LinkExtractor(deny_extensions=[]).extract_links(response):
+                for link in self.extractor.extract_links(response):
                     if urlsplit(link.url).netloc==urlsplit(local).netloc:
                         yield scrapy.Request(link.url,callback=self.parse)
         process=CrawlerProcess();process.crawl(Spider);process.start()
@@ -134,7 +136,9 @@ def main():
             context=browser.new_context(service_workers="block",accept_downloads=False)
             def route(r):
                 req=r.request
-                if req.method!="GET" or urlsplit(req.url).hostname!=host:
+                # Avoid spending the relay budget on decorative assets; retain
+                # document/script/XHR/fetch requests through the original broker.
+                if req.method!="GET" or urlsplit(req.url).hostname!=host or req.resource_type in ("image","font","media"):
                     r.abort();return
                 try:
                     h,body=exchange(sock,req.url)
