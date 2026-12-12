@@ -29,6 +29,11 @@ DISCOVERY_BYTES=24*1024**2
 
 class AdapterError(ValueError):pass
 
+def discovery_status(returncode,failure,links):
+    """A clean child exit is insufficient when the broker observed errors."""
+    if returncode==0 and not failure:return "complete"
+    return "partial" if links else "failed"
+
 def installed(tool):
     if tool in ("scrapy","playwright"):
         return VENV.is_file()
@@ -128,6 +133,7 @@ class Relay:
                 self.diagnostics["html"]+=1
                 parser=bulk.Links(value);parser.feed(target.read_text(errors="replace"))
                 self.collect(parser.links)
+                bulk.record_source_candidates(self.j,parser)
             if self.tool!="aria2" and (ctype in ("application/json","text/json") or ctype.endswith("+json")):
                 self.diagnostics["json"]+=1
                 self.collect(bulk.json_pdf_links(value,target.read_bytes()))
@@ -280,6 +286,7 @@ def execute(p,j,tool,seed,folder,run,robot,*,diagnostics=False):
                 parser=bulk.Links(relay.seed)
                 parser.feed(read_regular(out/"rendered.html",5_000_000,user.pw_uid).decode("utf-8","replace"))
                 relay.collect(parser.links)
+                bulk.record_source_candidates(j,parser)
                 if (out/"structured.json").exists():
                     relay.collect(bulk.json_pdf_links(relay.seed,read_regular(out/"structured.json",3_000_000,user.pw_uid)))
-            return {"links":sorted(relay.links),"status":"complete" if child.returncode==0 else "partial" if relay.links else "failed","detail":summary+"; "+",".join(k+"="+str(v) for k,v in relay.diagnostics.items())}
+            return {"links":sorted(relay.links),"status":discovery_status(child.returncode,failure,relay.links),"detail":summary+"; "+",".join(k+"="+str(v) for k,v in relay.diagnostics.items())}
