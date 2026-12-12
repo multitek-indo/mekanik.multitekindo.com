@@ -61,7 +61,7 @@ def prepare(p,j):
         j["engine"]=VERSION
         j["analysis"]={"status":"pending" if not j.get("pages") else "legacy_queue","evidence":[],"primary":"cURL","seconds":0}
         j["early_probe_done"]=False
-        j["report"]=[]
+        j["report_count"]=0
         j["report_start_seen"]=len(j.get("seen",[]))
     return True
 
@@ -114,20 +114,34 @@ def learn(p,j,method,success):
 
 def event(j,value,method,outcome,seconds,byte_delta,reason=""):
     if j.get("engine")!=VERSION:return
-    rows=j.setdefault("report",[])
-    row={"url":value[:1200],"method":method[:40],"outcome":outcome[:40],"seconds":round(max(0,seconds),3),"bytes":max(0,byte_delta),"reason":reason[:250],"at":time.time()}
-    if len(rows)<REPORT_LIMIT:rows.append(row)
-    else:j["report_truncated"]=True
+    j["report_count"]=j.get("report_count",0)+1
+    row={"url":value[:1200],"method":method[:40],"outcome":outcome[:40],"seconds":round(max(0,seconds),3),"bytes":max(0,byte_delta),"reason":reason[:250],"at":time.time(),"seq":j["report_count"]}
     j["last_item"]=row
 
 def report(p,j):
-    if j.get("engine")!=VERSION:return
-    # Public report directory is root-owned; existing admin group read only.
+    if j.get("engine")!=VERSION or not j.get("last_item"):return
+    # Keep large report history outside state.json to avoid rewriting every
+    # historical event on each queue checkpoint. Report failure is advisory.
     root=p.CONTROL/"bulk-reports"
-    if not root.is_dir():return
-    p.trusted_dir(root)
-    import grp
-    p.atomic(root/(j["id"]+".json"),{"id":j["id"],"engine":VERSION,"brand":j["brand"],"start_seen":j.get("report_start_seen",0),"truncated":j.get("report_truncated",False),"events":j.get("report",[]),"analysis":j["analysis"]},0o640,grp.getgrnam("mekanik").gr_gid)
+    try:
+        p.trusted_dir(root)
+        import grp
+        path=root/(j["id"]+".json")
+        rows=[]
+        if path.exists():
+            fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+            with os.fdopen(fd,"rb") as f:
+                st=os.fstat(f.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o022 or st.st_size>4*1024**2:raise ValueError("Unsafe bulk report")
+                rows=json.load(f)["events"]
+        row=j["last_item"]
+        if not rows or rows[-1]["seq"]<row["seq"]:
+            if len(rows)<REPORT_LIMIT:rows.append(row)
+            else:j["report_truncated"]=True
+        p.atomic(path,{"id":j["id"],"engine":VERSION,"brand":j["brand"],"start_seen":j.get("report_start_seen",0),"truncated":j.get("report_truncated",False),"events":rows,"analysis":j["analysis"]},0o640,grp.getgrnam("mekanik").gr_gid)
+        j.pop("report_error",None)
+    except (OSError,ValueError,KeyError,TypeError,RuntimeError) as e:
+        j["report_error"]="Report unavailable: "+type(e).__name__
 
 def batch(p,work,submit,*,limit=BATCH_ITEMS,seconds=BATCH_SECONDS):
     """Soft wall-clock budget between items; never interrupt publication.
