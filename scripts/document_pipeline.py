@@ -455,7 +455,7 @@ def audit_bulk_row(key,row,automatic=False):
     if automatic:
         # Durable at-most-once automatic attempt, even after process interruption.
         mark(key,rel,"REVIEW","Automatic archive audit started; if interrupted, review manually",
-             attempts=attempt,auto_audit_state="running",candidate_equivalent=False)
+             attempts=attempt,auto_audit_state="started",candidate_equivalent=False)
     try:
         if not row.get("backup") or not row.get("sha"):raise ValueError("No archived original")
         if automatic:
