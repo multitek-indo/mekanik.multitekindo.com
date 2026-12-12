@@ -225,6 +225,45 @@ def main():
         assert not any("/members" in v for v in requests)
         assert len(list((p.ROOT/"REDIRECTTEST").rglob("*.pdf")))==1
         print("LOGIN REDIRECT ISOLATION / PUBLIC REDIRECT / PDF INGESTION: PASS",flush=True)
+        # V6 observes a JS-dependent public catalog and runs the browser adapter
+        # before draining a long ordinary HTML queue. Real browser is separately
+        # exercised by smoke_download_adapters.py.
+        import download_adapters as adapters
+        import document_pipeline_admin as admin
+        p.STATE["bulk_engine"]=6
+        reportdir=p.CONTROL/"bulk-reports";reportdir.mkdir(mode=0o750);os.chown(reportdir,0,gid)
+        seed="https://example.org/dynamic-catalog";link="https://example.org/docs/v6.pdf"
+        req=bulk.request({"action":"bulk_create","url":seed,"brand":"V6TEST","mode":"auto","confirmed":True})
+        (p.CONTROL/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req));bulk.submit(p)
+        calls=[]
+        def v6raw(value,host,target,run,maximum):
+            calls.append(value)
+            if value.endswith("/robots.txt"):data=b"User-agent: *\nAllow: /\n";kind="text/plain"
+            elif value==seed:data=b'<html><a href="/news">News</a><script>fetch("/public.json")</script></html>';kind="text/html"
+            elif value==link:data=pdf();kind="application/pdf"
+            else:raise bulk.NotFound("fixture 404")
+            target.write_bytes(data);os.chown(target,worker.pw_uid,worker.pw_gid);target.chmod(0o400)
+            return kind
+        def v6adapter(current,j,tool,url,folder,run,robot):
+            assert tool=="playwright" and url==seed,(tool,url)
+            calls.append("ADAPTER:"+tool)
+            return {"status":"complete","links":[link]}
+        with patch.object(bulk,"raw",side_effect=v6raw),patch.object(adapters,"execute",side_effect=v6adapter),patch.object(bulk.intel,"resource_budget",return_value=(8,"Normal")):
+            assert bulk.work_batch(p)>=3
+        j=p.STATE["bulk_jobs"][req["id"]]
+        assert j["imported"]==1 and j["analysis"]["preferred_adapter"]=="playwright",j
+        assert calls.index("ADAPTER:playwright")<calls.index("https://example.org/news"),calls
+        assert calls.count("https://example.org/robots.txt")==1,calls
+        assert j["report_count"]>=3 and not j.get("report_error"),j
+        with patch.object(admin,"CONTROL",p.CONTROL):
+            report=admin.handle({"action":"bulk_report","id":j["id"],"offset":0})
+            assert report["total"]==j["report_count"]
+            assert any(e["outcome"]=="imported" for e in report["events"])
+            try:admin.handle({"action":"bulk_report","id":"../escape","offset":0})
+            except ValueError:pass
+            else:raise AssertionError("Report accepted invalid ID")
+        assert len(list((p.ROOT/"V6TEST").rglob("*.pdf")))==1
+        print("V6 EARLY TOOL SELECTION / BATCH / REPORT / REAL PDF INGESTION: PASS",flush=True)
     print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
 
 if __name__=="__main__":main()
