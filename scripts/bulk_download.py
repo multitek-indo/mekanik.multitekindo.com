@@ -453,8 +453,23 @@ def run_discovery_adapter(p,j):
     j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail",""))
     p.save();return True
 
+def ready(p):
+    return any(j["status"] in ACTIVE and j.get("due",0)<=time.time() for j in p.STATE.get("bulk_jobs",{}).values())
+
 def work_batch(p):
     global _ROBOTS_CACHE
+    if not ready(p):return 0
+    limit,reason=intel.resource_budget(p)
+    p.STATE["bulk_throttle"]={"limit":limit,"reason":reason,"updated":time.time()}
+    if not limit:return 0
     _ROBOTS_CACHE={}
-    try:return intel.batch(p,work,submit)
+    def guarded(current):
+        # Recheck pressure and give due recovery the next service invocation.
+        if time.time()>=current.STATE.get("recovery_due",float("inf")):return False
+        allowed,why=intel.resource_budget(current)
+        if not allowed:
+            current.STATE["bulk_throttle"]={"limit":0,"reason":why,"updated":time.time()}
+            return False
+        return work(current)
+    try:return intel.batch(p,guarded,submit,limit=limit,seconds=intel.BATCH_SECONDS if limit>2 else 20)
     finally:_ROBOTS_CACHE=None
