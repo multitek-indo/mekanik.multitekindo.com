@@ -76,7 +76,7 @@ def save():
     counts={}
     for row in rows:counts[row["status"]]=counts.get(row["status"],0)+1
     # Never expose private absolute paths or network credentials.
-    public=[{k:r[k] for k in ("id","path","status","reason","attempts","updated","backup","candidate","exports","origin","candidate_equivalent","publish_path") if k in r}
+    public=[{k:r[k] for k in ("id","path","status","reason","attempts","updated","backup","candidate","exports","origin","candidate_equivalent","publish_path","auto_audit_state") if k in r}
             for r in rows[:2000]]
     atomic(CONTROL/"status.json",{"schema":1,"updated":time.time(),"counts":counts,"rows":public,
            "sources":[{"id":k,"status":v.get("status","idle"),"remaining":len(v.get("queue",[])),"error":v.get("error","")} for k,v in STATE["sources"].items()],
@@ -448,31 +448,69 @@ def bulk_candidate_path(row):
     model,name=bulk.document_names(__import__("sys").modules[__name__],{"name":rel.name,"model":rel.parent.name},row["url"])
     return str(Path(rel.parts[0])/model/name)
 
+def audit_bulk_row(key,row,automatic=False):
+    """The same strict offline proof for manual and opt-in automatic audits."""
+    rel=row["path"];attempt=row.get("attempts",0)+1
+    extra={"auto_audit_state":"passed"} if automatic else {}
+    if automatic:
+        # Durable at-most-once automatic attempt, even after process interruption.
+        mark(key,rel,"REVIEW","Automatic archive audit started; if interrupted, review manually",
+             attempts=attempt,auto_audit_state="started",candidate_equivalent=False)
+    try:
+        if not row.get("backup") or not row.get("sha"):raise ValueError("No archived original")
+        if automatic:
+            archived=VAULT/"originals"/(key+".pdf")
+            st=archived.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_size>64*1024**2:raise health.Hold("AUTO_ARCHIVE_SIZE_OR_TYPE; manual review")
+        with scratch() as (folder,run,copy):
+            original,_=copy(VAULT/"originals"/(key+".pdf"),row["sha"])
+            candidate,pages,kind=health.normalize(original,folder,run,review_other=True)
+            sha=health.digest(candidate);dst=VAULT/"candidates"/(key+".pdf")
+            if not dst.exists():
+                temp=dst.with_name("."+key+".audit")
+                temp.unlink(missing_ok=True)
+                try:
+                    copy_checked(candidate,temp,sha)
+                    os.link(temp,dst);syncdir(dst.parent)
+                finally:temp.unlink(missing_ok=True)
+            if health.digest(dst)!=sha:raise ValueError("Existing candidate differs; retain for operator review")
+            target=bulk_candidate_path(row)
+            mark(key,rel,"REVIEW",("Unchanged valid archived PDF" if kind=="VALID" else "Full text/render equivalence audit passed")+" ("+str(pages)+" pages); explicit publication approval required",attempts=attempt,candidate=True,candidate_sha=sha,candidate_equivalent=True,publish_path=target,**extra)
+    except (Busy,health.Hold,ValueError,OSError,subprocess.SubprocessError) as e:
+        extra={"auto_audit_state":"failed"} if automatic else {}
+        mark(key,rel,"REVIEW","Archived audit failed: "+str(e),attempts=attempt,candidate_equivalent=False,**extra)
+    return True
+
 def process_bulk_archive():
-    """Explicit admin retry only; no network and no automatic publication."""
+    """Explicit admin retry always takes priority; no automatic publication."""
     for key,row in list(STATE["records"].items()):
         if row.get("origin")!="bulk" or row["status"]!="RETRY_BULK" or row.get("due",0)>time.time():continue
         if not bulk.intel.resource_budget(__import__("sys").modules[__name__])[0]:return False
-        rel=row["path"];attempt=row.get("attempts",0)+1
-        try:
-            if not row.get("backup") or not row.get("sha"):raise ValueError("No archived original")
-            with scratch() as (folder,run,copy):
-                original,_=copy(VAULT/"originals"/(key+".pdf"),row["sha"])
-                candidate,pages,kind=health.normalize(original,folder,run,review_other=True)
-                sha=health.digest(candidate);dst=VAULT/"candidates"/(key+".pdf")
-                if not dst.exists():
-                    temp=dst.with_name("."+key+".audit")
-                    temp.unlink(missing_ok=True)
-                    try:
-                        copy_checked(candidate,temp,sha)
-                        os.link(temp,dst);syncdir(dst.parent)
-                    finally:temp.unlink(missing_ok=True)
-                if health.digest(dst)!=sha:raise ValueError("Existing candidate differs; retain for operator review")
-                target=bulk_candidate_path(row)
-                mark(key,rel,"REVIEW",("Unchanged valid archived PDF" if kind=="VALID" else "Full text/render equivalence audit passed")+" ("+str(pages)+" pages); explicit publication approval required",attempts=attempt,candidate=True,candidate_sha=sha,candidate_equivalent=True,publish_path=target)
-        except (Busy,health.Hold,ValueError,OSError,subprocess.SubprocessError) as e:
-            mark(key,rel,"REVIEW","Archived audit failed: "+str(e),attempts=attempt,candidate_equivalent=False)
-        return True
+        return audit_bulk_row(key,row)
+    return False
+
+def auto_audit_eligible(key,row):
+    sha=row.get("sha","");rel=row.get("path","")
+    return (isinstance(key,str) and ID.fullmatch(key) is not None
+            and isinstance(sha,str) and ID.fullmatch(sha) is not None
+            and isinstance(rel,str) and bool(rel) and ident(rel,sha)==key
+            and row.get("origin")=="bulk" and row.get("status")=="REVIEW"
+            and row.get("backup") is True and not row.get("candidate")
+            and not row.get("candidate_equivalent") and not row.get("auto_audit_state")
+            and row.get("attempts",0)==0
+            and isinstance(row.get("reason"),str) and row["reason"].startswith("OTHER_QPDF_WARNING:"))
+
+def process_auto_archive(cfg):
+    """Opt-in, one archived warning per recovery cycle, normal resource budget only."""
+    if cfg.get("auto_archive_audit") is not True:return False
+    # Never compete with queued administrator recovery actions or retries.
+    if any(ID.fullmatch(f.stem) for f in (CONTROL/"requests").glob("*.json")):return False
+    if any(r.get("status") in ("RETRY_BULK","RETRY_DOWNLOAD") for r in STATE["records"].values()):return False
+    current=__import__("sys").modules[__name__]
+    if bulk.intel.resource_budget(current)[0]!=bulk.intel.BATCH_ITEMS:return False
+    for key,row in sorted(STATE["records"].items(),key=lambda kv:kv[1].get("updated",0)):
+        if auto_audit_eligible(key,row):
+            return audit_bulk_row(key,row,automatic=True)
     return False
 
 def publish_bulk_candidate(key,row):
@@ -640,6 +678,7 @@ def main():
     if CONFIG.is_symlink() or CONFIG.stat().st_uid!=0 or CONFIG.stat().st_mode&0o022:raise RuntimeError("Unsafe configuration")
     cfg=read(CONFIG)
     if cfg.get("schema")!=1 or not isinstance(cfg.get("sources",[]),list) or len(cfg.get("sources",[]))>20 or not isinstance(cfg.get("redownload",{}),dict):raise RuntimeError("Invalid configuration")
+    if type(cfg.get("auto_archive_audit",False)) is not bool:raise RuntimeError("Invalid automatic archive audit policy")
     with (VAULT/".lock").open("a+b") as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:return
@@ -665,9 +704,12 @@ def main():
                 current=__import__("sys").modules[__name__]
                 STATE["bulk_engine"]=6
                 if time.time()>=STATE.get("recovery_due",0):
-                    process_local(cfg)
-                    process_archived(cfg)
-                    process_sources(cfg)
+                    local_done=process_local(cfg)
+                    archived_done=process_archived(cfg)
+                    auto_done=False
+                    if not local_done and not archived_done:
+                        auto_done=process_auto_archive(cfg)
+                    if not auto_done:process_sources(cfg)
                     STATE["recovery_due"]=time.time()+bulk.intel.RECOVERY_INTERVAL
                 else:
                     bulk.work_batch(current)

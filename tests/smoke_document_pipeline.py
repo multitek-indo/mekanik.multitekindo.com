@@ -296,6 +296,27 @@ def main():
             assert h.digest(p.ROOT/row["publish_path"])==row["candidate_sha"]
             assert h.digest(p.VAULT/"originals"/(key+".pdf"))==sha
         print("V61 ARCHIVE AUDIT / EXPLICIT PUBLICATION / ORIGINAL RETAINED: PASS",flush=True)
+        # Same real QPDF rewrite, extraction and rendering; opt-in automatic
+        # audit never publishes, never schedules a second automatic attempt.
+        rel="V65TEST/legacy.html/test.png.pdf";key=p.ident(rel,sha)
+        p.backup_original(key,source,sha)
+        p.mark(key,rel,"REVIEW","OTHER_QPDF_WARNING: fixture",backup=True,sha=sha,origin="bulk",url="https://example.org/docs/GC6930A%20manual.pdf")
+        with patch.object(h,"check",side_effect=warning),patch.object(bulk.intel,"resource_budget",return_value=(8,"Normal")):
+            assert not p.process_auto_archive({})
+            assert p.process_auto_archive({"auto_archive_audit":True})
+            row=p.STATE["records"][key]
+            assert row["status"]=="REVIEW" and row["auto_audit_state"]=="passed" and row["candidate_equivalent"],row
+            assert not (p.ROOT/row["publish_path"]).exists()
+            assert h.digest(p.VAULT/"originals"/(key+".pdf"))==sha
+            assert not p.auto_audit_eligible(key,row)
+        print("V65 OPT-IN AUTO ARCHIVE AUDIT / NO PUBLICATION / ORIGINAL RETAINED: PASS",flush=True)
+        with patch.object(admin,"CONTROL",p.CONTROL):
+            admin.handle({"action":"publish_candidate","id":key,"confirmed":True})
+            assert p.request_one()
+            assert row["status"]=="IMPORTED",row
+            assert h.digest(p.ROOT/row["publish_path"])==row["candidate_sha"]
+            assert h.digest(p.VAULT/"originals"/(key+".pdf"))==sha
+        print("V65 AUTO AUDIT CANDIDATE / EXPLICIT PUBLICATION: PASS",flush=True)
     print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
 
 if __name__=="__main__":main()

@@ -22,3 +22,6 @@ After deployment verify historical TLS_VERIFY, ROBOTS_POLICY, NETWORK_HISTORY an
 
 ## QA
 Six additional Python unit tests exercise scoped changes, plan-only, drain failure, pre-activation rollback, post-activation hold and rollback failure with mocks. Full host QA of manager and real plan are still pending; no claim of actual successful manager deployment yet. Run existing isolated deploy/qa-bulk-download.sh on the exact reviewed manager commit. Production apply requires host QA and operator approval.
+
+## Production acceptance and scoped V6.5 extension
+PR #23 merged 26b107a1d4343d940c7dceeaa1af4d3c0c2de884, installed manager and V6.4 successfully; local health checks and historical diagnostics 4/4 PASS. V6.5 draft adds explicit --allow-recovery-worker for document_pipeline.py only. Default scope unchanged; do not enable the flag for unrelated releases. After QA and merge, refresh root-owned manager from exact reviewed commit before applying V6.5. This flag authorizes code installation, not automatic archive audit policy or publication.
