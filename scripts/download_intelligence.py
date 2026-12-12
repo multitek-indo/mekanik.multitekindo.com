@@ -73,7 +73,7 @@ def observe(j,parser,html,elapsed):
         links=parser.links
         direct=sum(kind=="direct" for _,kind,*_ in links)
         scripts=len(re.findall(r"<script\b",html,re.I))
-        dynamic=bool(re.search(r"\b(fetch\s*\(|XMLHttpRequest|axios\b|__NEXT_DATA__|ng-app|data-reactroot|createElement\s*\()",html,re.I))
+        dynamic=bool(re.search(r"\b(fetch\s*\(|XMLHttpRequest|axios\b|__NEXT_DATA__|ng-app|data-reactroot|createElement\s*\()",html,re.I) or (scripts and not direct and re.search(r"<tbody\b[^>]*>\s*</tbody>",html,re.I)))
         a.update(status="observed",seconds=round(elapsed,3),pdf_links=direct,html_links=len(links),scripts=scripts,dynamic_hint=dynamic,
                  evidence=["PDF links: "+str(direct),"HTML links: "+str(len(links)),"Script tags: "+str(scripts),"Dynamic markers: "+str(dynamic)],
                  primary="cURL" if direct else "Playwright" if dynamic else "HTML / sitemap")
@@ -85,7 +85,7 @@ def pick(p,j):
     if a.get("dynamic_hint") and not a.get("pdf_links"):preferred="playwright"
     else:
         row=p.STATE.get("bulk_knowledge",{}).get(j["host"],{})
-        candidates=[(m,v.get("success",0)) for m,v in row.get("methods",{}).items() if m in j["adapters"] and time.time()-v.get("updated",0)<30*86400 and v.get("success",0)>0]
+        candidates=[(m,(v.get("success",0)/max(1,v.get("attempts",0)),v.get("new_links",0)/max(1,v.get("seconds",0)),v.get("success",0))) for m,v in row.get("methods",{}).items() if m in j["adapters"] and time.time()-v.get("updated",0)<30*86400 and v.get("success",0)>0]
         if candidates:preferred=max(candidates,key=lambda v:v[1])[0]
         elif profiles().get(j["host"],{}).get("prefer") in j["adapters"]:preferred=profiles()[j["host"]]["prefer"]
         elif a.get("html_links",0)>=20:preferred="scrapy"
@@ -104,15 +104,15 @@ def early(p,j):
     j["early_probe_done"]=True
     return True
 
-def learn(p,j,method,success):
+def learn(p,j,method,success,links=0,seconds=0):
     if j.get("engine")!=VERSION:return
     db=p.STATE.setdefault("bulk_knowledge",{})
     if j["host"] not in db and len(db)>=100:
         oldest=min(db,key=lambda k:db[k].get("updated",0));del db[oldest]
     now=time.time();row=db.setdefault(j["host"],{"methods":{}})
     m=row["methods"].setdefault(method,{"success":0,"attempts":0})
-    if now-m.get("updated",0)>30*86400:m.update(success=0,attempts=0)
-    m["attempts"]+=1;m["success"]+=int(bool(success));m["updated"]=now;row["updated"]=now
+    if now-m.get("updated",0)>30*86400:m.update(success=0,attempts=0,new_links=0,seconds=0)
+    m["attempts"]+=1;m["success"]+=int(bool(success));m["new_links"]=m.get("new_links",0)+max(0,links);m["seconds"]=m.get("seconds",0)+max(0,seconds);m["updated"]=now;row["updated"]=now
 
 def event(j,value,method,outcome,seconds,byte_delta,reason=""):
     if j.get("engine")!=VERSION:return
