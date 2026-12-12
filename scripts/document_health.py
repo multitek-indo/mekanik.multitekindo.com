@@ -60,8 +60,8 @@ def render(path,page,target,run):
         if f.read(8)!=b"\x89PNG\r\n\x1a\n":raise Hold("INVALID_RENDER")
     value=digest(target);target.unlink();return value
 
-def normalize(original,folder,run):
-    """Only harmless linearization warnings are eligible for automatic normalization."""
+def normalize(original,folder,run,*,review_other=False):
+    """Default auto policy unchanged. Explicit archive review may audit other warnings."""
     pages=inspect(original,run)
     r=check(original,run)
     if r.returncode==0:return original,pages,"VALID"
@@ -72,7 +72,7 @@ def normalize(original,folder,run):
         raise Hold("QPDF_FATAL: "+message)
     # Read the complete diagnostics, not a truncated warning list.
     warnings=[x.lower() for x in (r.stdout+r.stderr).decode("utf-8","replace").splitlines() if x.startswith("WARNING:")]
-    if not warnings or not all(any(t in x for t in LINEAR) for x in warnings):
+    if not warnings or (not review_other and not all(any(t in x for t in LINEAR) for x in warnings)):
         raise Hold("OTHER_QPDF_WARNING: "+details(r))
     if pages>MAX_PAGES:raise Hold("PAGE_LIMIT_REVIEW")
     output=folder/"normalized.pdf"
