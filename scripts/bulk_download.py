@@ -121,7 +121,7 @@ def request(data):
     return {"action":action,"id":data["id"]}
 
 def public(state):
-    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated")
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated","adapter_deferred")
     return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[])),"can_resume":j.get("status")=="paused" and (not j.get("blocked") or legacy_resume(j))}
             for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
@@ -261,7 +261,7 @@ def json_pdf_links(base,data):
         if isinstance(obj,dict):stack.extend((v,depth+1) for v in list(obj.values())[:1000])
         elif isinstance(obj,list):stack.extend((v,depth+1) for v in obj[:1000])
         elif isinstance(obj,str) and len(obj)<=1200 and obj==obj.strip():
-            if not obj.startswith(("https://","//","/","./","../")):continue
+            if not obj.startswith(("https://","//","/","./","../")) and (":" in obj or not pdf_path(obj)):continue
             try:
                 v=urljoin(base,obj)
                 if pdf_path(v) and v not in seen and not auth_target(v):
@@ -288,7 +288,7 @@ class Links(HTMLParser):
                 value=urljoin(self.base,raw);u=urlsplit(value)
                 if u.scheme!="https" or auth_target(value):continue
                 path=u.path.lower()
-                if pdf_path(value) or (a.get("download") or "").lower().endswith(".pdf") or (a.get("type") or "").lower()=="application/pdf" or source=="document":
+                if pdf_path(value) or "download" in a or (a.get("type") or "").lower()=="application/pdf" or source=="document":
                     self.links.append((value,"direct",a.get("download") or ""))
                 elif path.endswith(".xml"):self.links.append((value,"sitemap",""))
                 elif source=="anchor" and not re.search(r"\.(zip|rar|7z|exe|bin|jpg|jpeg|png|gif|webp|css|js|svg|mp4|mp3|docx?|xlsx?)$",path):
@@ -303,7 +303,7 @@ def document_names(p,item,value):
     name=p.clean_name(name)
     if not name.lower().endswith(".pdf"):name+=".pdf"
     model=item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG")
-    if model.lower().endswith((".html",".htm",".php",".aspx")):
+    if model.lower().endswith((".html",".htm",".php",".aspx")) or model.isdigit():
         # Only a clear alphanumeric model prefix, otherwise CATALOG.
         match=re.match(r"^([A-Za-z]{1,12}[-_]?\d[A-Za-z0-9_-]{0,24})(?=[ ._]|$)",name)
         model=match[1].upper() if match else "CATALOG"
@@ -370,6 +370,9 @@ def work(p):
     v6=intel.prepare(p,j)
     if v6 and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES and intel.early(p,j):return run_discovery_adapter(p,j)
     if not j["queue"]:
+        if v6 and pending_adapters(j) and intel.defer_mirrors(j):
+            j.update(status="limit",limited=True,adapter_deferred=list(j["adapters"]),current_url="",error="Auto discovery budget: browser and structured probes yielded no new PDF URLs; use Deep for remaining mirrors",updated=time.time())
+            j["adapters"]=[];p.save();return True
         if pending_adapters(j) and (j["bytes"]>=MAX_BYTES or j["files"]>=MAX_FILES):j["limited"]=True
         if pending_adapters(j) and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES:
             if v6:intel.pick(p,j)
@@ -426,6 +429,7 @@ def work(p):
                         status="REVIEW"
                     if status!="REVIEW":p.mark(key,rel,status,"Bulk download "+j["id"],origin="bulk",bulk_job=j["id"],url=value)
                     j[{"IMPORTED":"imported","DUPLICATE":"duplicate","REVIEW":"review"}[status]]+=1
+                    if status in ("IMPORTED","DUPLICATE"):intel.verified(p,j,item.get("discovered_by"))
                 except p.health.Hold as e:
                     reason=str(e)
                     p.backup_original(key,source,sha)
@@ -488,7 +492,9 @@ def run_discovery_adapter(p,j):
             if not robot.can_fetch(UA,j["url"]):raise Refusal("robots.txt disallows request")
             found=adapters.execute(p,j,tool,j["url"],folder,run,robot)
             result.update(status=found["status"],links=len(found["links"]),detail=found.get("detail","")[:250])
-            for value in found["links"]:enqueue(j,value,"direct",0,model=unquote(Path(urlsplit(j["url"]).path.rstrip("/")).name or "CATALOG"))
+            for value in found["links"]:
+                n=len(j["queue"]);enqueue(j,value,"direct",0,model=unquote(Path(urlsplit(j["url"]).path.rstrip("/")).name or "CATALOG"))
+                if len(j["queue"])>n:j["queue"][-1]["discovered_by"]=tool
     except Refusal as e:
         result.update(status="blocked",detail=str(e)[:180])
         j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
@@ -503,7 +509,7 @@ def run_discovery_adapter(p,j):
     intel.event(j,j["url"],tool,result["status"],time.monotonic()-started,j["bytes"]-before,result.get("detail",""));intel.report(p,j)
     j.setdefault("adapter_results",[]).append(result)
     if result["status"] in ("failed","partial"):j["failed"]+=1
-    j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail",""),last_url=j["url"],current_url="")
+    j.update(status="queued" if j["queue"] or pending_adapters(j) else completed_status(j),updated=time.time(),error=result.get("detail","") if result["status"] in ("failed","partial") else "",last_url=j["url"],current_url="")
     p.save();return True
 
 def ready(p):
