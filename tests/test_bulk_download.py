@@ -169,3 +169,73 @@ class BulkTests(unittest.TestCase):
         ):
             with self.subTest(filename=filename,hint=hint):
                 self.assertEqual(b.document_names(p,{"name":hint,"model":"MODEL"},base+filename),("MODEL",expected))
+
+
+    def test_v63_tls_certificate_failure_is_not_a_crawler_retry(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(b.time,"sleep"),patch.object(b.socket,"getaddrinfo",return_value=[(None,None,None,None,("8.8.8.8",443))]):
+            calls=[]
+            def run(args,timeout):
+                calls.append(args)
+                return SimpleNamespace(returncode=60,stdout=b"000\n\n",stderr=b"SSL certificate problem: unable to get local issuer certificate")
+            with self.assertRaises(b.TransportBlocked) as cm:
+                b.raw("https://example.org/robots.txt","example.org",Path(d)/"response",run,500000)
+            self.assertEqual(len(calls),1)
+            self.assertNotIn("-k",calls[0])
+            self.assertNotIn("--insecure",calls[0])
+            self.assertEqual(cm.exception.diagnostic["code"],"TLS_VERIFY")
+            self.assertIn("issuer/chain",str(cm.exception))
+            with self.assertRaises(b.TransportRetry):
+                b.transport_check(SimpleNamespace(returncode=7),"000","example.org")
+
+    def test_v63_pause_preserves_job_and_secure_recheck(self):
+        from contextlib import contextmanager
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/"requests").mkdir()
+            @contextmanager
+            def scratch():
+                yield root,None,None
+            p=SimpleNamespace(CONTROL=root,STATE={"bulk_engine":6},save=lambda:None,scratch=scratch)
+            req=b.request({"action":"bulk_create","url":"https://example.org/","brand":"ZOJE","mode":"auto","confirmed":True})
+            (root/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req))
+            b.submit(p);j=p.STATE["bulk_jobs"][req["id"]]
+            original=list(j["adapters"])
+            e=b.TransportBlocked("TLS_VERIFY","example.org","TLS verification failed","Correct certificate")
+            with patch.object(b,"robots",side_effect=e),patch.object(b,"run_discovery_adapter") as adapter,patch.object(b.intel,"report"):
+                self.assertTrue(b.work(p))
+                self.assertFalse(b.work(p))
+                adapter.assert_not_called()
+            self.assertEqual(j["status"],"paused")
+            self.assertEqual(j["analysis"]["status"],"blocked")
+            self.assertEqual(j["adapters"],original)
+            self.assertEqual(len(j["queue"]),1)
+            self.assertTrue(b.public(p.STATE)[0]["can_resume"])
+            (root/"requests"/("bulk-"+j["id"]+".json")).write_text(json.dumps({"action":"bulk_resume","id":j["id"]}))
+            b.submit(p)
+            self.assertEqual(j["status"],"queued")
+            self.assertNotIn("diagnosis",j)
+            with patch.object(b,"robots",side_effect=b.Refusal("robots.txt disallows request")),patch.object(b.intel,"report"):
+                self.assertTrue(b.work(p))
+            self.assertFalse(b.public(p.STATE)[0]["can_resume"])
+
+    def test_v63_bounded_transient_failure_and_explicit_adapter(self):
+        from contextlib import contextmanager
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/"requests").mkdir()
+            @contextmanager
+            def scratch():
+                yield root,None,None
+            p=SimpleNamespace(CONTROL=root,STATE={"bulk_engine":6},save=lambda:None,scratch=scratch)
+            for mode in ("auto","playwright"):
+                req=b.request({"action":"bulk_create","url":"https://example.org/"+mode,"brand":"ZOJE","mode":mode,"confirmed":True})
+                (root/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req))
+                b.submit(p);j=p.STATE["bulk_jobs"][req["id"]]
+                e=b.TransportRetry("CONNECT","example.org","Connection failed","Check origin")
+                with patch.object(b,"robots",side_effect=e),patch.object(b.intel,"report"):
+                    for _ in range(3 if mode=="auto" else 1):
+                        j["due"]=0
+                        self.assertTrue(b.work(p))
+                self.assertEqual(j["status"],"paused")
+                self.assertEqual(j["diagnosis"]["code"],"CONNECT")
+                self.assertFalse(b.work(p))
+                self.assertTrue(b.diagnostic_resume(j))
+                if mode=="auto":self.assertEqual(j["queue"][0]["tries"],3)
