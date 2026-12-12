@@ -310,6 +310,13 @@ def main():
             assert h.digest(p.VAULT/"originals"/(key+".pdf"))==sha
             assert not p.auto_audit_eligible(key,row)
         print("V65 OPT-IN AUTO ARCHIVE AUDIT / NO PUBLICATION / ORIGINAL RETAINED: PASS",flush=True)
+        with patch.object(admin,"CONTROL",p.CONTROL):
+            admin.handle({"action":"publish_candidate","id":key,"confirmed":True})
+            assert p.request_one()
+            assert row["status"]=="IMPORTED",row
+            assert h.digest(p.ROOT/row["publish_path"])==row["candidate_sha"]
+            assert h.digest(p.VAULT/"originals"/(key+".pdf"))==sha
+        print("V65 AUTO AUDIT CANDIDATE / EXPLICIT PUBLICATION: PASS",flush=True)
     print("ISOLATED SYSTEMD SMOKE: PASS",flush=True)
 
 if __name__=="__main__":main()
