@@ -132,3 +132,23 @@ class BulkTests(unittest.TestCase):
             self.assertEqual(j["status"],"queued")
             self.assertFalse(j["blocked"])
             self.assertEqual(len(j["queue"]),1)
+
+    def test_v61_structured_document_discovery(self):
+        base="https://example.org/catalog"
+        parser=b.Links(base)
+        parser.feed('<iframe src="/docs/embed.pdf"></iframe><object data="/docs/object.pdf"></object><button data-download-url="/export?id=5">Manual</button><a href="/export?id=6" download>Download</a><a href="/login" download="x.pdf">Login</a>')
+        self.assertEqual({(url,kind) for url,kind,_ in parser.links},{("https://example.org/docs/embed.pdf","direct"),("https://example.org/docs/object.pdf","direct"),("https://example.org/export?id=5","direct"),("https://example.org/export?id=6","direct")})
+        j={"host":"example.org","seen":[],"queue":[]}
+        links=b.json_pdf_links(base,json.dumps({"files":[{"url":"/docs/one.pdf"},{"url":"docs/two.pdf"},{"url":"https://other.org/x.pdf"},{"url":"https://127.0.0.1/a.pdf"},{"url":"/login/a.pdf"}]}).encode())
+        for url,kind,name in links:b.enqueue(j,url,kind,1,name)
+        self.assertEqual({x["url"] for x in j["queue"]},{"https://example.org/docs/one.pdf","https://example.org/docs/two.pdf"})
+
+    def test_v61_pdf_naming_and_auto_coverage(self):
+        import document_pipeline as p
+        value="https://img.typicalinternational.com/dwfile/8E/68/16/GC6930A%20intelligent%20sewing%20machine.pdf"
+        self.assertEqual(b.document_names(p,{"name":"test.png","model":"xagj~2010_1010~~1~0000000000008701.html"},value),("GC6930A","GC6930A intelligent sewing machine.pdf"))
+        j={"mode":"auto","queue":[],"adapters":["httrack","wget"],"adapter_results":[{"tool":"playwright","status":"complete","new_links":0},{"tool":"scrapy","status":"complete","new_links":0}]}
+        self.assertTrue(b.intel.defer_mirrors(j))
+        self.assertFalse(b.intel.defer_mirrors({**j,"mode":"deep"}))
+        self.assertFalse(b.intel.defer_mirrors({**j,"queue":[{"url":value}]}))
+        self.assertFalse(b.intel.defer_mirrors({**j,"adapter_results":j["adapter_results"][:1]}))
