@@ -271,6 +271,8 @@ def discover(j,item,source,ctype,robot,elapsed=0):
         root=ET.fromstring(data);typ=root.tag.split("}")[-1]
         if typ not in ("urlset","sitemapindex"):raise ValueError("Unsupported sitemap format")
         j["method"]="SITEMAP";j["sitemaps"]+=1
+        if j.get("engine")==6 and j["analysis"]["status"] in ("pending","legacy_queue"):
+            j["analysis"].update(status="observed",kind="sitemap",primary="Sitemap",seconds=round(elapsed,3),evidence=["XML sitemap: "+typ])
         for n in root.iter():
             if n.tag.split("}")[-1]!="loc" or not n.text:continue
             if typ=="sitemapindex":k="sitemap"
@@ -314,7 +316,7 @@ def work(p):
     if not eligible:return False
     j=min(eligible,key=lambda x:x.get("updated",0))
     v6=intel.prepare(p,j)
-    if v6 and intel.early(p,j):return run_discovery_adapter(p,j)
+    if v6 and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES and intel.early(p,j):return run_discovery_adapter(p,j)
     if not j["queue"]:
         if pending_adapters(j) and (j["bytes"]>=MAX_BYTES or j["files"]>=MAX_FILES):j["limited"]=True
         if pending_adapters(j) and j["bytes"]<MAX_BYTES and j["files"]<MAX_FILES:
@@ -354,7 +356,7 @@ def work(p):
             with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
             if is_pdf or ctype=="application/pdf":
                 if not use_aria:j["method"]="DIRECT_CURL"
-                if v6 and j["analysis"]["status"]=="pending":j["analysis"].update(status="observed",primary=j["method"],evidence=["PDF header or MIME observed"],seconds=round(time.monotonic()-started,3))
+                if v6 and j["analysis"]["status"] in ("pending","legacy_queue"):j["analysis"].update(status="observed",kind="pdf",primary=j["method"],evidence=["PDF header or MIME observed"],seconds=round(time.monotonic()-started,3))
                 name=p.clean_name(item.get("name") or unquote(Path(urlsplit(value).path).name))
                 if not name.lower().endswith(".pdf"):name+=".pdf"
                 model=p.clean_name(item.get("model") or unquote(Path(urlsplit(value).path).parent.name or "CATALOG"))
