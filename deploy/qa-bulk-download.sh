@@ -31,7 +31,7 @@ runuser -u mekanik -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$QA" python
 tail -12 "$LOG/python.log"
 
 echo "========== ROOT-OWNED SMOKE CODE =========="
-for F in document_pipeline.py document_health.py bulk_download.py download_adapters.py download_adapter_runner.py download_range.py; do
+for F in document_pipeline.py document_health.py bulk_download.py download_adapters.py download_adapter_runner.py download_range.py download_intelligence.py; do
     runuser -u mekanik -- git -C "$APP" show "$REV:scripts/$F" > "$SMOKE/$F"
 done
 for F in smoke_document_pipeline.py smoke_download_adapters.py; do
