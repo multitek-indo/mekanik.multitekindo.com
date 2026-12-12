@@ -59,3 +59,40 @@ class AutoArchiveAuditTests(unittest.TestCase):
             self.assertEqual(self.row["attempts"],1)
             self.assertFalse(p.auto_audit_eligible(self.key,self.row))
             scratch.assert_not_called();publish.assert_not_called()
+
+    def test_publication_request_refuses_unaudited_candidate(self):
+        request=self.root/"requests"/(self.key+".json")
+        request.write_text(__import__("json").dumps({"id":self.key,"action":"publish_candidate"}))
+        with patch.object(p,"save"),patch.object(p,"publish_new") as publish,patch.object(p,"scratch") as scratch:
+            self.assertTrue(p.request_one())
+            self.assertIn("Equivalent bulk candidate not available",self.state["error"])
+            self.assertEqual(self.row["status"],"REVIEW")
+            self.assertFalse(request.exists())
+            publish.assert_not_called()
+            scratch.assert_not_called()
+
+    def test_explicit_publication_request_for_equivalent_candidate(self):
+        from contextlib import contextmanager
+        import json
+        self.row.update(candidate=True,candidate_equivalent=True,candidate_sha="c"*64,publish_path=self.row["path"],auto_audit_state="passed")
+        request=self.root/"requests"/(self.key+".json")
+        request.write_text(json.dumps({"id":self.key,"action":"publish_candidate"}))
+        candidate=self.root/"verified.pdf"
+        archive=self.root/"originals"/(self.key+".pdf")
+        def checked_copy(path,expected):
+            self.assertEqual(path,self.root/"candidates"/(self.key+".pdf"))
+            self.assertEqual(expected,self.row["candidate_sha"])
+            return candidate,expected
+        @contextmanager
+        def scratch():
+            yield self.root,None,checked_copy
+        from types import SimpleNamespace
+        def digest(path):
+            self.assertEqual(path,archive)
+            return self.sha
+        with patch.object(p,"VAULT",self.root),patch.object(p,"save"),patch.object(p,"bulk_candidate_path",return_value=self.row["path"]),patch.object(p,"scratch",scratch),patch.object(p.health,"digest",side_effect=digest),patch.object(p.health,"inspect",return_value=1),patch.object(p.health,"check",return_value=SimpleNamespace(returncode=0)),patch.object(p,"publish_new",return_value="IMPORTED") as publish:
+            self.assertTrue(p.request_one())
+            publish.assert_called_once_with(self.row["path"],candidate)
+            self.assertEqual(self.row["status"],"IMPORTED")
+            self.assertEqual(self.row["published_path"],self.row["path"])
+            self.assertFalse(request.exists())
