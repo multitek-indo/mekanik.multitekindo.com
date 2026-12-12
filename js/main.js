@@ -15,10 +15,15 @@ async function protectedFetch(url,opts={}){
  return r;
 }
 async function allowDocument(s,force=false){
+ if(s.grantPromise)return s.grantPromise;
  if(!force&&s.grantUntil>Date.now())return;
- let r=await protectedFetch("/api/view/"+s.doc.id,{cache:"no-store"});
- if(!r.ok){const e=Error(r.status===429?"Batas akses sementara. Coba lagi nanti.":"Izin baca belum tersedia.");e.status=r.status;try{e.reason=(await r.json()).error;}catch{}throw e;}
- s.grantUntil=Date.now()+25*60*1000;
+ s.cache?.clear();s.grantUntil=0;
+ s.grantPromise=(async()=>{
+  const r=await protectedFetch("/api/view/"+s.doc.id,{cache:"no-store"});
+  if(!r.ok){const e=Error(r.status===429?"Batas akses sementara. Coba lagi nanti.":"Izin baca belum tersedia.");e.status=r.status;try{e.reason=(await r.json()).error;}catch{}throw e;}
+  s.grantUntil=Date.now()+25*60*1000;
+ })().finally(()=>s.grantPromise=null);
+ return s.grantPromise;
 }
 function event(name){fetch("/api/event/"+name,{method:"POST",keepalive:true,cache:"no-store"}).catch(()=>{});}
 function leadLink(a,source){a.dataset.lead=source;return a;}
@@ -89,8 +94,32 @@ function renderManuals(){
   const fav=el("button",favorites.includes(x.id)?"Tersimpan":"Favorit","secondary");fav.type="button";fav.setAttribute("aria-pressed",String(favorites.includes(x.id)));fav.onclick=()=>{favorites=favorites.includes(x.id)?favorites.filter(id=>id!==x.id):[x.id,...favorites].slice(0,100);saveLocal("mtk-favorites-v1",favorites);updateLocalButtons();renderManuals();};act.append(open,fav,leadLink(link("Konsultasi",wa("Halo Multitek, saya memerlukan bantuan teknis untuk "+x.brand+" "+x.displayModel+". Referensi: "+x.title+". Sumber: Mechanic Hub"),"secondary button"),"library"));d.append(cover,info,act);box.append(d);if(cover.coverItem){if(coverObserver)coverObserver.observe(cover);else{coverQueue.push(cover.coverItem);nextCover();}}
  }
 }
-// Continuous reader: placeholders keep page positions; only nearby images are retained.
-let reader=null, renderBusy=false, renderTimer=0;
+// Continuous reader: virtualized decoded images and bounded public page blobs.
+// No persistent browser storage; member/restricted documents retain no extra blobs.
+let reader=null, renderTimer=0;
+function readerBlobCache(maxBytes,maxEntries,ttl=5*60*1000,now=Date.now){
+ const entries=new Map();let bytes=0;
+ function drop(key){const e=entries.get(key);if(e){entries.delete(key);bytes-=e.blob.size;}}
+ return {
+  get(key){const e=entries.get(key);if(!e)return null;if(now()-e.time>=ttl){drop(key);return null;}entries.delete(key);entries.set(key,e);return e.blob;},
+  put(key,blob){if(!blob||!Number.isFinite(blob.size)||blob.size<=0||blob.size>maxBytes)return;drop(key);entries.set(key,{blob,time:now()});bytes+=blob.size;while(bytes>maxBytes||entries.size>maxEntries)drop(entries.keys().next().value);},
+  drop,clear(){entries.clear();bytes=0;},stats(){return {bytes,entries:entries.size};}
+ };
+}
+function readerPagePlan(n,last,low,high){
+ const urgent=[],order=[];for(let i=n;i<=last;i++)urgent.push(i);
+ order.push(...urgent);for(let i=last+1;i<=high;i++)order.push(i);
+ for(let i=n-1;i>=low;i--)order.push(i);return {urgent,order};
+}
+function canCacheReader(s){return s.doc.restricted===false&&!memberName&&!s.cacheDisabled;}
+function disableReaderCache(s){s.cacheDisabled=true;s.cache.clear();}
+function disposeReader(s){
+ if(!s)return;
+ s.disposed=true;
+ for(const job of [...s.inflight.values()])job.cancel();
+ s.cache.clear();s.markCache.clear();
+ if(s.abort)s.abort.abort();if(s.markAbort)s.markAbort.abort();
+}
 const content=$("pdf-content"),dialog=$("pdf-dialog");
 const panel=$("pdf-find-panel");
 function anchorOf(s){
@@ -157,44 +186,71 @@ function updateReader(){
    slot.note.hidden=false;slot.note.textContent="Halaman "+k;s.loaded.delete(k);
   }
  }
- if(renderBusy)return;
- const order=[];for(let i=n;i<=high;i++)order.push(i);for(let i=n-1;i>=low;i--)order.push(i);
- const k=order.find(i=>s.slots[i-1].state==="idle");if(!k)return;
- const slot=s.slots[k-1],img=el("img");renderBusy=true;slot.state="loading";
- slot.note.hidden=false;slot.note.textContent="Memuat halaman "+k+"...";
+ // Prefer visible pages; cancel obsolete work on long jumps.
+ const {urgent,order}=readerPagePlan(n,last,low,high),wanted=new Set(order);
+ for(const [k,job] of [...s.inflight])if(!wanted.has(k))job.cancel();
+ if(urgent.some(k=>s.slots[k-1].state==="idle")&&s.inflight.size>=s.parallel){
+  const urgentSet=new Set(urgent);
+  const speculative=[...s.inflight].reverse().find(([k])=>!urgentSet.has(k));
+  if(speculative)speculative[1].cancel();
+ }
+ for(const k of order){
+  if(s.inflight.size>=s.parallel)break;
+  if(s.slots[k-1].state==="idle")startReaderPage(s,k);
+ }
+}
+function startReaderPage(s,k){
+ const slot=s.slots[k-1],img=el("img"),controller=new AbortController();
+ slot.state="loading";slot.note.hidden=false;slot.note.textContent="Memuat halaman "+k+"...";
  img.alt=s.doc.title+" — halaman "+k;img.draggable=false;img.decoding="async";img.hidden=true;
  slot.paper.append(img);
- let settled=false,deadline,objectURL,errorMessage="";
- const finish=ok=>{
+ let settled=false,deadline,objectURL,blob,fresh=false,errorMessage="";
+ const finish=(ok,cancelled=false)=>{
   if(settled)return;settled=true;clearTimeout(deadline);
   img.onload=null;img.onerror=null;if(objectURL)URL.revokeObjectURL(objectURL);
-  renderBusy=false;
-  if(reader!==s){img.remove();queueReader();return;}
-  if(ok&&img.naturalWidth>0&&img.naturalHeight>0){
+  s.inflight.delete(k);
+  if(reader!==s||s.disposed){img.remove();return;}
+  if(cancelled){img.remove();slot.state="idle";slot.note.hidden=false;slot.note.textContent="Halaman "+k;}
+  else if(ok&&img.naturalWidth>0&&img.naturalHeight>0){
+   if(fresh&&blob&&canCacheReader(s))s.cache.put(k,blob);
    const a=anchorOf(s);
    slot.node.style.setProperty("--page-ratio",img.naturalWidth/img.naturalHeight);
    slot.paper.style.aspectRatio=img.naturalWidth+" / "+img.naturalHeight;
    img.hidden=false;slot.note.hidden=true;slot.image=img;slot.state="loaded";s.loaded.add(k);
    restoreAnchor(a);paintMarks(s,k);if(s.focusPending&&s.hits[s.hit]?.page===k)focusMark(s);
   }else{
+   s.cache.drop(k);
    img.remove();slot.state="error";slot.note.textContent=errorMessage||("Halaman "+k+" gagal dimuat.");
    const retry=el("button","Coba lagi","secondary");retry.type="button";
-   retry.onclick=()=>{slot.state="idle";slot.note.textContent="Halaman "+k;queueReader();};
+   retry.onclick=()=>{if(reader!==s||s.disposed)return;slot.state="idle";slot.note.textContent="Halaman "+k;queueReader();};
    slot.note.append(" ",retry);
   }
   queueReader();
  };
+ const cancel=()=>{controller.abort();finish(false,true);};
+ s.inflight.set(k,{cancel});
  img.onload=()=>finish(true);img.onerror=()=>finish(false);
- const controller=new AbortController();s.pageAbort=controller;
  deadline=setTimeout(()=>{controller.abort();finish(false);},100000);
  (async()=>{
   await allowDocument(s);
-  let r=await protectedFetch(s.doc.url+"/"+k,{cache:"no-store",signal:controller.signal});
-  if(r.status===403){await allowDocument(s,true);r=await protectedFetch(s.doc.url+"/"+k,{cache:"no-store",signal:controller.signal});}
-  if(!r.ok){const delay=Number(r.headers.get("Retry-After")||0);throw Error(r.status===429?"Batas baca sementara. Coba lagi dalam "+Math.max(1,Math.ceil(delay/60))+" menit.":"Server sedang memuat manual. Coba lagi.");}
-  const blob=await r.blob();if(settled||reader!==s){finish(false);return;}
+  if(settled||reader!==s||s.disposed)return;
+  const cached=canCacheReader(s)?s.cache.get(k):null;
+  if(cached)blob=cached;
+  else{
+   let r=await protectedFetch(s.doc.url+"/"+k,{cache:"no-store",signal:controller.signal});
+   if(settled||reader!==s||s.disposed)return;
+   if(r.status===403){disableReaderCache(s);await allowDocument(s,true);if(settled||reader!==s||s.disposed)return;r=await protectedFetch(s.doc.url+"/"+k,{cache:"no-store",signal:controller.signal});}
+   if(!r.ok){if(r.status===401||r.status===403)disableReaderCache(s);const delay=Number(r.headers.get("Retry-After")||0);throw Error(r.status===429?"Batas baca sementara. Coba lagi dalam "+Math.max(1,Math.ceil(delay/60))+" menit.":"Server sedang memuat manual. Coba lagi.");}
+   blob=await r.blob();fresh=true;
+  }
+  if(settled||reader!==s||s.disposed)return;
   objectURL=URL.createObjectURL(blob);img.src=objectURL;
- })().catch(e=>{errorMessage=e.message;finish(false);if(e.reason==="member_required"&&reader===s){dialog.close();showMember(s.doc);}});
+ })().catch(e=>{
+  if(settled||reader!==s||s.disposed)return;
+  if(e.status===401||e.status===403||e.reason==="member_required")disableReaderCache(s);
+  errorMessage=e.message;finish(false);
+  if(e.reason==="member_required"&&reader===s){dialog.close();showMember(s.doc);}
+ });
 }
 content.addEventListener("scroll",queueReader,{passive:true});
 const readerResize=new ResizeObserver(()=>{const s=reader;if(s)fitReader(s,s.anchor);});
@@ -227,8 +283,10 @@ function openReader(x,grantUntil){
 
  if(/^[a-f0-9]{64}$/.test(x.id)){event("manual/"+x.id);recent=[x.id,...recent.filter(id=>id!==x.id)].slice(0,100);saveLocal("mtk-recent-v1",recent);}
  $("pdf-consult").href=wa("Halo Multitek, saya sedang membaca "+x.title+" ("+x.brand+" "+x.model+"). Mohon bantuan teknis. Sumber: Mechanic Hub");$("pdf-share").textContent="Bagikan";
- const s={doc:x,grantUntil,page:1,zoom:100,fit:matchMedia("(max-width: 700px)").matches?"width":"page",slots:[],loaded:new Set(),hits:[],hit:-1,seq:0,anchor:null,markQuery:"",markCache:new Map(),markIndex:0,markSeq:0,markAbort:null,focusPending:false};
- if(reader&&reader.abort)reader.abort.abort();if(reader&&reader.pageAbort)reader.pageAbort.abort();if(reader&&reader.markAbort)reader.markAbort.abort();
+ const mobile=matchMedia("(max-width: 700px)").matches||((navigator.deviceMemory||8)<=4);
+ const publicCache=x.restricted===false&&!memberName;
+ const s={doc:x,grantUntil,page:1,zoom:100,fit:matchMedia("(max-width: 700px)").matches?"width":"page",slots:[],loaded:new Set(),hits:[],hit:-1,seq:0,anchor:null,markQuery:"",markCache:new Map(),markIndex:0,markSeq:0,markAbort:null,focusPending:false,inflight:new Map(),parallel:publicCache?2:1,cache:readerBlobCache((mobile?64:192)*1024*1024,mobile?96:160),disposed:false};
+ disposeReader(reader);
  reader=s;dialog.classList.remove("reader-focus");$("pdf-focus-exit").hidden=true;$("pdf-focus").setAttribute("aria-pressed","false");content.replaceChildren();
  $("pdf-zoom").textContent="100%";$("pdf-title").textContent=x.title;
  $("pdf-page").max=x.pages;$("pdf-total").textContent="/ "+x.pages;
@@ -250,7 +308,8 @@ function changeZoom(delta){
 $("pdf-minus").onclick=()=>changeZoom(-25);$("pdf-plus").onclick=()=>changeZoom(25);
 $("pdf-close").addEventListener("click",()=>$("pdf-dialog").close());
 $("pdf-share").onclick=async()=>{if(!reader)return;const url=location.origin+"/manual/"+reader.doc.id;try{if(navigator.share){await navigator.share({title:reader.doc.title,url});event("share");}else if(navigator.clipboard){await navigator.clipboard.writeText(url);event("share");$("pdf-share").textContent="Link disalin";}else prompt("Salin link manual:",url);}catch(e){if(e.name!=="AbortError")prompt("Salin link manual:",url);}};
-$("pdf-dialog").addEventListener("close",()=>{if(reader&&reader.abort)reader.abort.abort();if(reader&&reader.pageAbort)reader.pageAbort.abort();if(reader&&reader.markAbort)reader.markAbort.abort();reader=null;content.replaceChildren();nextCover();});
+$("pdf-dialog").addEventListener("close",()=>{if(dialog.open)return;const old=reader;reader=null;disposeReader(old);content.replaceChildren();nextCover();});
+window.addEventListener("pagehide",()=>{if(reader){disableReaderCache(reader);for(const job of [...reader.inflight.values()])job.cancel();}});
 function paintMarks(s,page){
  const slot=s.slots[page-1],data=s.markCache.get(page);
  if(!slot)return false;slot.marks?.remove();slot.marks=null;
