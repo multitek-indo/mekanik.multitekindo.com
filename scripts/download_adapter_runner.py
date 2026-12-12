@@ -149,14 +149,19 @@ def main():
             try:
                 page.goto(seed,wait_until="domcontentloaded",timeout=60000)
                 page.wait_for_timeout(4000)
-                for link in page.locator("a[href]").evaluate_all("(els)=>els.slice(0,200).map(e=>e.href)"):
-                    if isinstance(link,str) and urlsplit(link).hostname==host:
-                        # Ask the gateway to record the PDF URL, not the browser.
-                        if urlsplit(link).path.lower().endswith(".pdf"):
-                            try:exchange(sock,link)
-                            except Exception:pass
-                # Output is advisory. Root broker independently validates every URL.
-                (out/"rendered.html").write_text(page.content()[:5_000_000])
+                # Reuse upstream Parsel (already a Scrapy dependency) to extract
+                # structured document metadata from the rendered DOM.
+                # Do not fetch PDF candidates again in the browser.
+                from parsel import Selector
+                html=page.content()[:5_000_000]
+                (out/"rendered.html").write_text(html)
+                structured=[]
+                total=0
+                for value in Selector(text=html).css('script[type="application/ld+json"]::text').getall()[:10]:
+                    if len(value)>200000 or total+len(value)>500000:continue
+                    try:structured.append(json.loads(value));total+=len(value)
+                    except (ValueError,RecursionError):continue
+                (out/"structured.json").write_text(json.dumps(structured,ensure_ascii=False))
             finally:browser.close()
         return
     result=subprocess.run(cmd,env=env,stdin=subprocess.DEVNULL,timeout=1500 if a.tool=="aria2" else 180)
