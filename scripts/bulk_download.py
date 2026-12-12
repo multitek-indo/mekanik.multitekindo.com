@@ -185,10 +185,71 @@ def request(data):
         raise ValueError("Invalid job action")
     return {"action":action,"id":data["id"]}
 
+def inferred_diagnosis(j):
+    """Read-only explanation of recorded evidence, never a new network test.
+    Inferred diagnoses cannot grant resume permission."""
+    if j.get("diagnosis"):return j["diagnosis"]
+    status=j.get("status")
+    if status not in {"paused","complete_with_errors","no_pdf","limit","retry"}:return None
+    error=str(j.get("error",""))
+    last=j.get("last_item") or {}
+    adapters=j.get("adapter_results",[])
+    reasons=[error,str(last.get("reason",""))]+[str(a.get("detail","")) for a in adapters[-16:]]
+    combined=" ".join(reasons)
+    codes=sorted(set(re.findall(r"\bcurl\s+(\d+)\b",combined)))
+    def row(code,phase,cause,action):
+        return {"code":code,"host":j.get("host",""),"phase":phase,"cause":cause,"action":action,
+                "recheck":False,"source":"recorded_evidence"}
+    if status=="paused" and j.get("blocked"):
+        if "robots.txt" in error or "Crawl delay" in error:
+            return row("ROBOTS_POLICY","Policy","Recorded crawling restriction","Respect robots.txt; seek vendor permission or an independently authorized source.")
+        if "Non-public DNS" in error:
+            return row("DNS_SCOPE","Policy","Recorded non-public DNS address","Check hostname and public DNS; do not access private addresses.")
+        if re.search(r"HTTP (401|403|407|429|451)\b",error):
+            return row("ACCESS_POLICY","Policy","Recorded HTTP access/rate restriction","Respect access restrictions; contact vendor or use an authorized source.")
+        if re.search(r"redirect|login|account",error,re.I):
+            return row("REDIRECT_SCOPE","Policy","Recorded redirect/login restriction","Review the intended public URL and scope; do not bypass login.")
+        return row("POLICY_HOLD","Policy","Job blocked by existing policy","Inspect recorded error; do not bypass policy.")
+    if codes and set(codes)<= {"51","60","77","82","83","90","91"} and not j.get("pages") and not j.get("files"):
+        return row("TLS_VERIFY","HTTPS history","Recorded certificate/CA verification errors (curl "+", ".join(codes)+")","Check clock, CA bundle, hostname and certificate chain. No TLS bypass; create one new authorized job after correction.")
+    if j.get("review",0)>0 and status in TERMINAL:
+        return row("PDF_REVIEW","Recovery history","PDF review recorded by this job; current recovery status may differ","Check current Recovery Center records; audit and approve eligible candidates, not repeated downloads.")
+    if status=="limit":
+        return row("DISCOVERY_LIMIT","Discovery","Recorded bounded discovery limit","Inspect report, narrow the authorized catalog scope; Deep remains bounded.")
+    if codes and set(codes)&{"5","6","7","28","35","52","55","56"}:
+        return row("NETWORK_HISTORY","HTTPS history","Recorded transport errors (curl "+", ".join(codes)+")"+("; HTTP errors also recorded" if re.search(r"HTTP [45]\d\d",combined) else ""),"Check connectivity and origin response; no proof of missing PDFs. Use one authorized job after correction.")
+    if status=="paused":return row("OPERATOR_PAUSE","Queue","Job paused without a recorded block","Use ordinary Resume if appropriate.")
+    if status=="no_pdf" or (status=="complete_with_errors" and not j.get("files")):
+        return row("NO_VERIFIED_DISCOVERY","Discovery","No PDF recorded in this bounded job","Review report and actual vendor download/catalog links. No claim that vendor has no PDFs.")
+    return row("ITEM_ERRORS","Execution","Recorded item failures or skips","Review job report and recovery records before repeating.")
+
+def public_job(j,keys):
+    result={**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[])),
+            "can_resume":j.get("status")=="paused" and (not j.get("blocked") or legacy_resume(j) or diagnostic_resume(j))}
+    d=inferred_diagnosis(j)
+    if d:result["diagnosis"]=d
+    return result
+
+def record_source_candidates(j,parser):
+    """Only record actually observed external links; never follow or authorize them."""
+    rows=j.setdefault("source_candidates",[])
+    for value,kind,*_ in parser.links:
+        if len(rows)>=8:break
+        try:
+            u=urlsplit(value)
+            if u.hostname==j["host"] or u.query or u.fragment or auth_target(value):continue
+            if kind!="direct" and not re.search(r"manual|download|catalog|support|document|resource|parts",unquote(u.path),re.I):continue
+            value=url(value)
+            try:item_url(value,j["host"],kind)
+            except ValueError:pass
+            else:continue
+            if not any(x["url"]==value for x in rows):
+                rows.append({"url":value,"kind":kind,"observed_on":parser.base,"validation":"unverified_external_link"})
+        except (ValueError,TypeError):continue
+
 def public(state):
-    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated","adapter_deferred","diagnosis")
-    return [{**{k:j[k] for k in keys if k in j},"remaining":len(j.get("queue",[])),"can_resume":j.get("status")=="paused" and (not j.get("blocked") or legacy_resume(j) or diagnostic_resume(j))}
-            for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated","adapter_deferred","diagnosis","source_candidates")
+    return [public_job(j,keys) for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
 def enqueue(j,value,kind,depth,name="",model=""):
     try:value=item_url(value,j["host"],kind)
@@ -410,6 +471,7 @@ def discover(j,item,source,ctype,robot,elapsed=0):
         html=source.read_text(errors="replace")
         parser=Links(value);parser.feed(html)
         intel.observe(j,parser,html,elapsed)
+        record_source_candidates(j,parser)
         model=unquote(Path(urlsplit(value).path.rstrip("/")).name or "CATALOG")
         for link,k,name in sorted(parser.links,key=lambda x:{"direct":0,"sitemap":1,"page":2}[x[1]]):
             enqueue(j,link,k,item["depth"]+1,name,model)
