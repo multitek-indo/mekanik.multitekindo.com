@@ -62,10 +62,12 @@ def trusted(path,directory=False):
     st=path.lstat()
     require((stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)) and st.st_uid==0 and not st.st_mode&0o022,"Unsafe root path: "+str(path))
 
-def changed_modules(paths):
+def changed_modules(paths,allow_recovery_worker=False):
     modules=[]
     for path in paths:
-        if path.startswith("scripts/") and path.removeprefix("scripts/") in UPDATABLE:
+        if path=="scripts/document_pipeline.py" and allow_recovery_worker:
+            modules.append("document_pipeline.py")
+        elif path.startswith("scripts/") and path.removeprefix("scripts/") in UPDATABLE:
             modules.append(path.removeprefix("scripts/"))
         elif path in {"README.md","CHANGELOG.md","TESTING.md","admin/index.html","deploy/deploy-manager.py"} or path.startswith("docs/") and path.endswith(".md") or path.startswith("tests/") and path.endswith((".py",".js")):
             continue
@@ -76,7 +78,7 @@ def verify_commit(rev):
     require(SHA.fullmatch(rev),"Expected full commit SHA")
     require(gtext("rev-parse",rev+"^{commit}")==rev,"Commit mismatch")
 
-def preflight(old,tested,target):
+def preflight(old,tested,target,allow_recovery_worker=False):
     require(os.geteuid()==0,"Run as root")
     run("mountpoint","-q",MOUNT)
     trusted(LIB,True)
@@ -92,7 +94,7 @@ def preflight(old,tested,target):
     require(git("merge-base","--is-ancestor",target,"origin/main",check=False).returncode==0,"Target not in origin/main")
     require(git("diff","--quiet",tested,target,check=False).returncode==0,"Target differs from tested tree")
     paths=git("diff","--name-only","-z","--no-renames",old,target).stdout.decode("utf-8").split("\0")
-    modules=changed_modules([p for p in paths if p])
+    modules=changed_modules([p for p in paths if p],allow_recovery_worker)
     require(bool(blob(target,"admin/index.html")),"Missing target Admin UI")
     for name in MODULES:
         path=LIB/name
@@ -165,8 +167,8 @@ def restore_code(old,target,modules,folder):
     ctl("start",ADMIN);check_health()
     say("CODE ROLLBACK VERIFIED; live state not restored")
 
-def deploy(old,tested,target,apply=False,timeout=2700):
-    modules=preflight(old,tested,target)
+def deploy(old,tested,target,apply=False,timeout=2700,allow_recovery_worker=False):
+    modules=preflight(old,tested,target,allow_recovery_worker)
     data={n:blob(target,"scripts/"+n) for n in modules}
     for n,raw in data.items():compile(raw,n,"exec")
     say("PLAN: "+old+" -> "+target)
@@ -217,6 +219,7 @@ def main():
     p.add_argument("--tested",required=True)
     p.add_argument("--target",required=True)
     p.add_argument("--apply",action="store_true")
+    p.add_argument("--allow-recovery-worker",action="store_true",help="Explicitly authorize reviewed document_pipeline.py update")
     p.add_argument("--drain-seconds",type=int,default=2700)
     a=p.parse_args()
     require(os.geteuid()==0,"Run as root")
@@ -229,7 +232,7 @@ def main():
         st=os.fstat(lock.fileno())
         require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022,"Unsafe deployment lock")
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        deploy(a.old,a.tested,a.target,a.apply,a.drain_seconds)
+        deploy(a.old,a.tested,a.target,a.apply,a.drain_seconds,a.allow_recovery_worker)
 
 if __name__=="__main__":
     try:main()
