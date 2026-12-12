@@ -49,6 +49,14 @@ put() {
 put scripts/document_pipeline.py "$LIB/document_pipeline.py" 0644
 put scripts/document_health.py "$LIB/document_health.py" 0644
 put scripts/bulk_download.py "$LIB/bulk_download.py" 0644
+put scripts/download_intelligence.py "$LIB/download_intelligence.py" 0644
+# Read-only per-job reports; root creates and replaces files atomically.
+test ! -L "$CONTROL/bulk-reports"
+install -d -o root -g mekanik -m 0750 "$CONTROL/bulk-reports"
+setfacl -b -k "$CONTROL/bulk-reports"
+if [ ! -e /etc/multitek-download-profiles.json ]; then
+ put deploy/download-profiles.example.json /etc/multitek-download-profiles.json 0644
+fi
 put scripts/download_adapters.py "$LIB/download_adapters.py" 0644
 put scripts/download_range.py "$LIB/download_range.py" 0644
 put scripts/download_adapter_runner.py "$LIB/download_adapter_runner.py" 0644
