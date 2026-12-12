@@ -69,12 +69,12 @@ def prepare(p,j):
 def observe(j,parser,html,elapsed):
     if j.get("engine")!=VERSION:return
     a=j["analysis"]
-    if a["status"]=="pending" or a["status"]=="legacy_queue":
+    if a["status"] in ("pending","legacy_queue") or a.get("kind")=="sitemap":
         links=parser.links
         direct=sum(kind=="direct" for _,kind,*_ in links)
         scripts=len(re.findall(r"<script\b",html,re.I))
         dynamic=bool(re.search(r"\b(fetch\s*\(|XMLHttpRequest|axios\b|__NEXT_DATA__|ng-app|data-reactroot|createElement\s*\()",html,re.I) or (scripts and not direct and re.search(r"<tbody\b[^>]*>\s*</tbody>",html,re.I)))
-        a.update(status="observed",seconds=round(elapsed,3),pdf_links=direct,html_links=len(links),scripts=scripts,dynamic_hint=dynamic,
+        a.update(status="observed",kind="html",seconds=round(elapsed,3),pdf_links=direct,html_links=len(links),scripts=scripts,dynamic_hint=dynamic,
                  evidence=["PDF links: "+str(direct),"HTML links: "+str(len(links)),"Script tags: "+str(scripts),"Dynamic markers: "+str(dynamic)],
                  primary="cURL" if direct else "Playwright" if dynamic else "HTML / sitemap")
 
@@ -98,7 +98,7 @@ def early(p,j):
     a=j["analysis"]
     # Prefer early JS probe on positive evidence; otherwise sample at most
     # two ordinary pages before trying the highest ranked discovery adapter.
-    if a.get("status")!="observed":return False
+    if a.get("status")!="observed" or a.get("kind")!="html":return False
     if not a.get("dynamic_hint") and j["pages"]<2:return False
     pick(p,j)
     j["early_probe_done"]=True
