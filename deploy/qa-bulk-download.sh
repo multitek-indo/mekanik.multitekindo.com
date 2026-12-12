@@ -31,7 +31,7 @@ runuser -u mekanik -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$QA" python
 tail -12 "$LOG/python.log"
 
 echo "========== ROOT-OWNED SMOKE CODE =========="
-for F in document_pipeline.py document_health.py bulk_download.py download_adapters.py download_adapter_runner.py download_range.py download_intelligence.py; do
+for F in document_pipeline.py document_health.py bulk_download.py download_adapters.py download_adapter_runner.py download_range.py download_intelligence.py document_pipeline_admin.py; do
     runuser -u mekanik -- git -C "$APP" show "$REV:scripts/$F" > "$SMOKE/$F"
 done
 for F in smoke_document_pipeline.py smoke_download_adapters.py; do
@@ -58,6 +58,7 @@ grep -Fxq 'CROSS-MOUNT EXDEV REPRODUCED: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'BULK JOB / DISCOVERY / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'TYPICAL QUERY / CDN ROBOTS / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'LOGIN REDIRECT ISOLATION / PUBLIC REDIRECT / PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
+grep -Fxq 'V6 EARLY TOOL SELECTION / BATCH / REPORT / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'ISOLATED SYSTEMD SMOKE: PASS' "$LOG/pipeline-smoke.log"
 
 echo "========== REAL EXTERNAL TOOL SMOKE =========="
@@ -66,4 +67,4 @@ grep -Fxq 'ALL EXTERNAL DOWNLOAD ADAPTERS: SMOKE PASS' "$LOG/adapters-smoke.log"
 
 echo "COMMIT: $REV"
 echo "LOG: $LOG"
-echo "BULK DOWNLOAD CENTER REV.5: ALL QA PASS"
+echo "INTELLIGENT DOWNLOAD ENGINE V6: ALL QA PASS"
