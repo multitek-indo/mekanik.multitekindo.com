@@ -1,24 +1,22 @@
-# Multitek Mechanic Hub — acuan operasional V6.2
+# Multitek Mechanic Hub — acuan operasional v6.6.2
 
-> **Update operasional 12 Desember 2026:** runtime terakhir terverifikasi V6.3 (`b9ee3f3`); V6.4 (`2723ed1`) telah lulus 178 regression tests dan 5 adapter smoke tests, tetapi deployment belum terkonfirmasi. [Deployment Manager](DEPLOYMENT-MANAGER.md) disiapkan untuk update terkontrol, QA manager masih pending. Baseline V6.2 di bawah adalah referensi instalasi/migrasi kumulatif, bukan bukti runtime terbaru.
-Tanggal baseline: 12 Desember 2026. **Mulai dari halaman ini**, bukan dari commit pengembangan lama.
+**Acuan rilis: v6.6.2 (V6.6B), 13 Desember 2026.** Runtime V6.6B telah diterapkan pada commit `71bb3357069b7c3aa09e8233e774694e499868a3` (PR #26). Sinkronisasi v6.6.2 hanya label UI, metadata package dan dokumentasi; tidak ada perubahan logika, konfigurasi, schema atau worker. Verifikasi commit deploy dan tag rilis sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host.
 
 | Kebutuhan | Dokumen aktif |
 |---|---|
-| Install baru / rebuild host | [INSTALL-CURRENT.md](INSTALL-CURRENT.md) |
-| Migrasi / disaster recovery | [MIGRATION-CURRENT.md](MIGRATION-CURRENT.md) |
+| Versi, QA, deployment dan rollback | [RELEASE-V6.6.2.md](RELEASE-V6.6.2.md) |
+| Install baru / rebuild host (perlu QA target) | [INSTALL-CURRENT.md](INSTALL-CURRENT.md) |
+| Migrasi / disaster recovery (perlu QA target) | [MIGRATION-CURRENT.md](MIGRATION-CURRENT.md) |
 | Operasional / maintenance / troubleshooting | [OPERATIONS-CURRENT.md](OPERATIONS-CURRENT.md) |
-| Versi, bukti QA, release dan rollback | [RELEASE-2026-12-12.md](RELEASE-2026-12-12.md) |
+| Reader | [READER-V66.md](READER-V66.md), [READER-V66B.md](READER-V66B.md) |
 | Detail Auto Index | [AUTO-INDEX.md](AUTO-INDEX.md) |
-| Detail downloader & recovery | [BULK-DOWNLOAD.md](BULK-DOWNLOAD.md), baca bagian V6.1 dan V6.2 |
+| Detail downloader & recovery | [BULK-DOWNLOAD.md](BULK-DOWNLOAD.md) (historical feature notes) |
 
 ## Versi yang berlaku
-- Runtime produksi yang diverifikasi: `c87f94076bf759fd5d011a3d83da79c28299a6fb` (PR #19).
-- Portal package.json masih 1.1.0. Bulk engine internal 6; discovery/recovery V6.1; Admin Recovery Center V6.2. Label yang berbeda ini bukan downgrade.
-- Nama release operasional yang ditetapkan: `v2026.12.12-v6.2` (calendar-versioned bundle, bukan perubahan SemVer runtime). Tag harus dibuat setelah tree diperiksa.
-- 55 Node + 115 Python tests PASS, cross-mount ingestion/recovery dan lima external adapters PASS, commit QA 40c03f72b73429b565c539fb0a2a6c68e8651b11; merge identik.
-- Deployment production V6.2 12 Des 2026: HTTP 200, six service/timers active, no worker restart. HOHSING: 66 imported, 13 equivalent candidates, 12 RETRY_BULK pada snapshot 05:10 server time. GC6930A 68/68 render matched dalam audit offline, belum bukti publikasi final. ZOJE hanya request queued pada screenshot terakhir.
-- V6.3 autonomous audit/publication policy **belum diimplementasikan**. Fresh install/migration end-to-end di VPS lain belum diverifikasi.
+- V6.6B / v6.6.2 adalah versi produk; nomor internal modul atau schema lama bukan target deployment.
+- Runtime yang telah diuji dan diterapkan: `71bb3357069b7c3aa09e8233e774694e499868a3`; 69/69 Node tests, smoke reader lokal 1/1. V6.5 sebelumnya lulus 192 tests dan lima adapter smoke tests.
+- Release alignment tidak mengubah runtime logic. Gunakan SHA/tag rilis yang telah diverifikasi, bukan commit historis.
+- Fresh install/migration end-to-end di VPS lain belum diverifikasi. Kebijakan automatic archive audit tetap mengikuti konfigurasi host.
 
 ## Arsitektur dan lokasi tetap
 Browser HTTPS -> Cloudflare Tunnel -> Node loopback 8080 -> SQLite FTS5 + PNG reader. Admin Access + Basic -> Python loopback 8081 -> request spool -> root-owned document pipeline (single writer, lock) -> nonroot PDF/network worker -> MANUAL BOOK -> scanner -> incremental OCR/index/policy -> publication. External crawlers memakai private network namespace/relay, bukan koneksi bebas. Tidak ada raw public PDF route.

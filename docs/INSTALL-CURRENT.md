@@ -1,4 +1,7 @@
-# Instalasi baru — operational baseline V6.2
+# Instalasi baru — operational baseline v6.6.2
+
+> **Acuan rilis: v6.6.2 (V6.6B), 13 Desember 2026.** Runtime V6.6B telah diterapkan pada commit `71bb3357069b7c3aa09e8233e774694e499868a3` (PR #26). Sinkronisasi v6.6.2 hanya label UI, metadata package dan dokumentasi; tidak ada perubahan logika, konfigurasi, schema atau worker. Verifikasi commit deploy dan tag rilis sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host. Bagian prosedur lama bersifat kumulatif/historis dan wajib direview terhadap target sebelum digunakan; jangan jalankan ulang pada produksi yang sudah berjalan.
+
 Baca [START-HERE](START-HERE.md). Ini urutan instalasi **kumulatif**, bukan mengulang upgrade rev.1 sampai V6.2. Untuk migrasi jangan ikuti fresh inventory atau password bootstrap; lihat [MIGRATION-CURRENT](MIGRATION-CURRENT.md). Fresh install belum diuji end-to-end pada host kosong.
 
 ## 1. Host dan mount
@@ -9,15 +12,15 @@ Root hanya untuk OS dan pemasangan root-owned file. Git dijalankan sebagai mekan
 ~~~bash
 APP=/home/mekanik/mekanik.multitekindo.com
 MOUNT=/home/office.multititekindo.com
-REV=c87f94076bf759fd5d011a3d83da79c28299a6fb
+REV="${MTK_RELEASE_SHA:?Set exact reviewed release commit from release notes}"
 mountpoint -q "$MOUNT" || exit 1
 test ! -e "$APP" || exit 1
 runuser -u mekanik -- git clone https://github.com/multitek-indo/mekanik.multitekindo.com.git "$APP"
 runuser -u mekanik -- git -C "$APP" switch --detach "$REV"
-runuser -u mekanik -- git -C "$APP" switch -c deployment-v62
+runuser -u mekanik -- git -C "$APP" switch -c deployment-reviewed
 test "$(runuser -u mekanik -- git -C "$APP" rev-parse HEAD)" = "$REV"
 ~~~
-Pin ini adalah tree runtime yang sudah lulus QA. Bila release tag telah dibuat, gunakan target tag yang tercatat pada release notes dan verifikasi runtime diff (dokumentasi-only). Jangan gunakan branch feature. Jangan git pull tanpa pemeriksaan commit.
+MTK_RELEASE_SHA harus diisi SHA lengkap yang telah direview dan diverifikasi terhadap release notes; jangan menggunakan SHA lama atau menebak tag. Fresh install memerlukan QA lengkap pada target. Jangan gunakan branch feature. Jangan git pull tanpa pemeriksaan commit.
 
 ## 3. Konfigurasi aplikasi, initial index dan access
 Gunakan bagian 4–6 [VPS-INSTALL](VPS-INSTALL.md) untuk env hub/admin, template unit hub, unit scan/incremental/backup/admin, cache/analytics, inisialisasi DB/manifest, initial full OCR, initial approval dan publikasi manual **sebelum mengaktifkan auto-index**, serta uji local HTTP/Basic dan Cloudflare Access. Jangan aktifkan timer pada akhir langkah lama hingga langkah 6 di bawah. Jangan expose port 8080/8081. Review ACL (mekanik hanya baca manual; database/cache writable). Jangan menyalin credential dari Git. Tidak ada source hub unit aktual di repo; template harus dicek untuk Node binary dan drop-in target. Jika jobs/donation diperlukan, siapkan [JOBS-DONATION](JOBS-DONATION.md) job DB dan drop-in sebelum final start. Jangan langsung expose hostname sampai policy/access lulus.
@@ -28,7 +31,7 @@ Helper root admin_copy_recovery.py dan config_recovery.py mempunyai blob SHA yan
 ~~~bash
 # root; setelah langkah 2–3, ulangi deklarasi bila shell baru
 APP=/home/mekanik/mekanik.multitekindo.com
-REV=c87f94076bf759fd5d011a3d83da79c28299a6fb
+REV="${MTK_RELEASE_SHA:?Set exact reviewed release commit from release notes}"
 (
 set -Eeuo pipefail
 umask 077
@@ -60,7 +63,7 @@ Installer needs mount, live baseline, lock files .incremental.lock and .bulk-ind
 set -Eeuo pipefail
 umask 077
 APP=/home/mekanik/mekanik.multitekindo.com
-REV=c87f94076bf759fd5d011a3d83da79c28299a6fb
+REV="${MTK_RELEASE_SHA:?Set exact reviewed release commit from release notes}"
 DB=/home/office.multititekindo.com/mechanic-hub-data/database
 mountpoint -q /home/office.multititekindo.com
 test -f "$DB/manuals.sqlite"
