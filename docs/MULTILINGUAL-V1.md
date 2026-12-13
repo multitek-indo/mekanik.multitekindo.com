@@ -11,3 +11,5 @@ Seven locales: id, en, zh-Hans (Simplified Chinese), ja, th, fil (Filipino), vi.
 
 ## QA before merge
 Run node --check on modified JS, npm test, npm run test:index. In staging, verify each locale, small screens, original PDF, code searches, ACL and rate limit, translated query highlight, unsupported browser fallback and locale persistence. Complete catalog and browser translation compatibility before claiming all seven languages fully supported. No production deploy or database migration in this branch.
+
+Integrated with main V6.6.2 (5796edd32ca447daad2a9090c7e880fb78e6afb4); version metadata retained.

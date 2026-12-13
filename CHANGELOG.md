@@ -1,5 +1,11 @@
 # Changelog
 
+## [6.6.2] — V6.6B / 2026-12-13
+- V6.6A: public reader memory-only bounded blob cache, viewport priority and request cancellation (PR #25).
+- V6.6B: scroll settling, bounded Retry-After retry and session page budget; network and access protections retained (PR #26). Host Node suite 69/69 PASS; production deployment verified by owner. Owner reports improved reading; residual rate limiting is possible.
+- Version alignment only: public footer, admin header, package metadata and current documentation use v6.6.2. No runtime logic or configuration changes in the alignment commit.
+- [Release notes](docs/RELEASE-V6.6.2.md). Earlier entries are historical, not deployment targets.
+
 ## Operational baseline V6.2 — 2026-12-12
 - Production runtime c87f94076bf759fd5d011a3d83da79c28299a6fb (PR #19); QA 55 Node + 115 Python and five external adapter smoke PASS, deployment HTTP 200 and all Multitek services/timers active.
 - Consolidated current installation, migration (including pipeline vault/control/config), maintenance, troubleshooting, queue semantics and release notes. Start at [docs/START-HERE.md](docs/START-HERE.md).

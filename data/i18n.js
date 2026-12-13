@@ -1648,13 +1648,13 @@ globalThis.MTK_TRANSLATIONS = {
     "fil": "µF",
     "vi": "µF"
   },
-  "© Multitek Indonesia · v1.1.0": {
-    "en": "© Multitek Indonesia · v1.1.0",
-    "zh-Hans": "© Multitek Indonesia · v1.1.0",
-    "ja": "© Multitek Indonesia · v1.1.0",
-    "th": "© Multitek Indonesia · v1.1.0",
-    "fil": "© Multitek Indonesia · v1.1.0",
-    "vi": "© Multitek Indonesia · v1.1.0"
+  "© Multitek Indonesia · v6.6.2": {
+    "en": "© Multitek Indonesia · v6.6.2",
+    "zh-Hans": "© Multitek Indonesia · v6.6.2",
+    "ja": "© Multitek Indonesia · v6.6.2",
+    "th": "© Multitek Indonesia · v6.6.2",
+    "fil": "© Multitek Indonesia · v6.6.2",
+    "vi": "© Multitek Indonesia · v6.6.2"
   },
   "Multitek Mechanic Hub ·": {
     "en": "Multitek Mechanic Hub ·",
