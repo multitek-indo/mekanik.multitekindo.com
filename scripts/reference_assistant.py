@@ -34,7 +34,7 @@ def plan(question,mode):
         return mode,q
     phrases=sorted({p for group in searcher.GROUPS for p in group},key=lambda x:(-len(x),x))
     for phrase in phrases:
-        if re.search(r"(?<!\w)"+re.escape(phrase)+r"(?!\w)",q) and phrase not in ("parameter","parameters","setting","function setting"):
+        if (phrase in q if re.search(r"[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]",phrase) else re.search(r"(?<!\w)"+re.escape(phrase)+r"(?!\w)",q)) and phrase not in ("parameter","parameters","setting","function setting"):
             return mode,phrase
     terms=[t for t in re.findall(r"[^\W_]+",q) if t not in STOP and not t.isdigit()][:6]
     if not terms:

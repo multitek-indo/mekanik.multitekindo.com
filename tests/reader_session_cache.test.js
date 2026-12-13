@@ -12,7 +12,7 @@ function harness({restricted=false,member="",fetcher}={}){
  const slots=Array.from({length:120},(_,i)=>({node:{offsetTop:i*100,offsetHeight:100,style:{setProperty(){}}},paper:element("div"),note:element("div"),state:"idle",image:null}));
  const state={doc:{restricted,title:"Fixture",url:"api/page/fixture",pages:120},slots,loaded:new Set(),inflight:new Map(),markCache:new Map(),parallel:2,disposed:false,hits:[],hit:-1};
  const content={get scrollTop(){return (scrollPage-1)*100;},clientHeight:95};
- const env={state,member,content,URL:fakeURL,AbortController,el:element,
+ const env={state,member,content,URL:fakeURL,AbortController,el:element,MTKI:{t:s=>s},
   Date:{now:()=>clock,parse:Date.parse},setTimeout(fn,delay){const x={fn,at:clock+delay};timers.add(x);return x;},clearTimeout(x){timers.delete(x);},
   visiblePage(){return scrollPage;},setReaderPage(){},anchorOf(){return {};},restoreAnchor(){},paintMarks(){},focusMark(){},queueReader(){queued++;},
   allowDocument:async()=>{},protectedFetch:async(url,options)=>{requests.push({url,options});return fetcher?fetcher(url,options):{ok:true,status:200,headers:{get:()=>null},blob:async()=>({size:4})};},

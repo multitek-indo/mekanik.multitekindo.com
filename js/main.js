@@ -30,12 +30,12 @@ function leadLink(a,source){a.dataset.lead=source;return a;}
 function readLocal(key){try{const v=JSON.parse(localStorage.getItem(key)||"[]");return Array.isArray(v)?v.filter(x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x)).slice(0,100):[]}catch{return []}}
 function saveLocal(key,value){try{localStorage.setItem(key,JSON.stringify(value.slice(0,100)))}catch{}}
 let favorites=readLocal("mtk-favorites-v1"),recent=readLocal("mtk-recent-v1"),localMode="";
-function updateLocalButtons(){$("favorite-filter").textContent="Favorit ("+favorites.length+")";$("favorite-filter").setAttribute("aria-pressed",String(localMode==="favorite"));$("recent-filter").setAttribute("aria-pressed",String(localMode==="recent"));}
+function updateLocalButtons(){$("favorite-filter").textContent=MTKI.t("Favorit")+" ("+favorites.length+")";$("favorite-filter").setAttribute("aria-pressed",String(localMode==="favorite"));$("recent-filter").setAttribute("aria-pressed",String(localMode==="recent"));}
 for(const [id,mode] of [["favorite-filter","favorite"],["recent-filter","recent"]])$(id).onclick=()=>{localMode=localMode===mode?"":mode;catalogPage=1;updateLocalButtons();renderManuals();};
 updateLocalButtons();
 function el(tag,text="",cls=""){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;}
 function link(text,url,cls=""){const a=el("a",text,cls);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;}
-function options(select,values,first){const old=select.value;select.replaceChildren(new Option(first,""));for(const v of [...new Set(values)].filter(Boolean).sort())select.add(new Option(v,v));if([...select.options].some(o=>o.value===old))select.value=old;}
+function options(select,values,first){const old=select.value;select.replaceChildren(new Option(MTKI.t(first),""));for(const v of [...new Set(values)].filter(Boolean).sort())select.add(new Option(v,v));if([...select.options].some(o=>o.value===old))select.value=old;}
 function navigate(){const id=location.hash.slice(1),page=["library","errors","parameters","tools","software","assistant","repair","about"].includes(id)?id:"library";document.querySelectorAll("[data-panel]").forEach(x=>x.hidden=x.id!==page);$("top-promo").hidden=page==="repair";$("business-promo").hidden=page==="repair"||page==="about";document.querySelectorAll("[data-page]").forEach(x=>{if(x.dataset.page===page)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current");});}
 window.addEventListener("hashchange",navigate);navigate();
 $("global-search").addEventListener("submit",e=>{e.preventDefault();localMode="";updateLocalButtons();$("search").value=$("global-q").value;$("brand").value="";syncModels();$("model").value="";$("doc-type").value="";catalogPage=1;location.hash="library";navigate();renderManuals();$("library").scrollIntoView({block:"start"});});

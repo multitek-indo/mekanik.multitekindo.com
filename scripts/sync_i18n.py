@@ -79,6 +79,8 @@ def main():
     p.add_argument("--check",action="store_true")
     p.add_argument("--limit",type=int,default=120)
     a=p.parse_args()
+    if not a.check and os.environ.get("MTK_I18N_AUTO_TRANSLATE") == "1":
+        a.translate = True
     if a.check and a.translate:
         p.error("--check is read-only")
     raw=CAT.read_text(encoding="utf-8")

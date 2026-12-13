@@ -671,5 +671,925 @@ globalThis.MTK_TRANSLATIONS = {
     "th": "คู่มือเครื่องจักร เครื่องมืออิเล็กทรอนิกส์ และการสนับสนุนทางเทคนิค ฟรี ไม่ต้องมีบัญชี พัฒนาโดย Multitek Indonesia เพื่อช่างอุตสาหกรรมเสื้อผ้า",
     "fil": "Mga manwal ng makina, elektronikong tool at teknikal na suporta. Libre at walang account. Binuo ng Multitek Indonesia para sa mga teknisyan ng garment.",
     "vi": "Tài liệu máy, công cụ điện tử và hỗ trợ kỹ thuật. Miễn phí, không cần tài khoản. Multitek Indonesia phát triển dành cho kỹ thuật viên ngành may."
+  },
+  "Lewati ke konten": {
+    "en": "Skip to content",
+    "zh-Hans": "跳至内容",
+    "ja": "コンテンツへ移動",
+    "th": "ข้ามไปยังเนื้อหา",
+    "fil": "Lumaktaw sa nilalaman",
+    "vi": "Chuyển đến nội dung"
+  },
+  "Kenali layanan kami": {
+    "en": "Explore our services",
+    "zh-Hans": "了解我们的服务",
+    "ja": "サービスのご案内",
+    "th": "รู้จักบริการของเรา",
+    "fil": "Alamin ang aming serbisyo",
+    "vi": "Tìm hiểu dịch vụ"
+  },
+  "Chat WhatsApp": {
+    "en": "Chat on WhatsApp",
+    "zh-Hans": "WhatsApp 聊天",
+    "ja": "WhatsAppで相談",
+    "th": "แชต WhatsApp",
+    "fil": "Mag-chat sa WhatsApp",
+    "vi": "Chat qua WhatsApp"
+  },
+  "Website Multitek ↗": {
+    "en": "Multitek website ↗",
+    "zh-Hans": "Multitek 网站 ↗",
+    "ja": "Multitek ウェブサイト ↗",
+    "th": "เว็บไซต์ Multitek ↗",
+    "fil": "Website ng Multitek ↗",
+    "vi": "Website Multitek ↗"
+  },
+  "Manual, parts book dan panduan teknis dari koleksi Multitek.": {
+    "en": "Manuals, parts books and technical guides from Multitek's collection.",
+    "zh-Hans": "Multitek 馆藏的手册、零件目录和技术指南。",
+    "ja": "Multitek 所蔵のマニュアル、部品表、技術ガイド。",
+    "th": "คู่มือ แค็ตตาล็อกอะไหล่ และแนวทางเทคนิคจากคลัง Multitek",
+    "fil": "Mga manwal, parts book at teknikal na gabay mula sa Multitek.",
+    "vi": "Tài liệu hướng dẫn, danh mục phụ tùng và hướng dẫn kỹ thuật từ kho Multitek."
+  },
+  "Direktori merek & model lengkap ↗": {
+    "en": "Complete brand & model directory ↗",
+    "zh-Hans": "完整品牌及型号目录 ↗",
+    "ja": "ブランド・型式の全一覧 ↗",
+    "th": "ไดเรกทอรียี่ห้อและรุ่นทั้งหมด ↗",
+    "fil": "Kumpletong listahan ng tatak at modelo ↗",
+    "vi": "Danh mục đầy đủ thương hiệu và mẫu ↗"
+  },
+  "Merek / model": {
+    "en": "Brand / model",
+    "zh-Hans": "品牌／型号",
+    "ja": "ブランド／型式",
+    "th": "ยี่ห้อ / รุ่น",
+    "fil": "Tatak / modelo",
+    "vi": "Thương hiệu / mẫu"
+  },
+  "Judul A–Z": {
+    "en": "Title A–Z",
+    "zh-Hans": "标题 A–Z",
+    "ja": "タイトル A–Z",
+    "th": "ชื่อ A–Z",
+    "fil": "Pamagat A–Z",
+    "vi": "Tiêu đề A–Z"
+  },
+  "Halaman terbanyak": {
+    "en": "Most pages",
+    "zh-Hans": "页数最多",
+    "ja": "ページ数の多い順",
+    "th": "จำนวนหน้ามากที่สุด",
+    "fil": "Pinakamaraming pahina",
+    "vi": "Nhiều trang nhất"
+  },
+  "Favorit (0)": {
+    "en": "Favorites (0)",
+    "zh-Hans": "收藏 (0)",
+    "ja": "お気に入り (0)",
+    "th": "รายการโปรด (0)",
+    "fil": "Mga paborito (0)",
+    "vi": "Yêu thích (0)"
+  },
+  "Favorit": {
+    "en": "Favorites",
+    "zh-Hans": "收藏",
+    "ja": "お気に入り",
+    "th": "รายการโปรด",
+    "fil": "Mga paborito",
+    "vi": "Yêu thích"
+  },
+  "Kategori dan sebagian model diperkirakan dari metadata.": {
+    "en": "Categories and some models are inferred from metadata.",
+    "zh-Hans": "类别及部分型号根据元数据推测。",
+    "ja": "分類と一部型式はメタデータから推定しています。",
+    "th": "หมวดหมู่และบางรุ่นประมาณจากเมทาดาทา",
+    "fil": "Tinataya mula sa metadata ang mga kategorya at ilang modelo.",
+    "vi": "Danh mục và một số mẫu được suy ra từ siêu dữ liệu."
+  },
+  "Belum menemukan manual?": {
+    "en": "Can't find a manual?",
+    "zh-Hans": "找不到手册？",
+    "ja": "マニュアルが見つかりませんか？",
+    "th": "ยังไม่พบคู่มือใช่ไหม",
+    "fil": "Hindi makita ang manwal?",
+    "vi": "Chưa tìm thấy tài liệu?"
+  },
+  "Request referensi": {
+    "en": "Request a reference",
+    "zh-Hans": "申请参考资料",
+    "ja": "資料の問い合わせ",
+    "th": "ขอข้อมูลอ้างอิง",
+    "fil": "Humiling ng sanggunian",
+    "vi": "Yêu cầu tài liệu"
+  },
+  ". Kami akan membantu memeriksa koleksi yang tersedia.": {
+    "en": ". We will help check the available collection.",
+    "zh-Hans": "。我们将协助查看现有馆藏。",
+    "ja": "。所蔵資料をお調べします。",
+    "th": "เราจะช่วยตรวจสอบคู่มือที่มีอยู่",
+    "fil": ". Tutulungan ka naming suriin ang koleksyon.",
+    "vi": ". Chúng tôi sẽ hỗ trợ kiểm tra kho tài liệu."
+  },
+  "Cari kode kerusakan, deskripsi dan kandidat tabel troubleshooting dari manual Multitek.": {
+    "en": "Find fault codes, descriptions and candidate troubleshooting tables from Multitek manuals.",
+    "zh-Hans": "在 Multitek 手册中查找故障代码、说明和候选故障排查表。",
+    "ja": "Multitek のマニュアルから故障コード、説明、トラブルシューティング表の候補を検索。",
+    "th": "ค้นหารหัสข้อขัดข้อง คำอธิบาย และตารางแก้ปัญหาที่เกี่ยวข้องจากคู่มือ Multitek",
+    "fil": "Hanapin ang fault code, paglalarawan at posibleng troubleshooting table sa mga manwal ng Multitek.",
+    "vi": "Tìm mã lỗi, mô tả và bảng xử lý sự cố có thể phù hợp trong tài liệu Multitek."
+  },
+  "Model / control box (opsional)": {
+    "en": "Model / control box (optional)",
+    "zh-Hans": "型号／控制箱（选填）",
+    "ja": "型式／制御ボックス（任意）",
+    "th": "รุ่น / กล่องควบคุม (ไม่บังคับ)",
+    "fil": "Modelo / control box (opsyonal)",
+    "vi": "Mẫu / hộp điều khiển (tùy chọn)"
+  },
+  "Pilih merek dan masukkan kode atau kata kunci.": {
+    "en": "Select a brand and enter a code or keyword.",
+    "zh-Hans": "选择品牌并输入代码或关键词。",
+    "ja": "ブランドを選択し、コードまたはキーワードを入力してください。",
+    "th": "เลือกยี่ห้อและป้อนรหัสหรือคำค้น",
+    "fil": "Pumili ng tatak at ilagay ang code o keyword.",
+    "vi": "Chọn thương hiệu và nhập mã hoặc từ khóa."
+  },
+  "Baris tabel diekstraksi otomatis dan belum terverifikasi. Kolom yang tidak terbaca tidak ditebak. Periksa halaman asli, model dan revisi firmware sebelum melakukan pemeriksaan atau mengubah setting mesin.": {
+    "en": "Table rows are automatically extracted and unverified. Unreadable fields are not guessed. Check the original page, machine model and firmware revision before inspection or changing settings.",
+    "zh-Hans": "表格行由系统自动提取，未经验证。无法识别的字段不会猜测。检查或修改机器设置前请核对原始页面、型号和固件版本。",
+    "ja": "表の行は自動抽出され、未検証です。読み取れない項目は推測しません。点検や設定変更前に原文ページ、型式、ファームウェア版を確認してください。",
+    "th": "แถวตารางถูกดึงอัตโนมัติและยังไม่ผ่านการตรวจสอบ ไม่คาดเดาช่องที่อ่านไม่ได้ ตรวจสอบหน้าต้นฉบับ รุ่น และเฟิร์มแวร์ก่อนตรวจเครื่องหรือเปลี่ยนการตั้งค่า",
+    "fil": "Awtomatikong kinuha at hindi pa beripikado ang mga row. Hindi hinuhulaan ang hindi mabasang field. Suriin ang orihinal na pahina, modelo at firmware revision bago mag-inspeksyon o magbago ng setting.",
+    "vi": "Các hàng bảng được trích xuất tự động, chưa xác minh. Không suy đoán trường không đọc được. Kiểm tra trang gốc, mẫu máy và phiên bản firmware trước khi kiểm tra hoặc đổi cài đặt."
+  },
+  "Cari nomor parameter, fungsi, rentang, satuan dan default jika kolom tersedia dalam manual.": {
+    "en": "Find parameter numbers, functions, ranges, units and defaults when available in the manual.",
+    "zh-Hans": "查找手册中可用的参数编号、功能、范围、单位和默认值。",
+    "ja": "マニュアルに記載されているパラメータ番号、機能、範囲、単位、初期値を検索。",
+    "th": "ค้นหาหมายเลขพารามิเตอร์ ฟังก์ชัน ช่วง หน่วย และค่าเริ่มต้นที่มีในคู่มือ",
+    "fil": "Hanapin ang numero, function, range, unit at default ng parameter kung nasa manwal.",
+    "vi": "Tìm số thông số, chức năng, phạm vi, đơn vị và giá trị mặc định nếu có trong tài liệu."
+  },
+  "Kalkulator dasar untuk pekerjaan workshop.": {
+    "en": "Basic workshop calculators.",
+    "zh-Hans": "维修车间基础计算器。",
+    "ja": "作業場向けの基本計算機。",
+    "th": "เครื่องคำนวณพื้นฐานสำหรับงานช่าง",
+    "fil": "Mga pangunahing calculator para sa workshop.",
+    "vi": "Công cụ tính toán cơ bản cho xưởng."
+  },
+  "Isi tepat dua nilai.": {
+    "en": "Enter exactly two values.",
+    "zh-Hans": "恰好输入两个数值。",
+    "ja": "値を2つだけ入力してください。",
+    "th": "ป้อนสองค่าเท่านั้น",
+    "fil": "Maglagay ng eksaktong dalawang halaga.",
+    "vi": "Nhập đúng hai giá trị."
+  },
+  "Hasil akan muncul di sini.": {
+    "en": "Results appear here.",
+    "zh-Hans": "结果显示在此处。",
+    "ja": "結果がここに表示されます。",
+    "th": "ผลลัพธ์จะแสดงที่นี่",
+    "fil": "Dito lalabas ang resulta.",
+    "vi": "Kết quả sẽ hiện ở đây."
+  },
+  "Marking 3/4 digit atau R.": {
+    "en": "3/4-digit or R marking.",
+    "zh-Hans": "3／4 位数字或 R 标记。",
+    "ja": "3桁／4桁またはR表記。",
+    "th": "รหัส 3/4 หลักหรือ R",
+    "fil": "Marking na 3/4 digit o R.",
+    "vi": "Ký hiệu 3/4 chữ số hoặc R."
+  },
+  "Marking": {
+    "en": "Marking",
+    "zh-Hans": "标记",
+    "ja": "マーキング",
+    "th": "รหัสบนชิ้นส่วน",
+    "fil": "Marking",
+    "vi": "Ký hiệu"
+  },
+  "Dekode": {
+    "en": "Decode",
+    "zh-Hans": "解码",
+    "ja": "デコード",
+    "th": "ถอดรหัส",
+    "fil": "I-decode",
+    "vi": "Giải mã"
+  },
+  "EIA-96 belum didukung.": {
+    "en": "EIA-96 is not supported yet.",
+    "zh-Hans": "暂不支持 EIA-96。",
+    "ja": "EIA-96 は未対応です。",
+    "th": "ยังไม่รองรับ EIA-96",
+    "fil": "Hindi pa suportado ang EIA-96.",
+    "vi": "Chưa hỗ trợ EIA-96."
+  },
+  "Konversi kapasitor": {
+    "en": "Capacitance conversion",
+    "zh-Hans": "电容量换算",
+    "ja": "静電容量換算",
+    "th": "แปลงค่าตัวเก็บประจุ",
+    "fil": "Pag-convert ng capacitance",
+    "vi": "Quy đổi điện dung"
+  },
+  "Nilai": {
+    "en": "Value",
+    "zh-Hans": "数值",
+    "ja": "値",
+    "th": "ค่า",
+    "fil": "Halaga",
+    "vi": "Giá trị"
+  },
+  "Satuan": {
+    "en": "Unit",
+    "zh-Hans": "单位",
+    "ja": "単位",
+    "th": "หน่วย",
+    "fil": "Unit",
+    "vi": "Đơn vị"
+  },
+  "Konversi": {
+    "en": "Convert",
+    "zh-Hans": "换算",
+    "ja": "換算",
+    "th": "แปลง",
+    "fil": "I-convert",
+    "vi": "Quy đổi"
+  },
+  "Verifikasi dengan alat ukur dan datasheet. Jangan mengukur resistansi pada rangkaian bertegangan.": {
+    "en": "Verify with a meter and datasheet. Never measure resistance on an energized circuit.",
+    "zh-Hans": "请使用仪表和数据手册验证。切勿测量带电电路的电阻。",
+    "ja": "測定器とデータシートで確認してください。通電中の回路の抵抗を測定しないでください。",
+    "th": "ตรวจสอบด้วยเครื่องมือวัดและดาต้าชีต ห้ามวัดความต้านทานในวงจรที่มีไฟ",
+    "fil": "Beripikahin gamit ang meter at datasheet. Huwag sukatin ang resistance sa circuit na may boltahe.",
+    "vi": "Xác minh bằng thiết bị đo và datasheet. Không đo điện trở trên mạch đang có điện."
+  },
+  "Butuh bantuan software mesin? Temukan referensi yang sesuai dan tanyakan kebutuhan Anda kepada tim Multitek.": {
+    "en": "Need machine software support? Find relevant references and ask the Multitek team.",
+    "zh-Hans": "需要机器软件支持？查找相关资料并咨询 Multitek 团队。",
+    "ja": "機械ソフトウェアのサポートが必要ですか？関連資料を探し、Multitek にご相談ください。",
+    "th": "ต้องการความช่วยเหลือด้านซอฟต์แวร์เครื่องจักรหรือไม่ ค้นหาข้อมูลและสอบถามทีม Multitek",
+    "fil": "Kailangan ng tulong sa software ng makina? Maghanap ng angkop na sanggunian at magtanong sa Multitek.",
+    "vi": "Cần hỗ trợ phần mềm máy? Tìm tài liệu phù hợp và hỏi đội ngũ Multitek."
+  },
+  "Berdasarkan request": {
+    "en": "On request",
+    "zh-Hans": "按需提供",
+    "ja": "お問い合わせ対応",
+    "th": "ตามคำขอ",
+    "fil": "Ayon sa kahilingan",
+    "vi": "Theo yêu cầu"
+  },
+  "Cari software": {
+    "en": "Search software",
+    "zh-Hans": "搜索软件",
+    "ja": "ソフトウェア検索",
+    "th": "ค้นหาซอฟต์แวร์",
+    "fil": "Maghanap ng software",
+    "vi": "Tìm phần mềm"
+  },
+  "Kategori": {
+    "en": "Category",
+    "zh-Hans": "类别",
+    "ja": "カテゴリ",
+    "th": "หมวดหมู่",
+    "fil": "Kategorya",
+    "vi": "Danh mục"
+  },
+  "Jelajahi kategori lainnya": {
+    "en": "Browse other categories",
+    "zh-Hans": "浏览其他类别",
+    "ja": "他のカテゴリを見る",
+    "th": "ดูหมวดหมู่อื่น",
+    "fil": "Tingnan ang ibang kategorya",
+    "vi": "Duyệt danh mục khác"
+  },
+  "Versi, kecocokan mesin, ketersediaan dan bantuan instalasi dikonfirmasi sesuai kebutuhan. Multitek adalah penyedia bantuan teknis independen; merek dan hak software tetap milik pemegang hak masing-masing.": {
+    "en": "Version, compatibility, availability and installation support are confirmed on request. Multitek is an independent technical support provider; trademarks and software rights remain with their respective owners.",
+    "zh-Hans": "版本、机器兼容性、可用性及安装支持按需求确认。Multitek 为独立技术服务商；商标及软件权利归各权利人所有。",
+    "ja": "バージョン、機械との互換性、提供可否、導入支援は個別確認となります。Multitek は独立した技術支援事業者で、商標とソフトウェアの権利は各権利者に帰属します。",
+    "th": "ยืนยันเวอร์ชัน ความเข้ากันได้ ความพร้อม และการติดตั้งตามคำขอ Multitek เป็นผู้ให้บริการอิสระ เครื่องหมายการค้าและสิทธิ์ซอฟต์แวร์เป็นของเจ้าของสิทธิ์",
+    "fil": "Kinukumpirma ayon sa pangangailangan ang bersyon, compatibility, availability at tulong sa pag-install. Independent technical support provider ang Multitek; sa kani-kanilang may-ari ang mga tatak at karapatan sa software.",
+    "vi": "Phiên bản, khả năng tương thích, tình trạng sẵn có và hỗ trợ cài đặt được xác nhận theo yêu cầu. Multitek là nhà cung cấp hỗ trợ độc lập; thương hiệu và quyền phần mềm thuộc chủ sở hữu tương ứng."
+  },
+  "Tulis pertanyaan atau gejala. Sistem mencari bukti dari manual yang tersedia dan menampilkan halaman sumber, bukan diagnosis yang dikarang.": {
+    "en": "Enter a question or symptom. The system retrieves evidence from available manuals and shows source pages rather than inventing a diagnosis.",
+    "zh-Hans": "输入问题或故障现象。系统检索现有手册中的证据并显示原始页面，不编造诊断。",
+    "ja": "質問または症状を入力してください。システムは資料の根拠と原文ページを示し、診断を捏造しません。",
+    "th": "ป้อนคำถามหรืออาการ ระบบค้นหาหลักฐานจากคู่มือและแสดงหน้าต้นฉบับ ไม่สร้างการวินิจฉัยขึ้นเอง",
+    "fil": "Ilagay ang tanong o sintomas. Hahanap ang sistema ng ebidensya sa manwal at ipapakita ang source page, hindi gawa-gawang diagnosis.",
+    "vi": "Nhập câu hỏi hoặc triệu chứng. Hệ thống tìm bằng chứng trong tài liệu có sẵn và hiển thị trang nguồn, không bịa chẩn đoán."
+  },
+  "Gratis · tanpa akun": {
+    "en": "Free · no account",
+    "zh-Hans": "免费 · 无需账户",
+    "ja": "無料・登録不要",
+    "th": "ฟรี · ไม่ต้องมีบัญชี",
+    "fil": "Libre · walang account",
+    "vi": "Miễn phí · không cần tài khoản"
+  },
+  "Model / control box": {
+    "en": "Model / control box",
+    "zh-Hans": "型号／控制箱",
+    "ja": "型式／制御ボックス",
+    "th": "รุ่น / กล่องควบคุม",
+    "fil": "Modelo / control box",
+    "vi": "Mẫu / hộp điều khiển"
+  },
+  "Jenis": {
+    "en": "Type",
+    "zh-Hans": "类型",
+    "ja": "種類",
+    "th": "ประเภท",
+    "fil": "Uri",
+    "vi": "Loại"
+  },
+  "Otomatis": {
+    "en": "Automatic",
+    "zh-Hans": "自动",
+    "ja": "自動",
+    "th": "อัตโนมัติ",
+    "fil": "Awtomatiko",
+    "vi": "Tự động"
+  },
+  "Error code": {
+    "en": "Error code",
+    "zh-Hans": "故障代码",
+    "ja": "エラーコード",
+    "th": "รหัสข้อผิดพลาด",
+    "fil": "Error code",
+    "vi": "Mã lỗi"
+  },
+  "Referensi umum": {
+    "en": "General reference",
+    "zh-Hans": "一般参考",
+    "ja": "一般資料",
+    "th": "ข้อมูลอ้างอิงทั่วไป",
+    "fil": "Pangkalahatang sanggunian",
+    "vi": "Tài liệu chung"
+  },
+  "Pertanyaan": {
+    "en": "Question",
+    "zh-Hans": "问题",
+    "ja": "質問",
+    "th": "คำถาม",
+    "fil": "Tanong",
+    "vi": "Câu hỏi"
+  },
+  "Pilih merek dan masukkan pertanyaan.": {
+    "en": "Select a brand and enter a question.",
+    "zh-Hans": "选择品牌并输入问题。",
+    "ja": "ブランドを選び、質問を入力してください。",
+    "th": "เลือกยี่ห้อและป้อนคำถาม",
+    "fil": "Pumili ng tatak at maglagay ng tanong.",
+    "vi": "Chọn thương hiệu và nhập câu hỏi."
+  },
+  "Asisten saat ini menggunakan pencarian berbasis aturan dan bukti, bukan LLM generatif. Jangan mengubah parameter atau bekerja pada rangkaian bertegangan tanpa memeriksa manual serta prosedur keselamatan.": {
+    "en": "The assistant uses rule-based evidence retrieval, not a generative LLM. Do not change parameters or work on energized circuits without checking the manual and safety procedures.",
+    "zh-Hans": "助手使用基于规则和证据的检索，而非生成式大语言模型。未查阅手册和安全规程前，请勿修改参数或在带电电路上作业。",
+    "ja": "アシスタントはルールと根拠に基づく検索を使用し、生成LLMではありません。マニュアルと安全手順を確認せずにパラメータ変更や通電回路の作業をしないでください。",
+    "th": "ผู้ช่วยใช้การค้นหาตามกฎและหลักฐาน ไม่ใช่ LLM แบบสร้างข้อความ ห้ามเปลี่ยนพารามิเตอร์หรือทำงานบนวงจรที่มีไฟโดยไม่ตรวจคู่มือและขั้นตอนความปลอดภัย",
+    "fil": "Gumagamit ang assistant ng rule-based na paghahanap ng ebidensya, hindi generative LLM. Huwag magbago ng parameter o magtrabaho sa energized circuit nang hindi sinusuri ang manwal at safety procedure.",
+    "vi": "Trợ lý tìm kiếm dựa trên quy tắc và bằng chứng, không dùng LLM sinh nội dung. Không đổi thông số hoặc làm việc trên mạch có điện khi chưa kiểm tra tài liệu và quy trình an toàn."
+  },
+  "Butuh bantuan teknis?": {
+    "en": "Need technical support?",
+    "zh-Hans": "需要技术支持？",
+    "ja": "技術サポートが必要ですか？",
+    "th": "ต้องการความช่วยเหลือทางเทคนิคหรือไม่",
+    "fil": "Kailangan ng teknikal na tulong?",
+    "vi": "Cần hỗ trợ kỹ thuật?"
+  },
+  "Hubungi langsung tim Multitek melalui WhatsApp, website resmi, atau YouTube. Tidak perlu membuat akun.": {
+    "en": "Contact Multitek directly via WhatsApp, official website or YouTube. No account needed.",
+    "zh-Hans": "通过 WhatsApp、官方网站或 YouTube 直接联系 Multitek，无需账户。",
+    "ja": "WhatsApp、公式サイト、YouTube で Multitek に直接お問い合わせください。登録不要です。",
+    "th": "ติดต่อทีม Multitek ผ่าน WhatsApp เว็บไซต์ทางการ หรือ YouTube ไม่ต้องมีบัญชี",
+    "fil": "Direktang makipag-ugnayan sa Multitek sa WhatsApp, opisyal na website o YouTube. Walang account na kailangan.",
+    "vi": "Liên hệ trực tiếp Multitek qua WhatsApp, website chính thức hoặc YouTube. Không cần tài khoản."
+  },
+  "Opsional: siapkan pesan dengan detail mesin": {
+    "en": "Optional: prepare a message with machine details",
+    "zh-Hans": "可选：准备包含机器详情的消息",
+    "ja": "任意：機械情報を含むメッセージを作成",
+    "th": "ไม่บังคับ: เตรียมข้อความพร้อมรายละเอียดเครื่อง",
+    "fil": "Opsyonal: maghanda ng mensaheng may detalye ng makina",
+    "vi": "Tùy chọn: chuẩn bị tin nhắn kèm thông tin máy"
+  },
+  "Jenis kebutuhan": {
+    "en": "Service required",
+    "zh-Hans": "服务需求",
+    "ja": "ご希望のサービス",
+    "th": "ประเภทบริการ",
+    "fil": "Uri ng kailangan",
+    "vi": "Nhu cầu dịch vụ"
+  },
+  "Pemeriksaan / repair PCB dan servo": {
+    "en": "PCB and servo inspection / repair",
+    "zh-Hans": "PCB 与伺服检查／维修",
+    "ja": "基板・サーボの点検／修理",
+    "th": "ตรวจสอบ / ซ่อม PCB และเซอร์โว",
+    "fil": "Inspeksyon / pagkumpuni ng PCB at servo",
+    "vi": "Kiểm tra / sửa chữa PCB và servo"
+  },
+  "Request manual book": {
+    "en": "Request a manual",
+    "zh-Hans": "申请手册",
+    "ja": "マニュアルの問い合わせ",
+    "th": "ขอคู่มือ",
+    "fil": "Humiling ng manwal",
+    "vi": "Yêu cầu tài liệu"
+  },
+  "Bantuan software": {
+    "en": "Software support",
+    "zh-Hans": "软件支持",
+    "ja": "ソフトウェア支援",
+    "th": "สนับสนุนซอฟต์แวร์",
+    "fil": "Tulong sa software",
+    "vi": "Hỗ trợ phần mềm"
+  },
+  "Konsultasi teknis perusahaan": {
+    "en": "Business technical consultation",
+    "zh-Hans": "企业技术咨询",
+    "ja": "法人向け技術相談",
+    "th": "ปรึกษาทางเทคนิคสำหรับบริษัท",
+    "fil": "Teknikal na konsultasyon para sa kumpanya",
+    "vi": "Tư vấn kỹ thuật doanh nghiệp"
+  },
+  "Merek dan model": {
+    "en": "Brand and model",
+    "zh-Hans": "品牌及型号",
+    "ja": "ブランドと型式",
+    "th": "ยี่ห้อและรุ่น",
+    "fil": "Tatak at modelo",
+    "vi": "Thương hiệu và mẫu"
+  },
+  "Kebutuhan / gejala": {
+    "en": "Requirement / symptom",
+    "zh-Hans": "需求／故障现象",
+    "ja": "ご要望／症状",
+    "th": "ความต้องการ / อาการ",
+    "fil": "Pangangailangan / sintomas",
+    "vi": "Nhu cầu / triệu chứng"
+  },
+  "Kota (opsional)": {
+    "en": "City (optional)",
+    "zh-Hans": "城市（选填）",
+    "ja": "都市（任意）",
+    "th": "เมือง (ไม่บังคับ)",
+    "fil": "Lungsod (opsyonal)",
+    "vi": "Thành phố (tùy chọn)"
+  },
+  "Nama perusahaan / workshop (opsional)": {
+    "en": "Company / workshop name (optional)",
+    "zh-Hans": "公司／车间名称（选填）",
+    "ja": "会社／作業場名（任意）",
+    "th": "ชื่อบริษัท / เวิร์กช็อป (ไม่บังคับ)",
+    "fil": "Pangalan ng kumpanya / workshop (opsyonal)",
+    "vi": "Tên công ty / xưởng (tùy chọn)"
+  },
+  "Siapkan pesan WhatsApp": {
+    "en": "Prepare WhatsApp message",
+    "zh-Hans": "准备 WhatsApp 消息",
+    "ja": "WhatsApp メッセージを作成",
+    "th": "เตรียมข้อความ WhatsApp",
+    "fil": "Ihanda ang mensahe sa WhatsApp",
+    "vi": "Soạn tin nhắn WhatsApp"
+  },
+  "Pesan belum dikirim.": {
+    "en": "Message not sent.",
+    "zh-Hans": "消息尚未发送。",
+    "ja": "メッセージは未送信です。",
+    "th": "ยังไม่ได้ส่งข้อความ",
+    "fil": "Hindi pa naipadala ang mensahe.",
+    "vi": "Chưa gửi tin nhắn."
+  },
+  "Buka WhatsApp ↗": {
+    "en": "Open WhatsApp ↗",
+    "zh-Hans": "打开 WhatsApp ↗",
+    "ja": "WhatsAppを開く ↗",
+    "th": "เปิด WhatsApp ↗",
+    "fil": "Buksan ang WhatsApp ↗",
+    "vi": "Mở WhatsApp ↗"
+  },
+  "Data tidak disimpan di portal. Tekan Kirim di WhatsApp untuk menghubungi Multitek.": {
+    "en": "Data is not stored by the portal. Press Send in WhatsApp to contact Multitek.",
+    "zh-Hans": "门户不保存数据。请在 WhatsApp 中点击发送以联系 Multitek。",
+    "ja": "ポータルにはデータを保存しません。WhatsApp で送信して Multitek に連絡してください。",
+    "th": "พอร์ทัลไม่บันทึกข้อมูล กดส่งใน WhatsApp เพื่อติดต่อ Multitek",
+    "fil": "Hindi iniimbak sa portal ang data. Pindutin ang Send sa WhatsApp upang makipag-ugnayan sa Multitek.",
+    "vi": "Cổng thông tin không lưu dữ liệu. Nhấn Gửi trong WhatsApp để liên hệ Multitek."
+  },
+  "Tentang Multitek Indonesia": {
+    "en": "About Multitek Indonesia",
+    "zh-Hans": "关于 Multitek Indonesia",
+    "ja": "Multitek Indonesia について",
+    "th": "เกี่ยวกับ Multitek Indonesia",
+    "fil": "Tungkol sa Multitek Indonesia",
+    "vi": "Về Multitek Indonesia"
+  },
+  "Konsultasi repair": {
+    "en": "Repair consultation",
+    "zh-Hans": "维修咨询",
+    "ja": "修理相談",
+    "th": "ปรึกษางานซ่อม",
+    "fil": "Konsultasyon sa repair",
+    "vi": "Tư vấn sửa chữa"
+  },
+  "Konsultasi teknis": {
+    "en": "Technical consultation",
+    "zh-Hans": "技术咨询",
+    "ja": "技術相談",
+    "th": "ปรึกษาทางเทคนิค",
+    "fil": "Teknikal na konsultasyon",
+    "vi": "Tư vấn kỹ thuật"
+  },
+  "Untuk perusahaan dan workshop": {
+    "en": "For companies and workshops",
+    "zh-Hans": "面向企业及车间",
+    "ja": "企業・作業場向け",
+    "th": "สำหรับบริษัทและเวิร์กช็อป",
+    "fil": "Para sa kumpanya at workshop",
+    "vi": "Dành cho doanh nghiệp và xưởng"
+  },
+  "Hubungi Multitek": {
+    "en": "Contact Multitek",
+    "zh-Hans": "联系 Multitek",
+    "ja": "Multitek に問い合わせ",
+    "th": "ติดต่อ Multitek",
+    "fil": "Makipag-ugnayan sa Multitek",
+    "vi": "Liên hệ Multitek"
+  },
+  "Website resmi perusahaan ↗": {
+    "en": "Official company website ↗",
+    "zh-Hans": "公司官方网站 ↗",
+    "ja": "会社公式サイト ↗",
+    "th": "เว็บไซต์ทางการของบริษัท ↗",
+    "fil": "Opisyal na website ng kumpanya ↗",
+    "vi": "Website chính thức ↗"
+  },
+  "Referensi gratis. Dukungan teknis nyata.": {
+    "en": "Free references. Real technical support.",
+    "zh-Hans": "免费参考资料，专业技术支持。",
+    "ja": "無料資料と実践的な技術支援。",
+    "th": "ข้อมูลอ้างอิงฟรี การสนับสนุนทางเทคนิคจริง",
+    "fil": "Libreng sanggunian. Tunay na teknikal na suporta.",
+    "vi": "Tài liệu miễn phí. Hỗ trợ kỹ thuật thiết thực."
+  },
+  "Bagikan ke rekan teknisi": {
+    "en": "Share with fellow technicians",
+    "zh-Hans": "分享给技术同行",
+    "ja": "技術者仲間に共有",
+    "th": "แชร์ให้เพื่อนช่าง",
+    "fil": "Ibahagi sa kapwa teknisyan",
+    "vi": "Chia sẻ với đồng nghiệp kỹ thuật"
+  },
+  "Login teknisi terdaftar": {
+    "en": "Registered technician login",
+    "zh-Hans": "注册技术员登录",
+    "ja": "登録技術者ログイン",
+    "th": "เข้าสู่ระบบช่างที่ลงทะเบียน",
+    "fil": "Login ng rehistradong teknisyan",
+    "vi": "Đăng nhập kỹ thuật viên đã đăng ký"
+  },
+  "Akun hanya diperlukan untuk dokumen terbatas.": {
+    "en": "An account is required only for restricted documents.",
+    "zh-Hans": "仅受限文档需要账户。",
+    "ja": "制限付き文書のみアカウントが必要です。",
+    "th": "ต้องใช้บัญชีเฉพาะเอกสารจำกัดสิทธิ์",
+    "fil": "Kailangan lang ang account para sa restricted documents.",
+    "vi": "Chỉ cần tài khoản đối với tài liệu hạn chế."
+  },
+  "Username": {
+    "en": "Username",
+    "zh-Hans": "用户名",
+    "ja": "ユーザー名",
+    "th": "ชื่อผู้ใช้",
+    "fil": "Username",
+    "vi": "Tên người dùng"
+  },
+  "Password": {
+    "en": "Password",
+    "zh-Hans": "密码",
+    "ja": "パスワード",
+    "th": "รหัสผ่าน",
+    "fil": "Password",
+    "vi": "Mật khẩu"
+  },
+  "Login": {
+    "en": "Login",
+    "zh-Hans": "登录",
+    "ja": "ログイン",
+    "th": "เข้าสู่ระบบ",
+    "fil": "Mag-login",
+    "vi": "Đăng nhập"
+  },
+  "Belum memiliki akun?": {
+    "en": "No account yet?",
+    "zh-Hans": "还没有账户？",
+    "ja": "アカウントをお持ちでない方",
+    "th": "ยังไม่มีบัญชีใช่ไหม",
+    "fil": "Wala pang account?",
+    "vi": "Chưa có tài khoản?"
+  },
+  "Hubungi tim Multitek": {
+    "en": "Contact the Multitek team",
+    "zh-Hans": "联系 Multitek 团队",
+    "ja": "Multitek チームに問い合わせ",
+    "th": "ติดต่อทีม Multitek",
+    "fil": "Makipag-ugnayan sa Multitek",
+    "vi": "Liên hệ đội ngũ Multitek"
+  },
+  "Tampilkan toolbar": {
+    "en": "Show toolbar",
+    "zh-Hans": "显示工具栏",
+    "ja": "ツールバーを表示",
+    "th": "แสดงแถบเครื่องมือ",
+    "fil": "Ipakita ang toolbar",
+    "vi": "Hiện thanh công cụ"
+  },
+  "Menu portal": {
+    "en": "Portal menu",
+    "zh-Hans": "门户菜单",
+    "ja": "ポータルメニュー",
+    "th": "เมนูพอร์ทัล",
+    "fil": "Menu ng portal",
+    "vi": "Menu cổng thông tin"
+  },
+  "Halaman katalog": {
+    "en": "Catalog page",
+    "zh-Hans": "目录页",
+    "ja": "カタログページ",
+    "th": "หน้าแค็ตตาล็อก",
+    "fil": "Pahina ng katalogo",
+    "vi": "Trang danh mục"
+  },
+  "Bagikan manual": {
+    "en": "Share manual",
+    "zh-Hans": "分享手册",
+    "ja": "マニュアルを共有",
+    "th": "แชร์คู่มือ",
+    "fil": "Ibahagi ang manwal",
+    "vi": "Chia sẻ tài liệu"
+  },
+  "Tutup pembaca": {
+    "en": "Close reader",
+    "zh-Hans": "关闭阅读器",
+    "ja": "閲覧画面を閉じる",
+    "th": "ปิดตัวอ่าน",
+    "fil": "Isara ang reader",
+    "vi": "Đóng trình đọc"
+  },
+  "Nomor halaman": {
+    "en": "Page number",
+    "zh-Hans": "页码",
+    "ja": "ページ番号",
+    "th": "หมายเลขหน้า",
+    "fil": "Numero ng pahina",
+    "vi": "Số trang"
+  },
+  "Ke halaman": {
+    "en": "Go to page",
+    "zh-Hans": "跳转至页面",
+    "ja": "ページに移動",
+    "th": "ไปยังหน้า",
+    "fil": "Pumunta sa pahina",
+    "vi": "Đi đến trang"
+  },
+  "Perkecil": {
+    "en": "Zoom out",
+    "zh-Hans": "缩小",
+    "ja": "縮小",
+    "th": "ซูมออก",
+    "fil": "Paliitin",
+    "vi": "Thu nhỏ"
+  },
+  "Perbesar": {
+    "en": "Zoom in",
+    "zh-Hans": "放大",
+    "ja": "拡大",
+    "th": "ซูมเข้า",
+    "fil": "Palakihin",
+    "vi": "Phóng to"
+  },
+  "Hasil sebelumnya": {
+    "en": "Previous result",
+    "zh-Hans": "上一个结果",
+    "ja": "前の結果",
+    "th": "ผลลัพธ์ก่อนหน้า",
+    "fil": "Nakaraang resulta",
+    "vi": "Kết quả trước"
+  },
+  "Hasil berikutnya": {
+    "en": "Next result",
+    "zh-Hans": "下一个结果",
+    "ja": "次の結果",
+    "th": "ผลลัพธ์ถัดไป",
+    "fil": "Susunod na resulta",
+    "vi": "Kết quả tiếp theo"
+  },
+  "Halaman hasil pencarian": {
+    "en": "Search result pages",
+    "zh-Hans": "搜索结果页面",
+    "ja": "検索結果ページ",
+    "th": "หน้าผลการค้นหา",
+    "fil": "Mga pahina ng resulta",
+    "vi": "Trang kết quả tìm kiếm"
+  },
+  "Pencarian manual": {
+    "en": "Manual search",
+    "zh-Hans": "手册搜索",
+    "ja": "マニュアル検索",
+    "th": "ค้นหาคู่มือ",
+    "fil": "Paghahanap sa manwal",
+    "vi": "Tìm trong tài liệu"
+  },
+  "Tutup pencarian": {
+    "en": "Close search",
+    "zh-Hans": "关闭搜索",
+    "ja": "検索を閉じる",
+    "th": "ปิดการค้นหา",
+    "fil": "Isara ang paghahanap",
+    "vi": "Đóng tìm kiếm"
+  },
+  "Scroll halaman manual": {
+    "en": "Scroll manual pages",
+    "zh-Hans": "滚动手册页面",
+    "ja": "マニュアルをスクロール",
+    "th": "เลื่อนหน้าคู่มือ",
+    "fil": "I-scroll ang mga pahina",
+    "vi": "Cuộn trang tài liệu"
+  },
+  "Komunitas teknisi garment Indonesia": {
+    "en": "Indonesian garment technician community",
+    "zh-Hans": "印度尼西亚服装设备技术人员社区",
+    "ja": "インドネシア縫製機器技術者コミュニティ",
+    "th": "ชุมชนช่างอุตสาหกรรมเสื้อผ้าอินโดนีเซีย",
+    "fil": "Komunidad ng teknisyan sa garment sa Indonesia",
+    "vi": "Cộng đồng kỹ thuật viên ngành may Indonesia"
+  },
+  "KARIER & KOMUNITAS": {
+    "en": "CAREERS & COMMUNITY",
+    "zh-Hans": "职业与社区",
+    "ja": "キャリアとコミュニティ",
+    "th": "อาชีพและชุมชน",
+    "fil": "KARERA AT KOMUNIDAD",
+    "vi": "NGHỀ NGHIỆP VÀ CỘNG ĐỒNG"
+  },
+  "+ Pasang lowongan gratis": {
+    "en": "+ Post a free vacancy",
+    "zh-Hans": "+ 免费发布职位",
+    "ja": "+ 無料求人掲載",
+    "th": "+ ลงประกาศงานฟรี",
+    "fil": "+ Mag-post ng libreng vacancy",
+    "vi": "+ Đăng tuyển miễn phí"
+  },
+  "Memuat lowongan...": {
+    "en": "Loading vacancies...",
+    "zh-Hans": "正在加载职位…",
+    "ja": "求人情報を読み込み中…",
+    "th": "กำลังโหลดตำแหน่งงาน",
+    "fil": "Nilo-load ang mga bakanteng trabaho...",
+    "vi": "Đang tải việc làm..."
+  },
+  "← Lihat semua lowongan": {
+    "en": "← View all vacancies",
+    "zh-Hans": "← 查看所有职位",
+    "ja": "← すべての求人を見る",
+    "th": "← ดูตำแหน่งงานทั้งหมด",
+    "fil": "← Tingnan ang lahat ng vacancy",
+    "vi": "← Xem tất cả việc làm"
+  },
+  "Pasang lowongan kerja": {
+    "en": "Post a job vacancy",
+    "zh-Hans": "发布招聘信息",
+    "ja": "求人を掲載",
+    "th": "ลงประกาศงาน",
+    "fil": "Mag-post ng trabaho",
+    "vi": "Đăng tuyển"
+  },
+  "Nama perusahaan": {
+    "en": "Company name",
+    "zh-Hans": "公司名称",
+    "ja": "会社名",
+    "th": "ชื่อบริษัท",
+    "fil": "Pangalan ng kumpanya",
+    "vi": "Tên công ty"
+  },
+  "Posisi yang dibutuhkan": {
+    "en": "Position required",
+    "zh-Hans": "招聘岗位",
+    "ja": "募集職種",
+    "th": "ตำแหน่งที่ต้องการ",
+    "fil": "Posisyong kailangan",
+    "vi": "Vị trí tuyển dụng"
+  },
+  "Alamat / lokasi perusahaan": {
+    "en": "Company address / location",
+    "zh-Hans": "公司地址／位置",
+    "ja": "会社所在地",
+    "th": "ที่อยู่ / ที่ตั้งบริษัท",
+    "fil": "Address / lokasyon ng kumpanya",
+    "vi": "Địa chỉ / vị trí công ty"
+  },
+  "Nama PIC": {
+    "en": "Contact person",
+    "zh-Hans": "联系人",
+    "ja": "担当者名",
+    "th": "ชื่อผู้ติดต่อ",
+    "fil": "Contact person",
+    "vi": "Người liên hệ"
+  },
+  "Nomor PIC perusahaan": {
+    "en": "Company contact number",
+    "zh-Hans": "公司联系电话",
+    "ja": "担当者の電話番号",
+    "th": "เบอร์ติดต่อบริษัท",
+    "fil": "Contact number ng kumpanya",
+    "vi": "Số liên hệ công ty"
+  },
+  "Website perusahaan / link sumber": {
+    "en": "Company website / source link",
+    "zh-Hans": "公司网站／来源链接",
+    "ja": "会社サイト／情報元リンク",
+    "th": "เว็บไซต์บริษัท / ลิงก์ต้นทาง",
+    "fil": "Website ng kumpanya / source link",
+    "vi": "Website công ty / liên kết nguồn"
+  },
+  "Deskripsi lowongan": {
+    "en": "Job description",
+    "zh-Hans": "职位描述",
+    "ja": "求人内容",
+    "th": "รายละเอียดงาน",
+    "fil": "Paglalarawan ng trabaho",
+    "vi": "Mô tả công việc"
+  },
+  "Poster lowongan (opsional)": {
+    "en": "Job poster (optional)",
+    "zh-Hans": "招聘海报（选填）",
+    "ja": "求人ポスター（任意）",
+    "th": "โปสเตอร์งาน (ไม่บังคับ)",
+    "fil": "Poster ng trabaho (opsyonal)",
+    "vi": "Poster tuyển dụng (tùy chọn)"
+  },
+  "Biarkan kosong": {
+    "en": "Leave blank",
+    "zh-Hans": "留空",
+    "ja": "空欄のまま",
+    "th": "เว้นว่าง",
+    "fil": "Iwang blangko",
+    "vi": "Để trống"
+  },
+  "Terbitkan lowongan": {
+    "en": "Publish vacancy",
+    "zh-Hans": "发布职位",
+    "ja": "求人を公開",
+    "th": "เผยแพร่ตำแหน่งงาน",
+    "fil": "I-publish ang trabaho",
+    "vi": "Đăng tuyển dụng"
+  },
+  "DUKUNG PENGEMBANG": {
+    "en": "SUPPORT DEVELOPMENT",
+    "zh-Hans": "支持开发",
+    "ja": "開発を応援",
+    "th": "สนับสนุนผู้พัฒนา",
+    "fil": "SUPORTAHAN ANG DEVELOPER",
+    "vi": "HỖ TRỢ PHÁT TRIỂN"
+  },
+  "Traktir kopi developer": {
+    "en": "Buy the developer a coffee",
+    "zh-Hans": "请开发者喝咖啡",
+    "ja": "開発者をコーヒーで応援",
+    "th": "เลี้ยงกาแฟผู้พัฒนา",
+    "fil": "Ilibre ng kape ang developer",
+    "vi": "Mời nhà phát triển cà phê"
+  },
+  "Memeriksa link donasi...": {
+    "en": "Checking donation link...",
+    "zh-Hans": "正在检查捐赠链接…",
+    "ja": "寄付リンクを確認中…",
+    "th": "กำลังตรวจสอบลิงก์บริจาค",
+    "fil": "Sinusuri ang donation link...",
+    "vi": "Đang kiểm tra liên kết quyên góp..."
+  },
+  "Kembali ke Mechanic Hub": {
+    "en": "Back to Mechanic Hub",
+    "zh-Hans": "返回 Mechanic Hub",
+    "ja": "Mechanic Hub に戻る",
+    "th": "กลับไปยัง Mechanic Hub",
+    "fil": "Bumalik sa Mechanic Hub",
+    "vi": "Quay lại Mechanic Hub"
+  },
+  "Menu": {
+    "en": "Menu",
+    "zh-Hans": "菜单",
+    "ja": "メニュー",
+    "th": "เมนู",
+    "fil": "Menu",
+    "vi": "Menu"
   }
 };

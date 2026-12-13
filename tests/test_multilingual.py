@@ -6,8 +6,13 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 import manual_index as m
 import search_technical as t
 from search_document import search_document
+from reference_assistant import plan
 
 class MultilingualTests(unittest.TestCase):
+    def test_assistant_cjk_and_thai(self):
+        self.assertEqual(plan("请检查编码器故障","reference"),("reference","编码器"))
+        self.assertEqual(plan("ตรวจสอบเอนโค้ดเดอร์","reference"),("reference","เอนโค้ดเดอร์"))
+
     def test_cross_language_scope_and_exact_code(self):
         with sqlite3.connect(":memory:") as c:
             c.row_factory=sqlite3.Row
