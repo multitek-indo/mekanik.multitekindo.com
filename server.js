@@ -6,7 +6,7 @@ const {createPrerender,pauseReason}=require("./js/prerender");
 const crypto=require("node:crypto"),{createDiskCache}=require("./js/render_disk_cache");
 const {createAnalytics}=require("./js/analytics"),seo=require("./js/seo"),{catalogCache,revision}=require("./js/catalog_cache");
 const {createGuard}=require("./js/content_guard"),{workQueue}=require("./js/work_queue"),{createAccess}=require("./js/restricted_access");
-const files=new Set(["robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","js/outbound.js","assets/emblem.webp","manifest.webmanifest","jobs.html","js/jobs_ui.js","css/jobs.css"]);
+const files=new Set(["data/i18n.js","js/i18n.js","robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","js/outbound.js","assets/emblem.webp","manifest.webmanifest","jobs.html","js/jobs_ui.js","css/jobs.css"]);
 const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp",".webmanifest":"application/manifest+json; charset=utf-8"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
 const queryWork=workQueue({workers:6,maxPending:160,maxWait:25000});

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from contextlib import closing
 import manual_index as m
+from search_technical import variants
 
 def search_document(c, doc_id, q):
     if not m.ID.fullmatch(doc_id) or not q.strip() or len(q)>100:
@@ -13,11 +14,18 @@ def search_document(c, doc_id, q):
     if doc is None:
         raise ValueError("Unknown document")
     match, is_code = m.match_query(q)
-    rows = c.execute("""SELECT page, body, method FROM page_fts
-        WHERE page_fts MATCH ? AND doc_id=?
-        ORDER BY CAST(page AS INTEGER) LIMIT 5000""", (match,doc_id))
-    results = [{"page":int(r["page"]), "excerpt":m.excerpt(r["body"],q,is_code),
-                "method":r["method"]} for r in rows if 1<=int(r["page"])<=doc["pages"]]
+    found = {}
+    for term in [q, *([] if is_code else variants(q))]:
+        match, code = m.match_query(term)
+        rows = c.execute("""SELECT page, body, method FROM page_fts
+            WHERE page_fts MATCH ? AND doc_id=?
+            ORDER BY CAST(page AS INTEGER) LIMIT 5000""", (match,doc_id))
+        for r in rows:
+            page = int(r["page"])
+            if 1 <= page <= doc["pages"] and page not in found:
+                found[page] = {"page":page,"excerpt":m.excerpt(r["body"],term,code),
+                               "method":r["method"],"matched_query":term}
+    results = [found[p] for p in sorted(found)]
     return {"results":results,"matched_pages":len(results),"pages":doc["pages"],
             "missing_or_partial_pages":doc["missing"],"type":"exact-code" if is_code else "keyword"}
 
