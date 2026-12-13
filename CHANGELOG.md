@@ -1,5 +1,11 @@
 # Changelog
 
+## [6.7.0] — Multilingual V1 / 2026-12-13
+- Seven public UI locales and bounded technical synonym search, preserving exact fault codes and document access controls.
+- Browser-dependent on-demand excerpt translation; full-page translation, complete dynamic/SEO/admin localization and adaptive OCR remain out of scope.
+- PR #28: owner-provided 71 Node + 139 Python tests, 14 browser cases, 7 staging HTTP routes and 8 production asset checks PASS. Runtime deployed at 5260b92afe8d2af09f3d01922985df704dfdf5b2.
+- Version alignment: public footer, admin header, all six target locale footer entries, package metadata and current documentation. No functional code or configuration changes. [Release notes](docs/RELEASE-V6.7.0.md).
+
 ## [6.6.2] — V6.6B / 2026-12-13
 - V6.6A: public reader memory-only bounded blob cache, viewport priority and request cancellation (PR #25).
 - V6.6B: scroll settling, bounded Retry-After retry and session page budget; network and access protections retained (PR #26). Host Node suite 69/69 PASS; production deployment verified by owner. Owner reports improved reading; residual rate limiting is possible.

@@ -1,4 +1,4 @@
-# Multilingual V1 (staged feature)
+# Multilingual V1 — production scope
 
 Seven locales: id, en, zh-Hans (Simplified Chinese), ja, th, fil (Filipino), vi. No dependency on a third-party service for ordinary browsing or search. Browser preference / local selection; source fallback. Seed catalog covers authored static body labels, descriptions, example fields and safety notices; runtime dynamic sentences, SEO and admin localization are not complete. Identifiers, names and units deliberately remain unchanged. Not a production-complete localization.
 
@@ -12,4 +12,4 @@ Seven locales: id, en, zh-Hans (Simplified Chinese), ja, th, fil (Filipino), vi.
 ## QA before merge
 Run node --check on modified JS, npm test, npm run test:index. In staging, verify each locale, small screens, original PDF, code searches, ACL and rate limit, translated query highlight, unsupported browser fallback and locale persistence. Complete catalog and browser translation compatibility before claiming all seven languages fully supported. No production deploy or database migration in this branch.
 
-Integrated with main V6.6.2 (5796edd32ca447daad2a9090c7e880fb78e6afb4); version metadata retained.
+Integrated with main V6.6.2 (5796edd32ca447daad2a9090c7e880fb78e6afb4), then deployed at 5260b92afe8d2af09f3d01922985df704dfdf5b2. PR #28 records scoped host/browser and production acceptance. All eight OCR models installed; OCR configuration and existing index unchanged. Version alignment v6.7.0 does not change multilingual functionality. Historical QA instructions above remain relevant for future changes.

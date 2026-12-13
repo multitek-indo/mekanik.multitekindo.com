@@ -1,16 +1,17 @@
 # Multitek Mechanic Hub
 
-**Acuan rilis: v6.6.2 (V6.6B), 13 Desember 2026.** Runtime V6.6B telah diterapkan pada commit `71bb3357069b7c3aa09e8233e774694e499868a3` (PR #26). Sinkronisasi v6.6.2 hanya label UI, metadata package dan dokumentasi; tidak ada perubahan logika, konfigurasi, schema atau worker. Verifikasi commit deploy dan tag rilis sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host.
+**Acuan rilis: v6.7.0 (Multilingual V1), 13 Desember 2026.** Runtime multilingual telah diterapkan pada commit `5260b92afe8d2af09f3d01922985df704dfdf5b2` (PR #28); sinkronisasi v6.7.0 hanya label, entri terjemahan versi, metadata package dan dokumentasi. Verifikasi SHA deploy dan tag sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host.
 
 Portal manual book dan pengetahuan teknis garment: pencarian lokal, reader, OCR/indexing, bulk PDF download, document recovery dan admin access control.
 
 ## Mulai dari sini
 - [Pusat dokumentasi (START HERE)](docs/START-HERE.md)
-- [Release notes v6.6.2](docs/RELEASE-V6.6.2.md)
+- [Release notes v6.7.0](docs/RELEASE-V6.7.0.md)
 - [Instalasi baru / rebuild](docs/INSTALL-CURRENT.md)
 - [Migrasi dan disaster recovery](docs/MIGRATION-CURRENT.md)
 - [Maintenance dan troubleshooting](docs/OPERATIONS-CURRENT.md)
 - [Reader flow control](docs/READER-V66B.md)
+- [Multilingual V1](docs/MULTILINGUAL-V1.md)
 - [Riwayat perubahan](CHANGELOG.md)
 
 ## Prinsip instalasi

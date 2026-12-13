@@ -1,10 +1,10 @@
-# Multitek Mechanic Hub — acuan operasional v6.6.2
+# Multitek Mechanic Hub — acuan operasional v6.7.0
 
-**Acuan rilis: v6.6.2 (V6.6B), 13 Desember 2026.** Runtime V6.6B telah diterapkan pada commit `71bb3357069b7c3aa09e8233e774694e499868a3` (PR #26). Sinkronisasi v6.6.2 hanya label UI, metadata package dan dokumentasi; tidak ada perubahan logika, konfigurasi, schema atau worker. Verifikasi commit deploy dan tag rilis sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host.
+**Acuan rilis: v6.7.0 (Multilingual V1), 13 Desember 2026.** Runtime multilingual telah diterapkan pada commit `5260b92afe8d2af09f3d01922985df704dfdf5b2` (PR #28); sinkronisasi v6.7.0 hanya label, entri terjemahan versi, metadata package dan dokumentasi. Verifikasi SHA deploy dan tag sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host.
 
 | Kebutuhan | Dokumen aktif |
 |---|---|
-| Versi, QA, deployment dan rollback | [RELEASE-V6.6.2.md](RELEASE-V6.6.2.md) |
+| Versi, QA, deployment dan rollback | [RELEASE-V6.7.0.md](RELEASE-V6.7.0.md) |
 | Install baru / rebuild host (perlu QA target) | [INSTALL-CURRENT.md](INSTALL-CURRENT.md) |
 | Migrasi / disaster recovery (perlu QA target) | [MIGRATION-CURRENT.md](MIGRATION-CURRENT.md) |
 | Operasional / maintenance / troubleshooting | [OPERATIONS-CURRENT.md](OPERATIONS-CURRENT.md) |
@@ -13,8 +13,8 @@
 | Detail downloader & recovery | [BULK-DOWNLOAD.md](BULK-DOWNLOAD.md) (historical feature notes) |
 
 ## Versi yang berlaku
-- V6.6B / v6.6.2 adalah versi produk; nomor internal modul atau schema lama bukan target deployment.
-- Runtime yang telah diuji dan diterapkan: `71bb3357069b7c3aa09e8233e774694e499868a3`; 69/69 Node tests, smoke reader lokal 1/1. V6.5 sebelumnya lulus 192 tests dan lima adapter smoke tests.
+- v6.7.0 / Multilingual V1 adalah versi produk; nomor internal modul atau schema lama bukan target deployment.
+- Runtime yang telah diuji dan diterapkan: `5260b92afe8d2af09f3d01922985df704dfdf5b2`; 71/71 Node, 139/139 Python, 14/14 browser QA, 7/7 staging HTTP, 8/8 production asset checks (PR #28).
 - Release alignment tidak mengubah runtime logic. Gunakan SHA/tag rilis yang telah diverifikasi, bukan commit historis.
 - Fresh install/migration end-to-end di VPS lain belum diverifikasi. Kebijakan automatic archive audit tetap mengikuti konfigurasi host.
 
