@@ -10,6 +10,10 @@
     "dev": "node server.js",
     "test": "node --test tests/*.test.js",
     "library:publish": "node scripts/publish-manuals.js",
-    "test:index": "python3 -m unittest discover -s tests -p 'test_*.py'"
+    "test:index": "python3 -m unittest discover -s tests -p 'test_*.py'",
+    "i18n:sync": "python3 scripts/sync_i18n.py",
+    "i18n:translate": "python3 scripts/sync_i18n.py --translate",
+    "i18n:check": "python3 scripts/sync_i18n.py --check",
+    "pretest": "npm run i18n:sync"
   }
 }

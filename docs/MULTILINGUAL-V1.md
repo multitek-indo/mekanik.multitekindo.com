@@ -1,0 +1,13 @@
+# Multilingual V1 (staged feature)
+
+Seven locales: id, en, zh-Hans (Simplified Chinese), ja, th, fil (Filipino), vi. No dependency on a third-party service for ordinary browsing or search. Browser preference / local selection; source fallback. Seed catalog covers core labels, not every sentence. Not a production-complete localization.
+
+## Developer workflow
+- npm run i18n:sync discovers static UI in index.html/jobs.html and literal MTKI.t("message") calls; preserves existing translations and registers new entries. npm test invokes it automatically. Commit the resulting data/i18n.js changes. For new dynamic UI use explicit MTKI.t calls; do not wrap user content or manual excerpts. SEO dynamic and admin coverage are incomplete.
+- To translate missing authored UI only, set MTK_I18N_TRANSLATE_URL to a trusted LibreTranslate-compatible /translate endpoint and optional MTK_I18N_API_KEY outside Git. Run npm run i18n:translate (bounded to 120 requests per run); review translations and repeat until npm run i18n:check passes. Filipino provider support varies; leave gaps as source fallback. Never pass manual content, secrets or user queries to this provider. No background requests during website visits.
+- Current technical vocabulary has 16 concept groups. Extend scripts/multilingual_terms.py with reviewed garment terminology. Exact fault codes never expand. Reader searches original indexed pages with bounded synonyms; matching query is returned for highlight. SQLite FTS5 tokenization may miss unsegmented CJK/Thai; this is not a comprehensive multilingual semantic index.
+- Excerpt translation is explicitly invoked using browser LanguageDetector/Translator when available. No new server endpoint or document export. Original image/excerpt stays authoritative. Browser/language support varies, including Filipino; no claim of full-page PDF translation. Restricted document checks and watermarks remain unchanged. No translation of scanned page images yet.
+- Existing OCR language packs/configuration are not changed. Validate installed packs (eng, ind, chi_sim, jpn, tha, tgl, vie), benchmark on a small batch first; do not globally rebuild the live DB or increase OCR concurrency. Existing page_highlight language list limit also needs review before enabling all seven packs at once.
+
+## QA before merge
+Run node --check on modified JS, npm test, npm run test:index. In staging, verify each locale, small screens, original PDF, code searches, ACL and rate limit, translated query highlight, unsupported browser fallback and locale persistence. Complete catalog and browser translation compatibility before claiming all seven languages fully supported. No production deploy or database migration in this branch.

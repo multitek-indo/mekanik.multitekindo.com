@@ -21,13 +21,16 @@ GROUPS = [
  ("encoder","enkoder"),
 ]
 
+from multilingual_terms import GROUPS as MULTILINGUAL
+GROUPS = [tuple(dict.fromkeys((*group, *next((g for g in MULTILINGUAL if g[0] == group[0]), ())))) for group in GROUPS] + [tuple(g) for g in MULTILINGUAL if not any(g[0] == old[0] for old in GROUPS)]
+
 def variants(q):
     q=m.normalized(q).strip()
     if m.CODE.fullmatch(q):
         return []
     for group in GROUPS:
         if q in group:
-            return [s for s in group if s!=q][:3]
+            return [s for s in group if s!=q][:9]
     return []
 
 def search(c,q,brand,model=""):
