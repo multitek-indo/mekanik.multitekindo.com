@@ -111,11 +111,29 @@ function readerPagePlan(n,last,low,high){
  order.push(...urgent);for(let i=last+1;i<=high;i++)order.push(i);
  for(let i=n-1;i>=low;i--)order.push(i);return {urgent,order};
 }
+// A single wake-up per reader; no retry loops during server cooldown.
+function readerWake(s,until){
+ if(s.disposed||!Number.isFinite(until))return;
+ if(s.wakeTimer&&s.wakeAt<=until)return;
+ clearTimeout(s.wakeTimer);s.wakeAt=until;
+ s.wakeTimer=setTimeout(()=>{s.wakeTimer=null;s.wakeAt=0;if(!s.disposed)queueReader();},Math.max(1,until-Date.now()));
+}
+function readerRetrySeconds(value,now=Date.now()){
+ const raw=String(value??"").trim();
+ if(/^\d+$/.test(raw)){const n=Number(raw);if(Number.isSafeInteger(n))return Math.max(1,Math.min(86400,n));}
+ const date=raw?Date.parse(raw):NaN;
+ return Number.isFinite(date)?Math.max(1,Math.min(86400,Math.ceil((date-now)/1000))):3;
+}
+function readerWaitText(seconds){
+ if(seconds<60)return seconds+" detik";
+ const minutes=Math.ceil(seconds/60);
+ return minutes<60?minutes+" menit":Math.ceil(minutes/60)+" jam";
+}
 function canCacheReader(s){return s.doc.restricted===false&&!memberName&&!s.cacheDisabled;}
 function disableReaderCache(s){s.cacheDisabled=true;s.cache.clear();}
 function disposeReader(s){
  if(!s)return;
- s.disposed=true;
+ s.disposed=true;clearTimeout(s.wakeTimer);s.wakeTimer=null;
  for(const job of [...s.inflight.values()])job.cancel();
  s.cache.clear();s.markCache.clear();
  if(s.abort)s.abort.abort();if(s.markAbort)s.markAbort.abort();
@@ -187,16 +205,25 @@ function updateReader(){
   }
  }
  // Prefer visible pages; cancel obsolete work on long jumps.
- const {urgent,order}=readerPagePlan(n,last,low,high),wanted=new Set(order);
+ // Only one forward speculative page; no backward prefetch on a jump.
+ const {urgent,order}=readerPagePlan(n,last,n,Math.min(s.doc.pages,last+1)),wanted=new Set(order);
+ const now=Date.now(),blocked=s.blockedUntil||0,settle=s.scrollUntil||0;
+ const urgentSet=new Set(urgent);
  for(const [k,job] of [...s.inflight])if(!wanted.has(k))job.cancel();
  if(urgent.some(k=>s.slots[k-1].state==="idle")&&s.inflight.size>=s.parallel){
-  const urgentSet=new Set(urgent);
   const speculative=[...s.inflight].reverse().find(([k])=>!urgentSet.has(k));
   if(speculative)speculative[1].cancel();
  }
  for(const k of order){
   if(s.inflight.size>=s.parallel)break;
-  if(s.slots[k-1].state==="idle")startReaderPage(s,k);
+  const slot=s.slots[k-1];if(slot.state!=="idle")continue;
+  const cached=canCacheReader(s)&&s.cache.get(k);
+  if(!cached&&blocked>now){
+   if(urgentSet.has(k))slot.note.textContent="Batas baca sementara. Otomatis mencoba lagi dalam "+readerWaitText(Math.ceil((blocked-now)/1000))+".";
+   readerWake(s,blocked);continue;
+  }
+  if(!cached&&settle>now){readerWake(s,settle);continue;}
+  startReaderPage(s,k);
  }
 }
 function startReaderPage(s,k){
@@ -222,7 +249,7 @@ function startReaderPage(s,k){
    s.cache.drop(k);
    img.remove();slot.state="error";slot.note.textContent=errorMessage||("Halaman "+k+" gagal dimuat.");
    const retry=el("button","Coba lagi","secondary");retry.type="button";
-   retry.onclick=()=>{if(reader!==s||s.disposed)return;slot.state="idle";slot.note.textContent="Halaman "+k;queueReader();};
+   retry.onclick=()=>{if(reader!==s||s.disposed)return;slot.rateAttempts=0;slot.state="idle";slot.note.textContent="Halaman "+k;queueReader();};
    slot.note.append(" ",retry);
   }
   queueReader();
@@ -237,11 +264,20 @@ function startReaderPage(s,k){
   const cached=canCacheReader(s)?s.cache.get(k):null;
   if(cached)blob=cached;
   else{
+   if((s.blockedUntil||0)>Date.now()){finish(false,true);return;}
    let r=await protectedFetch(s.doc.url+"/"+k,{cache:"no-store",signal:controller.signal});
    if(settled||reader!==s||s.disposed)return;
    if(r.status===403){disableReaderCache(s);await allowDocument(s,true);if(settled||reader!==s||s.disposed)return;r=await protectedFetch(s.doc.url+"/"+k,{cache:"no-store",signal:controller.signal});}
-   if(!r.ok){if(r.status===401||r.status===403)disableReaderCache(s);const delay=Number(r.headers.get("Retry-After")||0);throw Error(r.status===429?"Batas baca sementara. Coba lagi dalam "+Math.max(1,Math.ceil(delay/60))+" menit.":"Server sedang memuat manual. Coba lagi.");}
-   blob=await r.blob();fresh=true;
+   if(r.status===429){
+    const seconds=readerRetrySeconds(r.headers.get("Retry-After"));
+    s.blockedUntil=Math.max(s.blockedUntil||0,Date.now()+seconds*1000+150);
+    slot.rateAttempts=(slot.rateAttempts||0)+1;
+    if(r.body)void r.body.cancel().catch(()=>{});
+    if(slot.rateAttempts<=3){finish(false,true);readerWake(s,s.blockedUntil);return;}
+    throw Error("Batas baca sementara. Coba kembali setelah "+readerWaitText(seconds)+".");
+   }
+   if(!r.ok){if(r.status===401||r.status===403)disableReaderCache(s);throw Error("Server sedang memuat manual. Coba lagi.");}
+   blob=await r.blob();fresh=true;slot.rateAttempts=0;
   }
   if(settled||reader!==s||s.disposed)return;
   objectURL=URL.createObjectURL(blob);img.src=objectURL;
@@ -252,14 +288,14 @@ function startReaderPage(s,k){
   if(e.reason==="member_required"&&reader===s){dialog.close();showMember(s.doc);}
  });
 }
-content.addEventListener("scroll",queueReader,{passive:true});
+content.addEventListener("scroll",()=>{if(reader)reader.scrollUntil=Date.now()+180;queueReader();},{passive:true});
 const readerResize=new ResizeObserver(()=>{const s=reader;if(s)fitReader(s,s.anchor);});
 readerResize.observe(content);
 function jumpPage(n){
  const s=reader;if(!s||!Number.isInteger(n))return;
  n=Math.max(1,Math.min(s.doc.pages,n));
  content.scrollTop=s.slots[n-1].node.offsetTop;
- setReaderPage(s,n);queueReader();
+ setReaderPage(s,n);s.scrollUntil=Date.now()+180;queueReader();
 }
 function resetFind(){
  $("pdf-find-q").value="";$("pdf-find-status").textContent="Cari kata atau kode dalam manual ini.";
@@ -285,7 +321,7 @@ function openReader(x,grantUntil){
  $("pdf-consult").href=wa("Halo Multitek, saya sedang membaca "+x.title+" ("+x.brand+" "+x.model+"). Mohon bantuan teknis. Sumber: Mechanic Hub");$("pdf-share").textContent="Bagikan";
  const mobile=matchMedia("(max-width: 700px)").matches||((navigator.deviceMemory||8)<=4);
  const publicCache=x.restricted===false&&!memberName;
- const s={doc:x,grantUntil,page:1,zoom:100,fit:matchMedia("(max-width: 700px)").matches?"width":"page",slots:[],loaded:new Set(),hits:[],hit:-1,seq:0,anchor:null,markQuery:"",markCache:new Map(),markIndex:0,markSeq:0,markAbort:null,focusPending:false,inflight:new Map(),parallel:publicCache?2:1,cache:readerBlobCache((mobile?64:192)*1024*1024,mobile?96:160),disposed:false};
+ const s={doc:x,grantUntil,page:1,zoom:100,fit:matchMedia("(max-width: 700px)").matches?"width":"page",slots:[],loaded:new Set(),hits:[],hit:-1,seq:0,anchor:null,markQuery:"",markCache:new Map(),markIndex:0,markSeq:0,markAbort:null,focusPending:false,inflight:new Map(),parallel:publicCache?2:1,cache:readerBlobCache((mobile?64:192)*1024*1024,mobile?96:160),disposed:false,blockedUntil:0,scrollUntil:0,wakeTimer:null,wakeAt:0};
  disposeReader(reader);
  reader=s;dialog.classList.remove("reader-focus");$("pdf-focus-exit").hidden=true;$("pdf-focus").setAttribute("aria-pressed","false");content.replaceChildren();
  $("pdf-zoom").textContent="100%";$("pdf-title").textContent=x.title;
@@ -309,7 +345,7 @@ $("pdf-minus").onclick=()=>changeZoom(-25);$("pdf-plus").onclick=()=>changeZoom(
 $("pdf-close").addEventListener("click",()=>$("pdf-dialog").close());
 $("pdf-share").onclick=async()=>{if(!reader)return;const url=location.origin+"/manual/"+reader.doc.id;try{if(navigator.share){await navigator.share({title:reader.doc.title,url});event("share");}else if(navigator.clipboard){await navigator.clipboard.writeText(url);event("share");$("pdf-share").textContent="Link disalin";}else prompt("Salin link manual:",url);}catch(e){if(e.name!=="AbortError")prompt("Salin link manual:",url);}};
 $("pdf-dialog").addEventListener("close",()=>{if(dialog.open)return;const old=reader;reader=null;disposeReader(old);content.replaceChildren();nextCover();});
-window.addEventListener("pagehide",()=>{if(reader){disableReaderCache(reader);for(const job of [...reader.inflight.values()])job.cancel();}});
+window.addEventListener("pagehide",()=>{if(reader){disableReaderCache(reader);clearTimeout(reader.wakeTimer);reader.wakeTimer=null;for(const job of [...reader.inflight.values()])job.cancel();}});
 function paintMarks(s,page){
  const slot=s.slots[page-1],data=s.markCache.get(page);
  if(!slot)return false;slot.marks?.remove();slot.marks=null;
