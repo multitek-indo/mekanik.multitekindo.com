@@ -21,7 +21,7 @@ function jobCard(x){
  return card;
 }
 async function load(){
- if(busy)return;busy=true;el("prev").disabled=el("next").disabled=true;el("list-status").textContent="Memuat lowongan...";
+ if(busy)return;busy=true;el("prev").disabled=el("next").disabled=true;el("list-status").textContent=MTKI.t("Memuat lowongan...");
  try{const x=await request("/api/jobs?page="+page);el("job-list").replaceChildren(...x.rows.map(jobCard));el("list-status").textContent=x.total?x.total+" lowongan aktif":"Belum ada lowongan. Jadilah perusahaan pertama yang memasang lowongan.";el("page-label").textContent="Halaman "+page+" / "+Math.max(1,Math.ceil(x.total/20));el("prev").disabled=page<=1;el("next").disabled=page*20>=x.total;}catch(e){el("list-status").textContent=e.message;}finally{busy=false;}
 }
 el("prev").onclick=()=>{if(page>1){page--;void load();}};

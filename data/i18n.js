@@ -1591,5 +1591,405 @@ globalThis.MTK_TRANSLATIONS = {
     "th": "เมนู",
     "fil": "Menu",
     "vi": "Menu"
+  },
+  "MULTITEK": {
+    "en": "MULTITEK",
+    "zh-Hans": "MULTITEK",
+    "ja": "MULTITEK",
+    "th": "MULTITEK",
+    "fil": "MULTITEK",
+    "vi": "MULTITEK"
+  },
+  "MECHANIC HUB": {
+    "en": "MECHANIC HUB",
+    "zh-Hans": "MECHANIC HUB",
+    "ja": "MECHANIC HUB",
+    "th": "MECHANIC HUB",
+    "fil": "MECHANIC HUB",
+    "vi": "MECHANIC HUB"
+  },
+  "Multitek Indonesia": {
+    "en": "Multitek Indonesia",
+    "zh-Hans": "Multitek Indonesia",
+    "ja": "Multitek Indonesia",
+    "th": "Multitek Indonesia",
+    "fil": "Multitek Indonesia",
+    "vi": "Multitek Indonesia"
+  },
+  "MULTITEK INDONESIA": {
+    "en": "MULTITEK INDONESIA",
+    "zh-Hans": "MULTITEK INDONESIA",
+    "ja": "MULTITEK INDONESIA",
+    "th": "MULTITEK INDONESIA",
+    "fil": "MULTITEK INDONESIA",
+    "vi": "MULTITEK INDONESIA"
+  },
+  "pF": {
+    "en": "pF",
+    "zh-Hans": "pF",
+    "ja": "pF",
+    "th": "pF",
+    "fil": "pF",
+    "vi": "pF"
+  },
+  "nF": {
+    "en": "nF",
+    "zh-Hans": "nF",
+    "ja": "nF",
+    "th": "nF",
+    "fil": "nF",
+    "vi": "nF"
+  },
+  "µF": {
+    "en": "µF",
+    "zh-Hans": "µF",
+    "ja": "µF",
+    "th": "µF",
+    "fil": "µF",
+    "vi": "µF"
+  },
+  "© Multitek Indonesia · v1.1.0": {
+    "en": "© Multitek Indonesia · v1.1.0",
+    "zh-Hans": "© Multitek Indonesia · v1.1.0",
+    "ja": "© Multitek Indonesia · v1.1.0",
+    "th": "© Multitek Indonesia · v1.1.0",
+    "fil": "© Multitek Indonesia · v1.1.0",
+    "vi": "© Multitek Indonesia · v1.1.0"
+  },
+  "Multitek Mechanic Hub ·": {
+    "en": "Multitek Mechanic Hub ·",
+    "zh-Hans": "Multitek Mechanic Hub ·",
+    "ja": "Multitek Mechanic Hub ·",
+    "th": "Multitek Mechanic Hub ·",
+    "fil": "Multitek Mechanic Hub ·",
+    "vi": "Multitek Mechanic Hub ·"
+  },
+  "multitekindo.com": {
+    "en": "multitekindo.com",
+    "zh-Hans": "multitekindo.com",
+    "ja": "multitekindo.com",
+    "th": "multitekindo.com",
+    "fil": "multitekindo.com",
+    "vi": "multitekindo.com"
+  },
+  "Multitek Mechanic Hub": {
+    "en": "Multitek Mechanic Hub",
+    "zh-Hans": "Multitek Mechanic Hub",
+    "ja": "Multitek Mechanic Hub",
+    "th": "Multitek Mechanic Hub",
+    "fil": "Multitek Mechanic Hub",
+    "vi": "Multitek Mechanic Hub"
+  },
+  "© Multitek Indonesia": {
+    "en": "© Multitek Indonesia",
+    "zh-Hans": "© Multitek Indonesia",
+    "ja": "© Multitek Indonesia",
+    "th": "© Multitek Indonesia",
+    "fil": "© Multitek Indonesia",
+    "vi": "© Multitek Indonesia"
+  },
+  "103 / 4R7": {
+    "en": "103 / 4R7",
+    "zh-Hans": "103 / 4R7",
+    "ja": "103 / 4R7",
+    "th": "103 / 4R7",
+    "fil": "103 / 4R7",
+    "vi": "103 / 4R7"
+  },
+  "1790G": {
+    "en": "1790G",
+    "zh-Hans": "1790G",
+    "ja": "1790G",
+    "th": "1790G",
+    "fil": "1790G",
+    "vi": "1790G"
+  },
+  "08... atau +62...": {
+    "en": "08... atau +62...",
+    "zh-Hans": "08... atau +62...",
+    "ja": "08... atau +62...",
+    "th": "08... atau +62...",
+    "fil": "08... atau +62...",
+    "vi": "08... atau +62..."
+  },
+  "https://...": {
+    "en": "https://...",
+    "zh-Hans": "https://...",
+    "ja": "https://...",
+    "th": "https://...",
+    "fil": "https://...",
+    "vi": "https://..."
+  },
+  "· Dukungan teknis mesin garment, PCB, servo & control box": {
+    "en": "· Garment machine, PCB, servo & control box support",
+    "zh-Hans": "· 服装设备、PCB、伺服及控制箱技术支持",
+    "ja": "・縫製機器、基板、サーボ、制御ボックスの技術支援",
+    "th": "· สนับสนุนเครื่องจักร garment, PCB, เซอร์โว และกล่องควบคุม",
+    "fil": "· Suporta sa garment machine, PCB, servo at control box",
+    "vi": "· Hỗ trợ kỹ thuật máy may, PCB, servo và hộp điều khiển"
+  },
+  "YouTube Multitek ↗": {
+    "en": "Multitek YouTube ↗",
+    "zh-Hans": "Multitek YouTube ↗",
+    "ja": "Multitek YouTube ↗",
+    "th": "YouTube Multitek ↗",
+    "fil": "YouTube ng Multitek ↗",
+    "vi": "YouTube Multitek ↗"
+  },
+  "Resistor SMD": {
+    "en": "SMD resistor",
+    "zh-Hans": "贴片电阻",
+    "ja": "チップ抵抗",
+    "th": "ตัวต้านทาน SMD",
+    "fil": "SMD resistor",
+    "vi": "Điện trở SMD"
+  },
+  "Mechanic Hub adalah fasilitas referensi teknis gratis dari Multitek Indonesia untuk membantu pekerjaan mekanik garment.": {
+    "en": "Mechanic Hub is Multitek Indonesia's free technical reference facility for garment mechanics.",
+    "zh-Hans": "Mechanic Hub 是 Multitek Indonesia 为服装设备维修人员提供的免费技术资料平台。",
+    "ja": "Mechanic Hub は Multitek Indonesia が縫製機器整備士向けに提供する無料の技術資料サイトです。",
+    "th": "Mechanic Hub เป็นแหล่งข้อมูลอ้างอิงทางเทคนิคฟรีจาก Multitek Indonesia สำหรับช่างเครื่องจักร garment",
+    "fil": "Ang Mechanic Hub ay libreng teknikal na sanggunian ng Multitek Indonesia para sa mekaniko ng garment.",
+    "vi": "Mechanic Hub là nền tảng tài liệu kỹ thuật miễn phí của Multitek Indonesia dành cho thợ máy ngành may."
+  },
+  "PCB & control box": {
+    "en": "PCB & control box",
+    "zh-Hans": "PCB 与控制箱",
+    "ja": "基板と制御ボックス",
+    "th": "PCB และกล่องควบคุม",
+    "fil": "PCB at control box",
+    "vi": "PCB và hộp điều khiển"
+  },
+  "Diskusikan gejala kerusakan, kode alarm dan kebutuhan pemeriksaan elektronik mesin.": {
+    "en": "Discuss symptoms, alarm codes and electronic inspection requirements.",
+    "zh-Hans": "讨论故障现象、报警代码和电子检查需求。",
+    "ja": "故障症状、アラームコード、電子回路の点検についてご相談ください。",
+    "th": "ปรึกษาอาการเสีย รหัสเตือน และการตรวจสอบอิเล็กทรอนิกส์ของเครื่อง",
+    "fil": "Talakayin ang sintomas, alarm code at kailangang electronic inspection.",
+    "vi": "Trao đổi về triệu chứng, mã cảnh báo và nhu cầu kiểm tra điện tử."
+  },
+  "Servo & parameter mesin": {
+    "en": "Servo & machine parameters",
+    "zh-Hans": "伺服与机器参数",
+    "ja": "サーボと機械パラメータ",
+    "th": "เซอร์โวและพารามิเตอร์เครื่อง",
+    "fil": "Servo at machine parameters",
+    "vi": "Servo và thông số máy"
+  },
+  "Konsultasi kebutuhan pemeriksaan servo dan referensi parameter sesuai model serta revisi mesin.": {
+    "en": "Consult on servo inspection and parameter references for the machine model and revision.",
+    "zh-Hans": "咨询与机器型号及版本相符的伺服检查和参数资料。",
+    "ja": "型式と機械の改訂版に応じたサーボ点検とパラメータ資料をご相談ください。",
+    "th": "ปรึกษาการตรวจสอบเซอร์โวและข้อมูลพารามิเตอร์ตามรุ่นและรุ่นปรับปรุงของเครื่อง",
+    "fil": "Kumonsulta tungkol sa servo inspection at parameter reference ayon sa modelo at revision.",
+    "vi": "Tư vấn kiểm tra servo và tài liệu thông số theo mẫu và phiên bản máy."
+  },
+  "Manual & software": {
+    "en": "Manuals & software",
+    "zh-Hans": "手册与软件",
+    "ja": "マニュアルとソフトウェア",
+    "th": "คู่มือและซอฟต์แวร์",
+    "fil": "Mga manwal at software",
+    "vi": "Tài liệu và phần mềm"
+  },
+  "Butuh referensi yang belum ditemukan? Tanyakan ketersediaan manual dan dukungan software yang sesuai.": {
+    "en": "Need a reference you cannot find? Ask about manual availability and suitable software support.",
+    "zh-Hans": "找不到所需资料？请咨询手册供应情况及合适的软件支持。",
+    "ja": "資料が見つかりませんか？マニュアルの有無と適切なソフトウェア支援をご確認ください。",
+    "th": "ไม่พบข้อมูลที่ต้องการหรือไม่ สอบถามคู่มือและการสนับสนุนซอฟต์แวร์ที่เหมาะสม",
+    "fil": "Hindi makita ang sanggunian? Magtanong tungkol sa available na manwal at angkop na software support.",
+    "vi": "Chưa tìm được tài liệu? Hỏi về tài liệu hiện có và hỗ trợ phần mềm phù hợp."
+  },
+  "Sampaikan jenis mesin, gejala, lokasi, dan kebutuhan. Tim Multitek dapat mendiskusikan lingkup pemeriksaan dan langkah selanjutnya.": {
+    "en": "Share the machine type, symptoms, location and requirements. Multitek can discuss inspection scope and next steps.",
+    "zh-Hans": "请提供机器类型、故障现象、位置和需求。Multitek 团队可讨论检查范围及后续步骤。",
+    "ja": "機種、症状、所在地、ご要望をお知らせください。Multitek が点検範囲と次の手順をご相談します。",
+    "th": "แจ้งชนิดเครื่อง อาการ สถานที่ และความต้องการ ทีม Multitek จะหารือขอบเขตการตรวจสอบและขั้นตอนถัดไป",
+    "fil": "Ibigay ang uri ng makina, sintomas, lokasyon at pangangailangan. Maaaring talakayin ng Multitek ang saklaw ng inspeksyon at susunod na hakbang.",
+    "vi": "Cung cấp loại máy, triệu chứng, địa điểm và nhu cầu. Multitek có thể trao đổi phạm vi kiểm tra và bước tiếp theo."
+  },
+  "Butuh pemeriksaan PCB, servo, control box, software atau referensi mesin garment? Diskusikan kebutuhan teknisi dan perusahaan Anda dengan tim Multitek.": {
+    "en": "Need PCB, servo, control box, software support or garment machine references? Discuss your needs with Multitek.",
+    "zh-Hans": "需要 PCB、伺服、控制箱、软件支持或服装设备资料？请与 Multitek 团队讨论需求。",
+    "ja": "基板、サーボ、制御ボックス、ソフトウェア支援、縫製機器資料が必要ですか？Multitek にご相談ください。",
+    "th": "ต้องการตรวจสอบ PCB เซอร์โว กล่องควบคุม ซอฟต์แวร์ หรือข้อมูลเครื่องจักร garment หรือไม่ ปรึกษาทีม Multitek",
+    "fil": "Kailangan ng PCB, servo, control box, software support o sanggunian sa garment machine? Talakayin ang pangangailangan sa Multitek.",
+    "vi": "Cần kiểm tra PCB, servo, hộp điều khiển, phần mềm hoặc tài liệu máy may? Trao đổi nhu cầu với Multitek."
+  },
+  "Contoh: JACK A4B": {
+    "en": "Example: JACK A4B",
+    "zh-Hans": "例如：JACK A4B",
+    "ja": "例：JACK A4B",
+    "th": "ตัวอย่าง: JACK A4B",
+    "fil": "Halimbawa: JACK A4B",
+    "vi": "Ví dụ: JACK A4B"
+  },
+  "Contoh: E-07 / motor overload": {
+    "en": "Example: E-07 / motor overload",
+    "zh-Hans": "例如：E-07／电机过载",
+    "ja": "例：E-07／モーター過負荷",
+    "th": "ตัวอย่าง: E-07 / มอเตอร์โหลดเกิน",
+    "fil": "Halimbawa: E-07 / motor overload",
+    "vi": "Ví dụ: E-07 / quá tải động cơ"
+  },
+  "Contoh: A4B": {
+    "en": "Example: A4B",
+    "zh-Hans": "例如：A4B",
+    "ja": "例：A4B",
+    "th": "ตัวอย่าง: A4B",
+    "fil": "Halimbawa: A4B",
+    "vi": "Ví dụ: A4B"
+  },
+  "Contoh: P-01 / speed": {
+    "en": "Example: P-01 / speed",
+    "zh-Hans": "例如：P-01／速度",
+    "ja": "例：P-01／速度",
+    "th": "ตัวอย่าง: P-01 / ความเร็ว",
+    "fil": "Halimbawa: P-01 / bilis",
+    "vi": "Ví dụ: P-01 / tốc độ"
+  },
+  "Contoh: PM-1": {
+    "en": "Example: PM-1",
+    "zh-Hans": "例如：PM-1",
+    "ja": "例：PM-1",
+    "th": "ตัวอย่าง: PM-1",
+    "fil": "Halimbawa: PM-1",
+    "vi": "Ví dụ: PM-1"
+  },
+  "Apa arti error E-013?": {
+    "en": "What does error E-013 mean?",
+    "zh-Hans": "E-013 故障是什么意思？",
+    "ja": "エラー E-013 の意味は？",
+    "th": "ข้อผิดพลาด E-013 หมายถึงอะไร",
+    "fil": "Ano ang ibig sabihin ng error E-013?",
+    "vi": "Lỗi E-013 nghĩa là gì?"
+  },
+  "Encoder, E-013, speed...": {
+    "en": "Encoder, E-013, speed...",
+    "zh-Hans": "编码器、E-013、速度…",
+    "ja": "エンコーダ、E-013、速度…",
+    "th": "เอนโค้ดเดอร์, E-013, ความเร็ว...",
+    "fil": "Encoder, E-013, bilis...",
+    "vi": "Bộ mã hóa, E-013, tốc độ..."
+  },
+  "Temukan peluang kerja di industri garment dan bidang teknik. Lowongan dipasang langsung oleh publik.": {
+    "en": "Find jobs in garment and engineering. Vacancies are posted directly by the public.",
+    "zh-Hans": "查找服装行业和技术领域职位。招聘信息由公众直接发布。",
+    "ja": "縫製業界・技術分野の求人を探す。求人は一般の投稿者が直接掲載します。",
+    "th": "ค้นหางานในอุตสาหกรรมเสื้อผ้าและสายเทคนิค ประกาศงานลงโดยประชาชนโดยตรง",
+    "fil": "Maghanap ng trabaho sa garment at engineering. Direktang nagpo-post ang publiko.",
+    "vi": "Tìm việc trong ngành may và kỹ thuật. Tin tuyển dụng do công chúng đăng trực tiếp."
+  },
+  "Periksa keaslian perusahaan dan kontak sebelum melamar. Jangan transfer uang untuk proses rekrutmen. Multitek bukan agen penyalur kerja dan tidak memverifikasi setiap posting.": {
+    "en": "Verify the company and contact before applying. Never transfer money for recruitment. Multitek is not a recruitment agency and does not verify every post.",
+    "zh-Hans": "申请前请核实公司及联系方式。切勿为招聘流程转账。Multitek 不是招聘中介，不逐条核实发布内容。",
+    "ja": "応募前に会社と連絡先を確認してください。採用手続きのために送金しないでください。Multitek は職業紹介業者ではなく、各投稿を検証していません。",
+    "th": "ตรวจสอบบริษัทและผู้ติดต่อก่อนสมัคร ห้ามโอนเงินเพื่อการรับสมัคร Multitek ไม่ใช่บริษัทจัดหางานและไม่ได้ตรวจสอบทุกประกาศ",
+    "fil": "Beripikahin ang kumpanya at contact bago mag-apply. Huwag magpadala ng pera para sa recruitment. Hindi recruitment agency ang Multitek at hindi nito bineberipika ang bawat post.",
+    "vi": "Xác minh công ty và liên hệ trước khi ứng tuyển. Không chuyển tiền cho quá trình tuyển dụng. Multitek không phải đại lý tuyển dụng và không xác minh từng bài đăng."
+  },
+  "UNTUK HRD & PERUSAHAAN": {
+    "en": "FOR HR & COMPANIES",
+    "zh-Hans": "面向人力资源与企业",
+    "ja": "人事・企業向け",
+    "th": "สำหรับฝ่ายบุคคลและบริษัท",
+    "fil": "PARA SA HR AT KUMPANYA",
+    "vi": "DÀNH CHO NHÂN SỰ VÀ DOANH NGHIỆP"
+  },
+  "Gratis, tanpa akun dan langsung terbit jika lolos pemeriksaan otomatis.": {
+    "en": "Free, no account needed; published immediately if automated checks pass.",
+    "zh-Hans": "免费，无需账户；通过自动检查后立即发布。",
+    "ja": "無料・登録不要。自動チェック通過後に公開されます。",
+    "th": "ฟรี ไม่ต้องมีบัญชี เผยแพร่ทันทีเมื่อผ่านการตรวจสอบอัตโนมัติ",
+    "fil": "Libre, walang account; agad na ipo-publish kapag pumasa sa automated check.",
+    "vi": "Miễn phí, không cần tài khoản; đăng ngay nếu vượt qua kiểm tra tự động."
+  },
+  "JPG, PNG atau WebP, maksimal 10 MB. Gambar akan dikompresi dan metadata dihapus.": {
+    "en": "JPG, PNG or WebP, maximum 10 MB. Images are compressed and metadata removed.",
+    "zh-Hans": "JPG、PNG 或 WebP，最大 10 MB。图片会压缩并删除元数据。",
+    "ja": "JPG、PNG、WebP、最大10 MB。画像を圧縮しメタデータを削除します。",
+    "th": "JPG, PNG หรือ WebP สูงสุด 10 MB บีบอัดภาพและลบเมทาดาทา",
+    "fil": "JPG, PNG o WebP, hanggang 10 MB. Iko-compress ang larawan at aalisin ang metadata.",
+    "vi": "JPG, PNG hoặc WebP, tối đa 10 MB. Ảnh được nén và xóa siêu dữ liệu."
+  },
+  "Selain nama perusahaan, cukup isi informasi yang tersedia. Sertakan minimal posisi, deskripsi, link sumber atau poster agar lowongan bermanfaat. Lowongan tampil selama 30 hari.": {
+    "en": "Besides the company name, enter available information. Include at least a position, description, source link or poster. Vacancies are displayed for 30 days.",
+    "zh-Hans": "除公司名称外，填写现有信息即可。至少提供岗位、描述、来源链接或海报之一。职位展示 30 天。",
+    "ja": "会社名以外は分かる情報を入力してください。職種、説明、情報元リンク、ポスターのいずれかを含めてください。掲載期間は30日です。",
+    "th": "นอกจากชื่อบริษัท ให้กรอกข้อมูลที่มี อย่างน้อยตำแหน่ง รายละเอียด ลิงก์ต้นทาง หรือโปสเตอร์ ประกาศแสดง 30 วัน",
+    "fil": "Bukod sa pangalan ng kumpanya, ilagay ang available na impormasyon. Isama ang posisyon, paglalarawan, source link o poster. Nakikita ang vacancy sa loob ng 30 araw.",
+    "vi": "Ngoài tên công ty, điền thông tin hiện có. Cung cấp ít nhất vị trí, mô tả, liên kết nguồn hoặc poster. Tin hiển thị 30 ngày."
+  },
+  "Saya berhak mempublikasikan lowongan dan informasi kontak ini. Saya memahami bahwa nama, kontak, link dan poster yang diisi dapat dilihat oleh publik, serta spam akan diblokir.": {
+    "en": "I have the right to publish this vacancy and contact information. I understand that the submitted names, contacts, links and posters are public and spam will be blocked.",
+    "zh-Hans": "我有权发布此职位及联系信息。我理解提交的名称、联系方式、链接和海报会公开显示，垃圾信息会被拦截。",
+    "ja": "この求人と連絡情報を公開する権利があります。入力した名称、連絡先、リンク、ポスターが公開され、スパムがブロックされることを理解しています。",
+    "th": "ฉันมีสิทธิ์เผยแพร่ประกาศงานและข้อมูลติดต่อ เข้าใจว่าชื่อ ข้อมูลติดต่อ ลิงก์ และโปสเตอร์ที่ส่งจะเป็นสาธารณะ และสแปมจะถูกบล็อก",
+    "fil": "May karapatan akong ilathala ang vacancy at contact information. Nauunawaan kong pampubliko ang mga pangalang, contact, link at poster na isinumite at iba-block ang spam.",
+    "vi": "Tôi có quyền đăng tin tuyển dụng và thông tin liên hệ này. Tôi hiểu tên, liên hệ, liên kết và poster đã nhập sẽ công khai và spam sẽ bị chặn."
+  },
+  "Multitek Mechanic Hub dibuat untuk membantu teknisi menemukan referensi mesin garment dengan mudah. Jika portal ini bermanfaat, Anda dapat memberikan dukungan sukarela untuk pengembangan dan pemeliharaan.": {
+    "en": "Multitek Mechanic Hub helps technicians find garment machine references. If useful, you can voluntarily support development and maintenance.",
+    "zh-Hans": "Multitek Mechanic Hub 帮助技术人员轻松查找服装设备资料。如果门户对您有帮助，欢迎自愿支持开发和维护。",
+    "ja": "Multitek Mechanic Hub は縫製機器の資料を探す技術者を支援します。役に立った場合は、開発・保守への任意の支援をお願いします。",
+    "th": "Multitek Mechanic Hub ช่วยให้ช่างค้นหาข้อมูลเครื่องจักร garment ได้ง่าย หากมีประโยชน์ สามารถสนับสนุนการพัฒนาและบำรุงรักษาโดยสมัครใจ",
+    "fil": "Tumutulong ang Multitek Mechanic Hub sa paghahanap ng sanggunian sa garment machine. Kung kapaki-pakinabang, maaari kang kusang sumuporta sa development at maintenance.",
+    "vi": "Multitek Mechanic Hub giúp kỹ thuật viên dễ dàng tìm tài liệu máy may. Nếu hữu ích, bạn có thể tự nguyện hỗ trợ phát triển và bảo trì."
+  },
+  "Akses manual tetap gratis. Donasi tidak memberikan hak akses tambahan atau prioritas layanan.": {
+    "en": "Manual access remains free. Donations do not grant extra access or service priority.",
+    "zh-Hans": "手册访问始终免费。捐赠不提供额外访问权限或服务优先权。",
+    "ja": "マニュアルの閲覧は無料のままです。寄付による追加アクセス権や優先サービスはありません。",
+    "th": "เข้าถึงคู่มือได้ฟรี การบริจาคไม่เพิ่มสิทธิ์เข้าถึงหรือลำดับบริการ",
+    "fil": "Libreng access pa rin ang mga manwal. Walang dagdag na access o priyoridad sa serbisyo ang donasyon.",
+    "vi": "Truy cập tài liệu vẫn miễn phí. Quyên góp không cấp thêm quyền truy cập hoặc ưu tiên dịch vụ."
+  },
+  "Transaksi diproses melalui penyedia pembayaran eksternal. Periksa nama penerima sebelum membayar.": {
+    "en": "Transactions are processed by an external payment provider. Verify the recipient's name before paying.",
+    "zh-Hans": "交易由外部支付服务商处理。付款前请核对收款人姓名。",
+    "ja": "取引は外部決済サービスで処理されます。支払前に受取人名を確認してください。",
+    "th": "ธุรกรรมดำเนินการผ่านผู้ให้บริการชำระเงินภายนอก ตรวจสอบชื่อผู้รับก่อนชำระ",
+    "fil": "Pinoproseso ang transaksyon ng external payment provider. Suriin ang pangalan ng tatanggap bago magbayad.",
+    "vi": "Giao dịch do nhà cung cấp thanh toán bên ngoài xử lý. Kiểm tra tên người nhận trước khi thanh toán."
+  },
+  "Contoh: PT Garment Indonesia": {
+    "en": "Example: PT Garment Indonesia",
+    "zh-Hans": "例如：PT Garment Indonesia",
+    "ja": "例：PT Garment Indonesia",
+    "th": "ตัวอย่าง: PT Garment Indonesia",
+    "fil": "Halimbawa: PT Garment Indonesia",
+    "vi": "Ví dụ: PT Garment Indonesia"
+  },
+  "Contoh: Mekanik mesin jahit": {
+    "en": "Example: sewing machine mechanic",
+    "zh-Hans": "例如：缝纫机维修技师",
+    "ja": "例：ミシン整備士",
+    "th": "ตัวอย่าง: ช่างจักรเย็บผ้า",
+    "fil": "Halimbawa: mekaniko ng makinang panahi",
+    "vi": "Ví dụ: thợ sửa máy may"
+  },
+  "Contoh: Karawang, Jawa Barat": {
+    "en": "Example: Karawang, West Java",
+    "zh-Hans": "例如：Karawang，西爪哇",
+    "ja": "例：Karawang、西ジャワ",
+    "th": "ตัวอย่าง: Karawang, ชวาตะวันตก",
+    "fil": "Halimbawa: Karawang, West Java",
+    "vi": "Ví dụ: Karawang, Tây Java"
+  },
+  "Nama HRD": {
+    "en": "HR contact name",
+    "zh-Hans": "人力资源联系人",
+    "ja": "人事担当者名",
+    "th": "ชื่อฝ่ายบุคคล",
+    "fil": "Pangalan ng HR contact",
+    "vi": "Tên nhân sự phụ trách"
+  },
+  "Kualifikasi, lokasi penempatan, cara melamar, batas lamaran...": {
+    "en": "Qualifications, work location, application method, deadline...",
+    "zh-Hans": "资格要求、工作地点、申请方式、截止日期…",
+    "ja": "応募資格、勤務地、応募方法、締切…",
+    "th": "คุณสมบัติ สถานที่ทำงาน วิธีสมัคร กำหนดส่งใบสมัคร...",
+    "fil": "Kwalipikasyon, lokasyon ng trabaho, paraan at deadline ng aplikasyon...",
+    "vi": "Yêu cầu, nơi làm việc, cách ứng tuyển, hạn nộp..."
   }
 };

@@ -1,6 +1,6 @@
 # Multilingual V1 (staged feature)
 
-Seven locales: id, en, zh-Hans (Simplified Chinese), ja, th, fil (Filipino), vi. No dependency on a third-party service for ordinary browsing or search. Browser preference / local selection; source fallback. Seed catalog covers core labels, technical safety warnings and common descriptions, not every sentence. Not a production-complete localization.
+Seven locales: id, en, zh-Hans (Simplified Chinese), ja, th, fil (Filipino), vi. No dependency on a third-party service for ordinary browsing or search. Browser preference / local selection; source fallback. Seed catalog covers authored static body labels, descriptions, example fields and safety notices; runtime dynamic sentences, SEO and admin localization are not complete. Identifiers, names and units deliberately remain unchanged. Not a production-complete localization.
 
 ## Developer workflow
 - npm run i18n:sync discovers static UI in index.html/jobs.html and literal MTKI.t("message") calls; preserves existing translations and registers new entries. npm test invokes it automatically. Set MTK_I18N_AUTO_TRANSLATE=1 in a trusted developer environment (along with the endpoint) to fill missing translations automatically on each sync. Never set this flag in an untrusted PR runner. Commit the resulting data/i18n.js changes. For new dynamic UI use explicit MTKI.t calls; do not wrap user content or manual excerpts. SEO dynamic and admin coverage are incomplete.
