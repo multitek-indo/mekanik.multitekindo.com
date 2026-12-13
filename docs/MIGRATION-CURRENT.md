@@ -1,4 +1,7 @@
-# Migrasi / disaster recovery — operational baseline V6.2
+# Migrasi / disaster recovery — operational baseline v6.6.2
+
+> **Acuan rilis: v6.6.2 (V6.6B), 13 Desember 2026.** Runtime V6.6B telah diterapkan pada commit `71bb3357069b7c3aa09e8233e774694e499868a3` (PR #26). Sinkronisasi v6.6.2 hanya label UI, metadata package dan dokumentasi; tidak ada perubahan logika, konfigurasi, schema atau worker. Verifikasi commit deploy dan tag rilis sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host. Bagian prosedur lama bersifat kumulatif/historis dan wajib direview terhadap target sebelum digunakan; jangan jalankan ulang pada produksi yang sudah berjalan.
+
 Baca [START-HERE](START-HERE.md). Git bukan backup runtime. Jangan gabungkan migrasi dengan upgrade. Pertahankan source VM dan off-site backup sampai sign-off. Panduan [VPS-MIGRATION](VPS-MIGRATION.md) berisi perintah dasar archive, restore selektif dan hash rebind; **override freeze, cakupan backup dan start** dengan dokumen ini.
 
 ## 1. Freeze semua writer

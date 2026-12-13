@@ -1,6 +1,8 @@
-# Operasi, maintenance & troubleshooting — V6.2
+# Operasi, maintenance & troubleshooting — v6.6.2
 
-> **Update operasional 12 Desember 2026:** runtime terakhir terverifikasi V6.3 (`b9ee3f3`); V6.4 (`2723ed1`) telah lulus 178 regression tests dan 5 adapter smoke tests, tetapi deployment belum terkonfirmasi. [Deployment Manager](DEPLOYMENT-MANAGER.md) disiapkan untuk update terkontrol, QA manager masih pending. Baseline V6.2 di bawah adalah referensi instalasi/migrasi kumulatif, bukan bukti runtime terbaru.
+> **Acuan rilis: v6.6.2 (V6.6B), 13 Desember 2026.** Runtime V6.6B telah diterapkan pada commit `71bb3357069b7c3aa09e8233e774694e499868a3` (PR #26). Sinkronisasi v6.6.2 hanya label UI, metadata package dan dokumentasi; tidak ada perubahan logika, konfigurasi, schema atau worker. Verifikasi commit deploy dan tag rilis sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host. Bagian prosedur lama bersifat kumulatif/historis dan wajib direview terhadap target sebelum digunakan; jangan jalankan ulang pada produksi yang sudah berjalan.
+
+
 Baca [START-HERE](START-HERE.md). Tidak perlu menjalankan ulang instalasi untuk monitoring. Semua diagnosis awal read-only.
 
 ## 1. Health check (root)
@@ -29,7 +31,7 @@ Admin URL, brand and method + rights confirmation -> API writes bulk-ID.json in 
 - Use report JSON from Admin to inspect elapsed item times, decisions, new links and review reasons. "Imported" = file ingested, not guaranteed indexed yet. Verify docs table + search. Old bulk job review counters not retroactively decreased by recovery publication.
 
 ## 3. Recovery Center
-Default Perlu audit; filter by brand/status/search. Select up to 20 visible eligible records; Audit terpilih -> request spool, worker sequentially audits archived original. Siap disetujui = candidate-equivalent, archived original, candidate and target available. Review actual candidate before explicit mass approval. Permission/protection and quarantine cannot batch approve. Original retained; no overwrite indexed paths. Queue cap 100 for batch endpoint best-effort, partial accepted/rejected reported. Candidate audit failure stays REVIEW; do not loop retries blindly. 32 MiB private export cap, 1 hour expiry. All counts based on latest up-to-2000-record snapshot; older records not shown. V6.3 automatic audit/approval not implemented.
+Default Perlu audit; filter by brand/status/search. Select up to 20 visible eligible records; Audit terpilih -> request spool, worker sequentially audits archived original. Siap disetujui = candidate-equivalent, archived original, candidate and target available. Review actual candidate before explicit mass approval. Permission/protection and quarantine cannot batch approve. Original retained; no overwrite indexed paths. Queue cap 100 for batch endpoint best-effort, partial accepted/rejected reported. Candidate audit failure stays REVIEW; do not loop retries blindly. 32 MiB private export cap, 1 hour expiry. All counts based on latest up-to-2000-record snapshot; older records not shown. Catatan historis V6.2; V6.5 telah menambahkan autonomous archive audit, dengan activation dan publication mengikuti konfigurasi dan persetujuan operator. Jangan mengaktifkan fitur hanya karena nomor release.
 
 ## 4. Compact monitoring command (read-only; no shell quote issue)
 ~~~bash
