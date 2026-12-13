@@ -9,7 +9,7 @@ test("Anonymous signed sessions enforce per-document grants, rate, and expiry",(
  let now=100000000;const g=createGuard({now:()=>now,secure:true});const c=issue(g);
  assert.equal(check(g,"","page",id).status,401);assert.equal(check(g,c,"page",id).status,403);
  assert.equal(check(g,c,"grant",id),null);assert.equal(check(g,c,"page","b".repeat(64)).status,403);
- for(let i=0;i<45;i++)assert.equal(check(g,c,"page",id),null);
+ for(let i=0;i<120;i++)assert.equal(check(g,c,"page",id),null);
  assert.equal(check(g,c,"page",id).status,429);
  assert.equal(check(g,c.slice(0,-1)+(c.endsWith("a")?"b":"a"),"page",id).status,401);
  now+=31*60000;assert.equal(check(g,c,"page",id).status,403);assert.equal(check(g,c,"grant",id),null);
@@ -34,4 +34,25 @@ test("Network session issuance budget resists rotating anonymous cookies",()=>{
  const g=createGuard({trustCF:false});for(let i=0;i<180;i++)assert.equal(g.issue(req("","192.0.2.1",{"cf-connecting-ip":"198.51.100."+((i%200)+1)}),res()),null);
  assert.equal(g.issue(req("","192.0.2.1",{"cf-connecting-ip":"203.0.113.1"}),res()).status,429);
  assert.equal(g.issue(req("","192.0.2.2"),res()),null);
+});
+
+test("107-page manual fits minute budget; 121st request is blocked until next window",()=>{
+ let now=60000;const g=createGuard({now:()=>now});const c=issue(g);
+ assert.equal(check(g,c,"grant",id),null);
+ for(let i=0;i<120;i++)assert.equal(check(g,c,"page",id),null);
+ const denied=check(g,c,"page",id);assert.equal(denied.status,429);assert.equal(denied.reason,"rate_page");assert.equal(denied.retry,60);
+ now+=60000;assert.equal(check(g,c,"page",id),null);
+});
+test("daily page budget remains bounded at 3000 and resets next UTC window",()=>{
+ let now=60000;const g=createGuard({now:()=>now});const c=issue(g);
+ assert.equal(check(g,c,"grant",id),null);
+ for(let m=0;m<25;m++){for(let i=0;i<120;i++)assert.equal(check(g,c,"page",id),null);now+=60000;}
+ const d=check(g,c,"page",id);assert.equal(d.status,429);assert.equal(d.reason,"rate_page");assert(d.retry>60);
+ now=86400000;assert.equal(check(g,c,"grant",id),null);assert.equal(check(g,c,"page",id),null);
+});
+test("shared-network page budget is still 1800/min despite larger session budget",()=>{
+ const g=createGuard({now:()=>60000});const cookies=Array.from({length:16},()=>issue(g));
+ for(const c of cookies)assert.equal(check(g,c,"grant",id),null);
+ for(const c of cookies.slice(0,15))for(let i=0;i<120;i++)assert.equal(check(g,c,"page",id),null);
+ assert.equal(check(g,cookies[15],"page",id).reason,"rate_page");
 });
