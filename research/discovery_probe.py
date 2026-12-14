@@ -137,6 +137,39 @@ class SelfTest(unittest.TestCase):
                 lambda url, headers, payload=None: {"web": {"results": [{"url": "https://example.org/a"}]}})
         self.assertEqual(len(result["candidates"]), 1)
         self.assertTrue(result["review_required"])
+    def test_groq_budget(self):
+        from unittest.mock import patch
+        calls = []
+        def fake(url, headers, payload=None):
+            calls.append(url)
+            if url == GROQ:
+                return {"choices": [{"message": {"content": json.dumps({"queries": ["alpha", "beta"]})}}],
+                        "usage": {"total_tokens": 20}}
+            return {"web": {"results": [{"url": "https://example.org/a"}]}}
+        with patch.dict(os.environ, {"BRAVE_SEARCH_API_KEY": "fixture",
+                                    "GROQ_API_KEY": "fixture", "GROQ_MODEL": "fixture"}):
+            result = collect("C", "test", ["one", "two"], fake)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(result["queries"], ["alpha", "beta"])
+        self.assertEqual(result["usage"]["total_tokens"], 20)
+        self.assertEqual(len(result["candidates"]), 1)
+    def test_grounded_gemini(self):
+        from unittest.mock import patch
+        response = {"candidates": [{"content": {"parts": [{"text": "https://example.org/guessed"}]},
+                     "groundingMetadata": {"webSearchQueries": ["manual search"],
+                         "groundingChunks": [{"web": {"uri": "https://example.org/source"}}]}}],
+                    "usageMetadata": {"totalTokenCount": 12}}
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture", "GEMINI_MODEL": "fixture"}):
+            result = collect("D", "test", ["one", "two"], lambda *args: response)
+        self.assertEqual(result["candidates"], [{"url": "https://example.org/source", "outcome": "pending"}])
+        self.assertEqual(result["queries"], ["manual search"])
+        self.assertEqual(result["usage"]["totalTokenCount"], 12)
+    def test_bad_groq_queries(self):
+        from unittest.mock import patch
+        response = {"choices": [{"message": {"content": json.dumps({"queries": ["same", "same"]})}}]}
+        with patch.dict(os.environ, {"GROQ_API_KEY": "fixture", "GROQ_MODEL": "fixture"}):
+            with self.assertRaisesRegex(ValueError, "invalid Groq"):
+                collect("C", "test", ["one", "two"], lambda *args: response)
     def test_no_grounding(self):
         from unittest.mock import patch
         with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture", "GEMINI_MODEL": "fixture"}):
