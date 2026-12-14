@@ -116,6 +116,7 @@ def check(cfg, provider, subject, call=call_api):
         if retry.isdigit():
             row["retry_after_seconds"]=int(retry)
         # No retry and no raw response body.
+        exc.close()
     except (OSError,ValueError,KeyError,TypeError,IndexError,AttributeError) as exc:
         row.update(status="ERROR",error_type=type(exc).__name__)
     row["elapsed_seconds"]=round(time.monotonic()-started,3)
