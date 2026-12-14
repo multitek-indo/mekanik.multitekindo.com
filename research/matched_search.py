@@ -31,7 +31,36 @@ def local_search(query, port):
     issues = data.get("unresponsive_engines", [])
     if not isinstance(issues, list):
         raise ValueError("invalid upstream status")
-    return [r.get("url") for r in data["results"][:10]], len(issues)
+    return [r.get("url") for r in data["results"][:10]], sanitize_issues(issues)
+
+def sanitize_issues(issues):
+    """Retain only bounded engine names and translated error categories."""
+    if not isinstance(issues, list):
+        raise ValueError("invalid upstream status")
+    out = []
+    for item in issues[:32]:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            out.append({"engine": "unknown", "reason": "UNKNOWN"})
+            continue
+        name, msg = item
+        name = name if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9 _-]{1,64}", name) else "unknown"
+        msg = msg.casefold() if isinstance(msg, str) else ""
+        if "captcha" in msg:
+            reason = "CAPTCHA"
+        elif "too many" in msg or "429" in msg or "rate limit" in msg:
+            reason = "RATE_LIMIT"
+        elif "access denied" in msg or "403" in msg or "forbidden" in msg:
+            reason = "ACCESS_DENIED"
+        elif "timeout" in msg or "timed out" in msg:
+            reason = "TIMEOUT"
+        elif "network" in msg or "connection" in msg:
+            reason = "NETWORK_ERROR"
+        elif "ssl" in msg or "certificate" in msg or "tls" in msg:
+            reason = "TLS_ERROR"
+        else:
+            reason = "OTHER_UPSTREAM_ERROR"
+        out.append({"engine": name, "reason": reason, "suspended": "suspended" in msg})
+    return out
 
 def text_queries(cfg, subject):
     base, model, secret, timeout = tosbot.settings(cfg, "gemini")
@@ -60,25 +89,34 @@ def run_arm(queries, search, pause):
     started = time.monotonic()
     rows, urls = [], []
     stopped = False
+    skip_reason = "SKIPPED_POLICY_OR_QUOTA"
     for i, query in enumerate(query_pair(queries)):
         if stopped:
-            rows.append({"query":query,"status":"SKIPPED_POLICY_OR_QUOTA"})
+            rows.append({"query":query,"status":skip_reason})
             continue
         if i:
             pause(3)
         try:
             found, issues = search(query)
+            count = len(issues)
             candidates = discovery.candidate_urls(found[:10])
             urls.extend(c["url"] for c in candidates)
-            rows.append({"query":query,"status":"PARTIAL" if issues else "COMPLETE",
-                         "candidate_count":len(candidates),"upstream_issues":issues,
-                         "candidates":candidates})
+            rows.append({"query":query,"status":"PARTIAL" if count else "COMPLETE",
+                         "candidate_count":len(candidates),"upstream_issues":count,
+                         "upstream_details":issues,"candidates":candidates})
+            if count:
+                # Do not continue a matched comparison against an unhealthy backend.
+                stopped = True
+                skip_reason = "SKIPPED_UPSTREAM_UNHEALTHY"
         except HTTPError as exc:
             rows.append({"query":query,"status":"HTTP_ERROR","http_status":exc.code})
-            stopped = exc.code in (401,403,429)
+            stopped = True
+            skip_reason = "SKIPPED_POLICY_OR_QUOTA" if exc.code in (401,403,429) else "SKIPPED_UPSTREAM_UNHEALTHY"
             exc.close()
         except (OSError,ValueError,TypeError,KeyError,AttributeError) as exc:
             rows.append({"query":query,"status":"ERROR","error_type":type(exc).__name__})
+            stopped = True
+            skip_reason = "SKIPPED_UPSTREAM_UNHEALTHY"
     return {"queries":rows,"candidates":discovery.candidate_urls(urls),
             "all_queries_complete":all(r["status"]=="COMPLETE" for r in rows),
             "blocked":stopped,
@@ -86,13 +124,14 @@ def run_arm(queries, search, pause):
 
 def compare(cfg, subject, fixed, search, generate=text_queries, pause=time.sleep):
     fixed=query_pair(fixed)
-    generated,meta=generate(cfg,subject)
-    generated=query_pair(generated)
     fixed_result=run_arm(fixed,search,pause)
-    if fixed_result["blocked"]:
-        ai_result={"queries":[{"query":q,"status":"SKIPPED_POLICY_OR_QUOTA"} for q in generated],
-                   "candidates":[],"all_queries_complete":False,"blocked":True,"elapsed_seconds":0}
+    if not fixed_result["all_queries_complete"]:
+        meta={"status":"SKIPPED_BACKEND_UNHEALTHY","api_called":False}
+        ai_result={"queries":[],"candidates":[],"all_queries_complete":False,
+                   "blocked":True,"elapsed_seconds":0}
     else:
+        generated,meta=generate(cfg,subject)
+        generated=query_pair(generated)
         pause(3)
         ai_result=run_arm(generated,search,pause)
     return {"subject":subject,"fixed":fixed_result,"gemini":ai_result,
@@ -105,7 +144,7 @@ class SelfTest(unittest.TestCase):
         calls=[]
         def search(q):
             calls.append(q)
-            return ["https://example.org/a.pdf"],0
+            return ["https://example.org/a.pdf"],[]
         r=compare({},"test",["one","two"],search,
                   lambda *_:(["alpha","beta"],{"usage":{"total_tokens":99}}),
                   lambda _:None)
@@ -115,9 +154,24 @@ class SelfTest(unittest.TestCase):
         self.assertTrue(r["fixed"]["all_queries_complete"])
         self.assertIsNone(r["verified_pdf_count"])
     def test_partial_upstream(self):
-        r=run_arm(["one","two"],lambda q:([],2),lambda _:None)
+        issues=[{"engine":"duckduckgo","reason":"CAPTCHA","suspended":True}]
+        r=run_arm(["one","two"],lambda q:([],issues),lambda _:None)
         self.assertFalse(r["all_queries_complete"])
         self.assertEqual(r["queries"][0]["status"],"PARTIAL")
+        self.assertEqual(r["queries"][0]["upstream_details"],issues)
+        self.assertEqual(r["queries"][1]["status"],"SKIPPED_UPSTREAM_UNHEALTHY")
+    def test_unhealthy_backend_skips_ai(self):
+        def no_ai(*args):
+            raise AssertionError("AI must not be called")
+        r=compare({},"test",["one","two"],lambda q:([],[{"engine":"duckduckgo","reason":"TIMEOUT"}]),no_ai,lambda _:None)
+        self.assertFalse(r["reasoning"]["api_called"])
+        self.assertEqual(r["gemini"]["queries"],[])
+    def test_sanitize_upstream_errors(self):
+        self.assertEqual(sanitize_issues([["duckduckgo","Suspended: CAPTCHA"],["bing","Access denied"]]),
+                         [{"engine":"duckduckgo","reason":"CAPTCHA","suspended":True},
+                          {"engine":"bing","reason":"ACCESS_DENIED","suspended":False}])
+        self.assertEqual(sanitize_issues([["https://example.org/private?key=secret","unexpected secret"]])[0],
+                         {"engine":"unknown","reason":"OTHER_UPSTREAM_ERROR","suspended":False})
     def test_http_error_not_zero_yield(self):
         def search(q):
             raise HTTPError("https://example.org",429,"quota",{},None)
@@ -141,7 +195,7 @@ class SelfTest(unittest.TestCase):
             local_search("test",0)
     def test_candidate_limit(self):
         r=run_arm(["one","two"],lambda q:(
-            ["https://example.org/"+str(i) for i in range(20)],0),lambda _:None)
+            ["https://example.org/"+str(i) for i in range(20)],[]),lambda _:None)
         self.assertEqual(len(r["candidates"]),10)
 
 def main():
@@ -164,7 +218,7 @@ def main():
         if args.backend=="brave":
             if not os.environ.get("BRAVE_SEARCH_API_KEY"):
                 raise ValueError("Brave API key missing")
-            search=lambda q:(discovery.brave(q),0)
+            search=lambda q:(discovery.brave(q),[])
         else:
             if not 1<=args.port<=65535:
                 raise ValueError("invalid port")
