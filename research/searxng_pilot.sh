@@ -94,11 +94,17 @@ PY
         "$2" -m venv venv
         # Never install into the system Python. Missing wheels fail closed.
         export PIP_CONFIG_FILE=/dev/null
-        venv/bin/python -m pip install --only-binary=:all: setuptools wheel pybind11
+        # The upstream checkout is a Python package tree and webapp.py has a
+        # module entry point. For this research pilot, no editable install,
+        # setup.py develop, build isolation or package metadata is necessary.
+        unset PYTHONPATH PYTHONHOME PYTHONSAFEPATH
         venv/bin/python -m pip install --only-binary=:all: -r src/requirements.txt
-        venv/bin/python -I -B -c "import msgspec; print(\"MSGSPEC_IMPORT_PASS\")"
-        venv/bin/python -m pip install --no-deps --only-binary=:all: --no-build-isolation -e ./src
         venv/bin/python -m pip check
+        venv/bin/python -I -B -c "import msgspec; print(\"MSGSPEC_IMPORT_PASS\", flush=True)"
+        test -f src/searx/webapp.py
+        test -f src/searx/settings.yml
+        test -f src/searx/data/engine_traits.json
+        echo "DEPENDENCIES_PASS; EDITABLE_INSTALL_SKIPPED"
         venv/bin/python - <<'"'"'PY'"'"'
 import json, os, secrets
 from pathlib import Path
@@ -118,14 +124,15 @@ PY
         export SEARXNG_BIND_ADDRESS=127.0.0.1 SEARXNG_PORT=8888
         export SEARXNG_DEBUG=0 SEARXNG_DISABLE_ETC_SETTINGS=1
         cd src
-        exec ../venv/bin/python -m searx.webapp
+        echo "STARTING_PINNED_SOURCE_MODULE"
+        exec ../venv/bin/python -B -u -m searx.webapp
     ' pilot "$UPSTREAM" "$PYTHON" "$(if [[ $# == 2 ]]; then echo reuse; else echo fresh; fi)"
 STARTED=1
 # Probe homepage only; no external search or provider request from this wrapper.
 for (( i=0; i<120; i++ )); do
     if ! systemctl is-active --quiet "$UNIT"; then
         echo "Pilot failed before readiness"
-        journalctl -u "$UNIT" -n 35 --no-pager
+        journalctl -u "$UNIT" -n 120 --no-pager
         exit 1
     fi
     if curl --noproxy '*' -fs --max-time 2 -o /dev/null http://127.0.0.1:8888/; then
@@ -150,5 +157,5 @@ for (( i=0; i<120; i++ )); do
     sleep 5
 done
 echo "Pilot readiness budget exceeded"
-journalctl -u "$UNIT" -n 35 --no-pager
+journalctl -u "$UNIT" -n 120 --no-pager
 exit 1
