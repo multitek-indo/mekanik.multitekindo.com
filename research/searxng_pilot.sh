@@ -5,7 +5,7 @@ set -Eeuo pipefail
 umask 077
 export GIT_PAGER=cat
 [[ $EUID == 0 ]] || { echo "Root required for transient unit"; exit 1; }
-[[ $# == 1 && $1 == --pilot ]] || { echo "Usage: $0 --pilot"; exit 2; }
+[[ $# -ge 1 && $# -le 2 && $1 == --pilot ]] || { echo "Usage: $0 --pilot [retained-pilot-name]"; exit 2; }
 UPSTREAM=24d2ed53d4df3d2693700beae5c2db3a610e67e3
 PORT=8888
 PYTHON=$(command -v python3)
@@ -17,6 +17,17 @@ fi
 # StateDirectory is unique, allocated by systemd to a dynamic service account.
 NAME="mtk-searxng-pilot-$(date +%s)-$$"
 UNIT="$NAME.service"
+STATE="$NAME"
+if [[ $# == 2 ]]; then
+    [[ $2 =~ ^mtk-searxng-pilot-[0-9]+-[0-9]+$ ]] || exit 2
+    STATE="$2"
+    if systemctl is-active --quiet "$STATE.service"; then
+        echo "Retained pilot active; refusing concurrent use"; exit 1
+    fi
+    [[ -d /var/lib/private/$STATE/src/.git && ! -L /var/lib/private/$STATE ]] || {
+        echo "Retained source unavailable"; exit 1;
+    }
+fi
 STARTED=0
 READY=0
 cleanup() {
@@ -30,37 +41,66 @@ trap 'exit 143' TERM
 echo "Pilot unit: $UNIT"
 echo "Upstream: $UPSTREAM"
 echo "Port: 127.0.0.1:$PORT"
-systemd-run --unit="$UNIT" \
+systemd-run --expand-environment=no --unit="$UNIT" \
     --property=DynamicUser=yes \
-    --property="StateDirectory=$NAME" \
+    --property="StateDirectory=$STATE" \
     --property=StateDirectoryMode=0700 \
     --property=ProtectSystem=strict \
     --property=ProtectHome=yes \
+    --property='TemporaryFileSystem=/opt:rw,exec,nosuid,nodev,mode=1777,size=512M' \
     --property=PrivateTmp=yes \
     --property=NoNewPrivileges=yes \
     --property='InaccessiblePaths=-/etc/tosbot-ai -/etc/multitek-document-pipeline.json -/etc/multitek-download-profiles.json' \
     --property=CPUQuota=100% \
-    --property=MemoryMax=768M \
+    --property=MemoryMax=1G \
     --property=TasksMax=80 \
     --property=RuntimeMaxSec=1800 \
     --property=UMask=0077 \
     /bin/bash -Eeuo pipefail -c '
-        cd "$STATE_DIRECTORY"
+        # StateDirectory remains noexec; application lives in the private tmpfs.
+        APP=$(mktemp -d /opt/mtk-searxng-app.XXXXXX)
+        export APP
+        "$2" -I -S -B -u - <<'"'"'PY'"'"'
+import mmap, os, tempfile
+from pathlib import Path
+app = Path(os.environ["APP"])
+state = Path(os.environ["STATE_DIRECTORY"])
+print("STATE_NOEXEC:", bool(os.statvfs(state).f_flag & os.ST_NOEXEC), flush=True)
+if os.statvfs(app).f_flag & os.ST_NOEXEC:
+    raise SystemExit("APP_PREFLIGHT_FAIL: executable mount unavailable")
+with tempfile.NamedTemporaryFile(dir=app) as f:
+    f.write(b"\0"*4096)
+    f.flush()
+    with mmap.mmap(f.fileno(),4096,flags=mmap.MAP_PRIVATE,prot=mmap.PROT_READ|mmap.PROT_EXEC):
+        pass
+print("APP_READ_EXEC_MMAP: PASS", flush=True)
+PY
+        cd "$APP"
         export HOME="$STATE_DIRECTORY"
         export XDG_CACHE_HOME="$STATE_DIRECTORY/cache"
         export PIP_DISABLE_PIP_VERSION_CHECK=1
         export PIP_NO_CACHE_DIR=1
         export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-        git clone --filter=blob:none --no-checkout https://github.com/searxng/searxng.git src
-        git -C src checkout --detach "$1"
+        if [[ "$3" == reuse ]]; then
+            cp -a "$STATE_DIRECTORY/src" ./src
+            echo "RETAINED_SOURCE_REUSED"
+        else
+            git clone --filter=blob:none --no-checkout https://github.com/searxng/searxng.git src
+            git -C src checkout --detach "$1"
+        fi
         test "$(git -C src rev-parse HEAD)" = "$1"
+        git -C src diff --quiet HEAD --
+        git -C src diff --cached --quiet
         "$2" -m venv venv
         # Never install into the system Python. Missing wheels fail closed.
-        venv/bin/python -m pip install --only-binary=:all: setuptools wheel pyyaml msgspec typing-extensions pybind11
-        venv/bin/python -m pip install --only-binary=:all: --no-build-isolation -e ./src
+        export PIP_CONFIG_FILE=/dev/null
+        venv/bin/python -m pip install --only-binary=:all: setuptools wheel pybind11
+        venv/bin/python -m pip install --only-binary=:all: -r src/requirements.txt
+        venv/bin/python -I -B -c "import msgspec; print(\"MSGSPEC_IMPORT_PASS\")"
+        venv/bin/python -m pip install --no-deps --only-binary=:all: --no-build-isolation -e ./src
         venv/bin/python -m pip check
         venv/bin/python - <<'"'"'PY'"'"'
-import json, secrets
+import json, os, secrets
 from pathlib import Path
 # JSON is valid YAML; avoid shell interpolation of settings.
 data = {
@@ -72,14 +112,14 @@ data = {
                "public_instance": False, "image_proxy": False},
     "valkey": {"url": False}
 }
-Path("settings.yml").write_text(json.dumps(data))
+Path(os.environ["STATE_DIRECTORY"], "settings-pilot-v2.yml").write_text(json.dumps(data))
 PY
-        export SEARXNG_SETTINGS_PATH="$STATE_DIRECTORY/settings.yml"
+        export SEARXNG_SETTINGS_PATH="$STATE_DIRECTORY/settings-pilot-v2.yml"
         export SEARXNG_BIND_ADDRESS=127.0.0.1 SEARXNG_PORT=8888
         export SEARXNG_DEBUG=0 SEARXNG_DISABLE_ETC_SETTINGS=1
         cd src
         exec ../venv/bin/python -m searx.webapp
-    ' pilot "$UPSTREAM" "$PYTHON"
+    ' pilot "$UPSTREAM" "$PYTHON" "$(if [[ $# == 2 ]]; then echo reuse; else echo fresh; fi)"
 STARTED=1
 # Probe homepage only; no external search or provider request from this wrapper.
 for (( i=0; i<120; i++ )); do
@@ -88,7 +128,7 @@ for (( i=0; i<120; i++ )); do
         journalctl -u "$UNIT" -n 35 --no-pager
         exit 1
     fi
-    if curl --noproxy '*' -fsS --max-time 2 -o /dev/null http://127.0.0.1:8888/; then
+    if curl --noproxy '*' -fs --max-time 2 -o /dev/null http://127.0.0.1:8888/; then
         # Confirm loopback listener and owning process belongs to this unit.
         LISTEN=$(ss -H -lntp "sport = :$PORT")
         if [[ $(printf '%s\n' "$LISTEN" | wc -l) != 1 ]] ||
@@ -104,7 +144,7 @@ for (( i=0; i<120; i++ )); do
         echo "PILOT READY: $UNIT"
         echo "Run the separately authorized matched search benchmark on loopback port 8888."
         echo "Stop: systemctl stop $UNIT"
-        echo "State retained under /var/lib/private/$NAME for review; no automatic deletion."
+        echo "State retained under /var/lib/private/$STATE; private application tmpfs disappears on stop."
         exit 0
     fi
     sleep 5
