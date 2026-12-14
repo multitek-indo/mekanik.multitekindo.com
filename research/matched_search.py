@@ -59,7 +59,11 @@ def query_pair(queries):
 def run_arm(queries, search, pause):
     started = time.monotonic()
     rows, urls = [], []
+    stopped = False
     for i, query in enumerate(query_pair(queries)):
+        if stopped:
+            rows.append({"query":query,"status":"SKIPPED_POLICY_OR_QUOTA"})
+            continue
         if i:
             pause(3)
         try:
@@ -71,11 +75,13 @@ def run_arm(queries, search, pause):
                          "candidates":candidates})
         except HTTPError as exc:
             rows.append({"query":query,"status":"HTTP_ERROR","http_status":exc.code})
+            stopped = exc.code in (401,403,429)
             exc.close()
         except (OSError,ValueError,TypeError,KeyError,AttributeError) as exc:
             rows.append({"query":query,"status":"ERROR","error_type":type(exc).__name__})
     return {"queries":rows,"candidates":discovery.candidate_urls(urls),
             "all_queries_complete":all(r["status"]=="COMPLETE" for r in rows),
+            "blocked":stopped,
             "elapsed_seconds":round(time.monotonic()-started,3)}
 
 def compare(cfg, subject, fixed, search, generate=text_queries, pause=time.sleep):
@@ -83,8 +89,12 @@ def compare(cfg, subject, fixed, search, generate=text_queries, pause=time.sleep
     generated,meta=generate(cfg,subject)
     generated=query_pair(generated)
     fixed_result=run_arm(fixed,search,pause)
-    pause(3)
-    ai_result=run_arm(generated,search,pause)
+    if fixed_result["blocked"]:
+        ai_result={"queries":[{"query":q,"status":"SKIPPED_POLICY_OR_QUOTA"} for q in generated],
+                   "candidates":[],"all_queries_complete":False,"blocked":True,"elapsed_seconds":0}
+    else:
+        pause(3)
+        ai_result=run_arm(generated,search,pause)
     return {"subject":subject,"fixed":fixed_result,"gemini":ai_result,
             "reasoning":meta,"candidate_review_required":True,
             "verified_pdf_count":None,
@@ -114,6 +124,15 @@ class SelfTest(unittest.TestCase):
         r=run_arm(["one","two"],search,lambda _:None)
         self.assertFalse(r["all_queries_complete"])
         self.assertEqual(r["queries"][0]["http_status"],429)
+        self.assertEqual(r["queries"][1]["status"],"SKIPPED_POLICY_OR_QUOTA")
+        calls=[]
+        def blocked(q):
+            calls.append(q)
+            raise HTTPError("https://example.org",403,"denied",{},None)
+        r=compare({},"test",["one","two"],blocked,
+                  lambda *_:(["alpha","beta"],{}),lambda _:None)
+        self.assertEqual(calls,["one"])
+        self.assertFalse(r["gemini"]["all_queries_complete"])
     def test_invalid_queries(self):
         with self.assertRaises(ValueError):
             query_pair(["same","same"])
