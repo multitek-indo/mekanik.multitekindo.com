@@ -29,11 +29,44 @@ SAMPLES={
     "FENGGUANJIA":"https://www.fengguanjia.cn/upload/2023-09-18/user-manual/1631695030506950.pdf",
 }
 MAX_FILE=8*1024**2
-START=64*1024
+START=16*1024
 MIN_CHUNK=16*1024
 MAX_CHUNK=512*1024
-MAX_REQUESTS=64
-SESSION_SECONDS=900
+MAX_REQUESTS=8
+SESSION_SECONDS=120
+REQUEST_SECONDS=45
+
+
+def progress(message):
+    print(message,file=sys.stderr,flush=True)
+
+
+def run_with_progress(args,timeout,target,length):
+    started=time.monotonic()
+    with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+        try:
+            while True:
+                left=timeout-(time.monotonic()-started)
+                if left<=0:
+                    raise subprocess.TimeoutExpired(args,timeout)
+                try:
+                    stdout,stderr=proc.communicate(timeout=min(5,left))
+                    return subprocess.CompletedProcess(args,proc.returncode,stdout,stderr)
+                except subprocess.TimeoutExpired:
+                    if time.monotonic()-started>=timeout:
+                        raise
+                    received=target.stat().st_size if target.exists() else 0
+                    speed=received/max(time.monotonic()-started,0.01)
+                    progress(f"  RECEIVING (unverified) {received}/{length} bytes; {speed/1024:.2f} KiB/s")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+
+def robots_run(args,timeout):
+    # Existing bulk robots policy is unchanged; only the research wait is bounded.
+    return run(args,min(timeout,35))
 
 def digest(path):
     with path.open("rb") as f:
@@ -88,7 +121,7 @@ def request(url,robot,folder,first,last,deadline,expected=None):
     if remaining<20:
         raise TimeoutError("Session time budget")
     ips=bulk.resolve_public(host)
-    timeout=min(100,remaining)
+    timeout=min(REQUEST_SECONDS,remaining)
     target=folder/"response"
     head=folder/"headers"
     for p in (target,head):
@@ -105,7 +138,8 @@ def request(url,robot,folder,first,last,deadline,expected=None):
         args+=["--header","If-Match: "+expected[1]]
     time.sleep(delay)
     start=time.monotonic()
-    r=run(args+[url],timeout+3)
+    progress(f"  REQUEST range={first}-{last} ({length} bytes), limit={timeout}s")
+    r=run_with_progress(args+[url],timeout+3,target,length)
     seconds=time.monotonic()-start
     status=r.stdout.decode("ascii","replace").strip()
     bulk.transport_check(r,status,host)
@@ -177,19 +211,29 @@ def transfer(vendor,root):
         raise ValueError("Unsafe quarantine")
     manifest=folder/"manifest.json"
     meta=None
+    phase="PREREQUISITE"
     try:
         if not shutil.which("qpdf"):
             raise ValueError("qpdf unavailable; no transfer started")
         with tempfile.TemporaryDirectory(prefix="mtk-range-") as tmp:
             scratch=Path(tmp)
-            robot=bulk.robots({"host":host},scratch,run)
+            phase="ROBOTS"
+            progress(f"[{vendor}] ROBOTS CHECK (bounded 35s subprocess)")
+            robot=bulk.robots({"host":host},scratch,robots_run)
             deadline=start+SESSION_SECONDS
+            phase="RANGE_PROBE"
+            progress(f"[{vendor}] RANGE PROBE")
             _,identity,sec=request(url,robot,scratch,0,0,deadline)
             report["requests"].append({"range":"0-0","bytes":1,"seconds":round(sec,3)})
+            phase="RESUME_VALIDATION"
             meta=recover_prefix(folder,json.loads(manifest.read_text()) if manifest.exists() else None,identity,url)
+            # Conservative first piece on restart; old manifests remain compatible.
+            meta["chunk"]=min(meta["chunk"],START)
             atomic_json(manifest,meta)
             report["resumed_bytes"]=meta["accepted_bytes"]
             report["total_bytes"]=meta["total"]
+            progress(f"[{vendor}] VERIFIED RESUME {meta['accepted_bytes']}/{meta['total']} bytes")
+            phase="TRANSFER"
             for _ in range(MAX_REQUESTS-1):
                 first=meta["accepted_bytes"]
                 if first==meta["total"] or time.monotonic()+25>=deadline:
@@ -198,10 +242,15 @@ def transfer(vendor,root):
                 data,_,sec=request(url,robot,scratch,first,last,deadline,identity)
                 meta["chunk"]=next_chunk(len(data),sec)
                 append_piece(folder,meta,data)
+                accepted,total=meta["accepted_bytes"],meta["total"]
+                speed=len(data)/max(sec,0.05)
+                progress(f"[{vendor}] VERIFIED {accepted}/{total} bytes ({100*accepted/total:.2f}%) | last chunk {speed/1024:.2f} KiB/s | next {meta['chunk']//1024} KiB | estimated remaining transfer {(total-accepted)/speed:.0f}s (excludes overhead)")
                 report["requests"].append({"range":f"{first}-{last}","bytes":len(data),
                                            "seconds":round(sec,3),"next_chunk":meta["chunk"]})
         if meta["accepted_bytes"]==meta["total"]:
             path=folder/"prefix.pdf.part"
+            phase="PDF_CHECK"
+            progress(f"[{vendor}] PDF STRUCTURE CHECK")
             check=run(["qpdf","--check",str(path)],45)
             report["qpdf_exit"]=check.returncode
             if check.returncode==0:
@@ -212,7 +261,10 @@ def transfer(vendor,root):
         else:
             report["status"]="VERIFIED_PREFIX_SAVED"
     except (bulk.Refusal,bulk.Retry,ValueError,OSError,subprocess.TimeoutExpired) as exc:
-        report.update(status="STOPPED",error_type=type(exc).__name__)
+        report.update(status="STOPPED",error_type=type(exc).__name__,failed_phase=phase)
+        if isinstance(exc,subprocess.TimeoutExpired):
+            report["reason"]="Bounded subprocess timeout"
+        progress(f"[{vendor}] STOPPED phase={phase} error={type(exc).__name__}")
         if isinstance(exc,(bulk.Refusal,bulk.Retry)):
             report["reason"]=str(exc)[:200]
         if isinstance(exc,ValueError) and not isinstance(exc,(bulk.Refusal,bulk.Retry)):
@@ -224,6 +276,11 @@ def transfer(vendor,root):
     return report
 
 class SelfTest(unittest.TestCase):
+    def test_progress_runner(self):
+        with tempfile.TemporaryDirectory() as t:
+            result=run_with_progress([sys.executable,"-c","print(123)"],5,Path(t)/"response",1)
+            self.assertEqual(result.returncode,0)
+            self.assertEqual(result.stdout.strip(),b"123")
     def test_range(self):
         self.assertEqual(check_range("206",0,{"etag":'"abc"',"content-range":"bytes 0-9/100"},10,0,9),(100,'"abc"'))
     def test_refuse_access(self):
