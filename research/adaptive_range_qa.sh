@@ -23,7 +23,13 @@ STAGE=$(mktemp -d /run/mtk-range-qa.XXXXXX)
 UNIT=""
 cleanup() {
     if [[ -n "$UNIT" ]]; then
-        systemctl stop "$UNIT" || true
+        # --collect can unload a completed unit before the EXIT trap runs.
+        # Stop an existing unit, but do not report a collected unit as failure.
+        if ! systemctl stop "$UNIT" 2>/dev/null; then
+            if [[ "$(systemctl show "$UNIT" -p LoadState --value 2>/dev/null || true)" == loaded ]]; then
+                echo "WARNING: cleanup could not stop $UNIT; check systemctl status --no-pager" >&2
+            fi
+        fi
     fi
     rm -rf -- "$STAGE"
 }
