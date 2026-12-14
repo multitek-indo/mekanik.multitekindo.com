@@ -31,7 +31,9 @@ SAMPLES={
 MAX_FILE=8*1024**2
 START=16*1024
 MIN_CHUNK=16*1024
-MAX_CHUNK=512*1024
+MAX_CHUNK=64*1024
+LEGACY_MAX_CHUNK=512*1024
+TARGET_CHUNK_SECONDS=20
 MAX_REQUESTS=8
 SESSION_SECONDS=120
 REQUEST_SECONDS=45
@@ -80,9 +82,17 @@ def atomic_json(path,obj):
         os.fsync(f.fileno())
     os.replace(tmp,path)
 
-def next_chunk(size,seconds):
-    speed=size/max(seconds,0.05)
-    return max(MIN_CHUNK,min(MAX_CHUNK,int(speed*30)//MIN_CHUNK*MIN_CHUNK))
+def next_chunk(size,seconds,history=()):
+    """Conservative controller: minimum rate across up to three good samples.
+
+    Require two completed samples before growing, and never more than double.
+    A single fast burst cannot erase the evidence of previous slow transfers.
+    """
+    samples=([*history,(size,seconds)])[-3:]
+    rate=min(n/max(s,0.05) for n,s in samples)
+    target=int(rate*TARGET_CHUNK_SECONDS)//MIN_CHUNK*MIN_CHUNK
+    growth_limit=2*size if len(samples)>=2 else size
+    return max(MIN_CHUNK,min(MAX_CHUNK,growth_limit,target))//MIN_CHUNK*MIN_CHUNK
 
 def check_range(status,rc,headers,size,first,last,expected=None):
     if status in ("401","403","407","429","451"):
@@ -164,7 +174,7 @@ def recover_prefix(folder,meta,identity,url):
     accepted=meta["accepted_bytes"]
     if type(accepted) is not int or not 0<=accepted<=total:
         raise ValueError("Invalid prefix length")
-    if not MIN_CHUNK<=meta["chunk"]<=MAX_CHUNK:
+    if not MIN_CHUNK<=meta["chunk"]<=LEGACY_MAX_CHUNK:
         raise ValueError("Invalid chunk size")
     if not path.exists():
         if accepted:
@@ -234,13 +244,16 @@ def transfer(vendor,root):
             report["total_bytes"]=meta["total"]
             progress(f"[{vendor}] VERIFIED RESUME {meta['accepted_bytes']}/{meta['total']} bytes")
             phase="TRANSFER"
+            history=[]
             for _ in range(MAX_REQUESTS-1):
                 first=meta["accepted_bytes"]
                 if first==meta["total"] or time.monotonic()+25>=deadline:
                     break
                 last=min(first+meta["chunk"],meta["total"])-1
                 data,_,sec=request(url,robot,scratch,first,last,deadline,identity)
-                meta["chunk"]=next_chunk(len(data),sec)
+                meta["chunk"]=next_chunk(len(data),sec,history)
+                history.append((len(data),sec))
+                history=history[-2:]
                 append_piece(folder,meta,data)
                 accepted,total=meta["accepted_bytes"],meta["total"]
                 speed=len(data)/max(sec,0.05)
@@ -294,9 +307,23 @@ class SelfTest(unittest.TestCase):
         with self.assertRaises(bulk.Retry):
             check_range("206",56,{},4,0,9)
     def test_adaptive_bounds(self):
-        self.assertEqual(next_chunk(65536,60),32768)
+        self.assertEqual(next_chunk(65536,60),MIN_CHUNK)
         self.assertEqual(next_chunk(65536,10000),MIN_CHUNK)
         self.assertEqual(next_chunk(65536,0.01),MAX_CHUNK)
+    def test_single_fast_sample_does_not_grow(self):
+        self.assertEqual(next_chunk(16384,1.538),16384)
+    def test_observed_slow_slow_fast_sequence(self):
+        self.assertEqual(next_chunk(16384,1.538,[(16384,24.147),(16384,22.589)]),16384)
+    def test_sustained_growth_is_bounded(self):
+        self.assertEqual(next_chunk(16384,1,[(16384,1)]),32768)
+        self.assertEqual(next_chunk(32768,1,[(16384,1)]),65536)
+        self.assertEqual(next_chunk(65536,1,[(32768,1)]),65536)
+    def test_legacy_manifest_chunk_is_accepted(self):
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t)
+            meta=recover_prefix(p,None,(100,'"a"'),"https://example.org/a.pdf")
+            meta["chunk"]=311296
+            self.assertEqual(recover_prefix(p,meta,(100,'"a"'),meta["url"])["chunk"],311296)
     def test_resume_checksum_and_crash_suffix(self):
         with tempfile.TemporaryDirectory() as t:
             p=Path(t)
