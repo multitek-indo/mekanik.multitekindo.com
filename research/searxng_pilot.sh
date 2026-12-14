@@ -110,7 +110,10 @@ import json, os, secrets
 from pathlib import Path
 # JSON is valid YAML; avoid shell interpolation of settings.
 data = {
-    "use_default_settings": {"engines": {"keep_only": ["bing", "duckduckgo"]}},
+    "use_default_settings": {"engines": {"keep_only": ["duckduckgo"]}},
+    # Keep the same actual upstream for the timeout retest; no engine rotation.
+    "engines": [{"name": "duckduckgo", "disabled": False, "timeout": 12.0}],
+    "outgoing": {"request_timeout": 12.0, "max_request_timeout": 15.0},
     "general": {"debug": False, "instance_name": "Multitek research", "enable_metrics": False},
     "search": {"formats": ["html", "json"], "autocomplete": "", "favicon_resolver": ""},
     "server": {"bind_address": "127.0.0.1", "port": 8888,
@@ -124,6 +127,7 @@ PY
         export SEARXNG_BIND_ADDRESS=127.0.0.1 SEARXNG_PORT=8888
         export SEARXNG_DEBUG=0 SEARXNG_DISABLE_ETC_SETTINGS=1
         cd src
+        ../venv/bin/python -B -u -c "from searx import get_setting; e=get_setting(\"engines\"); assert len(e)==1 and e[0][\"name\"]==\"duckduckgo\" and not e[0].get(\"disabled\",False) and e[0][\"timeout\"]==12.0; print(\"SEARCH_CONFIG_PASS: duckduckgo timeout=12s max=15s\"); assert get_setting(\"outgoing.max_request_timeout\")==15.0"
         echo "STARTING_PINNED_SOURCE_MODULE"
         exec ../venv/bin/python -B -u -m searx.webapp
     ' pilot "$UPSTREAM" "$PYTHON" "$(if [[ $# == 2 ]]; then echo reuse; else echo fresh; fi)"
