@@ -264,6 +264,56 @@ def main():
             else:raise AssertionError("Report accepted invalid ID")
         assert len(list((p.ROOT/"V6TEST").rglob("*.pdf")))==1
         print("V6 EARLY TOOL SELECTION / BATCH / REPORT / REAL PDF INGESTION: PASS",flush=True)
+        # V6.8: synthetic remote range responses, actual cache and PDF tools.
+        # Force one small chunk per timer tick, then reload the saved state to
+        # exercise restart recovery without touching the production service.
+        import download_range as ranges
+        seed="https://example.org/docs/adaptive-fixture.pdf"
+        req=bulk.request({"action":"bulk_create","url":seed,"brand":"ADAPTIVETEST","mode":"auto","confirmed":True})
+        (p.CONTROL/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req))
+        bulk.submit(p)
+        data=pdf();tag='"adaptive-v1"';calls=[]
+        def adaptive_raw(value,host,target,run,maximum):
+            assert host=="example.org"
+            if value.endswith("/robots.txt"):
+                target.write_bytes(b"User-agent: *\nAllow: /\n")
+                return "text/plain"
+            assert value==seed
+            raise bulk.TransportRetry("TIMEOUT",host,"Fixture direct timeout","Fixture fallback")
+        def adaptive_request(self,first,last,validator=None):
+            assert self.url==seed
+            assert validator is None if first==last==0 else validator==tag
+            calls.append((first,last))
+            target=self.folder/"range-response"
+            target.write_bytes(data[first:last+1])
+            self.j["bytes"]+=last-first+1
+            return target,len(data),tag,"application/pdf"
+        with patch.object(bulk,"raw",side_effect=adaptive_raw),patch.object(ranges.Transfer,"request",adaptive_request),patch.object(ranges,"ADAPTIVE_MIN",128),patch.object(ranges,"ADAPTIVE_MAX",256),patch.object(ranges,"ADAPTIVE_REQUESTS",2):
+            assert bulk.work(p)
+            j=p.STATE["bulk_jobs"][req["id"]]
+            assert j["status"]=="retry" and j["queue"][0]["tries"]==1,j
+            j["due"]=0
+            assert bulk.work(p)
+            assert j["status"]=="waiting" and j["transfer_progress"]["verified_bytes"]==128,j
+            assert j["queue"][0]["adaptive"] and not j["imported"],j
+            assert not list((p.ROOT/"ADAPTIVETEST").rglob("*.pdf"))
+            cache=ranges.cache_path(p,j,"adaptive-v1:"+seed)[1]
+            assert cache.is_dir()
+            assert (cache/"prefix.part").read_bytes()==data[:128]
+            # Explicit crash suffix is discarded only after the committed hash verifies.
+            with (cache/"prefix.part").open("ab") as f:f.write(b"uncommitted")
+            p.STATE=p.read(p.VAULT/"state.json")
+            j=p.STATE["bulk_jobs"][req["id"]]
+            for _ in range(10):
+                if j["status"]=="complete":break
+                j["due"]=0
+                assert bulk.work(p)
+            assert j["status"]=="complete" and j["imported"]==1,j
+            assert calls.count((0,127))==1,calls
+            assert not cache.exists() and "transfer_progress" not in j
+        files=list((p.ROOT/"ADAPTIVETEST").rglob("*.pdf"))
+        assert len(files)==1 and files[0].read_bytes()==data
+        print("V68 ADAPTIVE RANGE / RESTART RESUME / REAL PDF INGESTION: PASS",flush=True)
         # Actual qpdf rewrite/render on an isolated PDF. Inject the observed
         # warning class (the vendor's actual 68-page audit is separate evidence).
         source=root/"v61-original.pdf";source.write_bytes(pdf());sha=h.digest(source)
