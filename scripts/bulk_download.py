@@ -8,6 +8,8 @@ import re
 import socket
 import stat
 import subprocess
+import tempfile
+import shutil
 import time
 import uuid
 from html.parser import HTMLParser
@@ -366,6 +368,37 @@ def fetch_public(value,host,target,run,maximum,robot):
             value=destination
     raise ItemSkipped("Redirect hop limit")
 
+def read_robots(host,target,run):
+    """Follow bounded exact-host HTTPS robots redirects; malformed policy fails closed."""
+    value="https://"+host+"/robots.txt"
+    visited=set()
+    for hop in range(4):
+        if value in visited:raise Refusal("robots.txt redirect loop; review required")
+        visited.add(value)
+        try:
+            ctype=raw(value,host,target,run,500000)
+        except Redirect as e:
+            if hop==3 or e.code not in ("301","302","303","307","308") or not e.location:
+                raise Refusal("robots.txt redirect requires review") from e
+            try:
+                value=url(urljoin(value,e.location),host)
+                if auth_target(value):raise ValueError("Auth target")
+            except ValueError as exc:raise Refusal("robots.txt redirect outside public policy scope") from exc
+            continue
+        data=target.read_bytes()
+        if ctype in ("text/html","application/xhtml+xml") or data.lstrip().lower().startswith((b"<!doctype html",b"<html")):
+            raise Refusal("robots.txt returned HTML; vendor policy requires review")
+        if ctype not in ("text/plain","application/octet-stream",""):
+            raise Refusal("robots.txt unexpected content type; review required")
+        try:lines=data.decode("utf-8-sig").splitlines()
+        except UnicodeError as exc:raise Refusal("robots.txt invalid encoding; review required") from exc
+        # Comments and empty files are valid. Reject nonempty non-policy documents.
+        records=[line.split("#",1)[0].strip() for line in lines if line.split("#",1)[0].strip()]
+        if records and not any(re.match(r"(?i)^(user-agent|sitemap)\s*:",line) for line in records):
+            raise Refusal("robots.txt missing policy directives; review required")
+        return lines
+    raise Refusal("robots.txt redirect limit")
+
 def robots(j,folder,run,host=None):
     host=host or j["host"]
     if _ROBOTS_CACHE is not None and host in _ROBOTS_CACHE:
@@ -374,12 +407,12 @@ def robots(j,folder,run,host=None):
     target=folder/"robots.txt"
     r=RobotFileParser()
     try:
-        raw("https://"+host+"/robots.txt",host,target,run,500000)
+        lines=read_robots(host,target,run)
     except NotFound:r.parse([])
     except (TransportBlocked,TransportRetry) as e:
         e.diagnostic["phase"]="robots.txt / "+e.diagnostic["phase"]
         raise
-    else:r.parse(target.read_text(errors="replace").splitlines())
+    else:r.parse(lines)
     if _ROBOTS_CACHE is not None:_ROBOTS_CACHE[host]=(time.monotonic(),r)
     return r
 
@@ -409,10 +442,27 @@ def json_pdf_links(base,data):
 class Links(HTMLParser):
     """Collect document anchors, embedded viewers and explicit download attributes."""
     def __init__(self,base):
-        super().__init__();self.base=base;self.links=[]
+        super().__init__();self.base=base;self.links=[];self.in_script=False
+    def literal_pdf_links(self,text):
+        """Only observed quoted PDF paths; never execute code or guess an endpoint."""
+        if len(text)>65536:return
+        for match in re.finditer(r"""["']((?:https://|/|\./|\.\./)[^"'<>\\\s]{1,1000}\.pdf(?:\?[^"'<>\\\s]{1,160})?)["']""",text,re.I):
+            if len(self.links)>=MAX_QUEUE:return
+            try:
+                value=urljoin(self.base,match[1])
+                if urlsplit(value).scheme=="https" and pdf_path(value) and not auth_target(value):
+                    entry=(value,"direct","")
+                    if entry not in self.links:self.links.append(entry)
+            except ValueError:continue
+    def handle_data(self,data):
+        if self.in_script:self.literal_pdf_links(data)
+    def handle_endtag(self,tag):
+        if tag=="script":self.in_script=False
     def handle_starttag(self,tag,attrs):
+        if tag=="script":self.in_script=True
         if len(self.links)>=MAX_QUEUE:return
         a=dict(attrs);values=[]
+        if a.get("onclick"):self.literal_pdf_links(a["onclick"])
         if tag in ("a","area") and a.get("href"):values.append((a["href"],"anchor"))
         if tag in ("iframe","embed") and a.get("src"):values.append((a["src"],"embed"))
         if tag=="object" and a.get("data"):values.append((a["data"],"embed"))
@@ -509,6 +559,55 @@ def clear_transfer(p,j,value):
     try:ranges.clear(p,j,value)
     except (ValueError,OSError) as e:j["error"]="Range cache cleanup requires review: "+str(e)[:160]
 
+def staged_path(p,j,item):
+    import download_range as ranges
+    return ranges.cache_path(p,j,"complete-v1:"+item["url"])
+
+def restore_staged(p,j,item,import_file):
+    """Restore a completed transfer only from the root-owned per-job cache."""
+    import download_range as ranges
+    root,cache=staged_path(p,j,item)
+    if not cache.exists() and not cache.is_symlink():return None
+    manifest=cache/"complete.json";pdf=cache/"complete.pdf"
+    try:
+        ranges.private_dir(root);ranges.private_dir(cache)
+        for path in (manifest,pdf):
+            st=path.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o077:
+                raise ValueError("Unsafe staging file")
+        if manifest.stat().st_size>8192:raise ValueError("Oversized staging manifest")
+        row=json.loads(manifest.read_text())
+        if row["schema"]!=1 or row["url"]!=item["url"] or row["job"]!=j["id"]:raise ValueError("Staging identity mismatch")
+        value=item_url(row["final_url"],j["host"],item["kind"])
+        if auth_target(value) or not re.fullmatch(r"[0-9a-f]{64}",row["sha"]):raise ValueError("Invalid staging metadata")
+        if row["method"] not in ("DIRECT_CURL","ADAPTIVE_RANGE","ARIA2_RANGE","ARIA2_RELAY"):raise ValueError("Invalid staging method")
+        if not 0<row["size"]<=FILE_BYTES or pdf.stat().st_size!=row["size"]:raise ValueError("Staging size mismatch")
+        source,sha=import_file(pdf,row["sha"])
+        if sha!=row["sha"] or source.stat().st_size!=row["size"]:raise ValueError("Staging checksum mismatch")
+        return source,value
+    except (OSError,ValueError,KeyError,TypeError,p.Busy,p.health.Hold) as e:
+        raise Refusal("Completed PDF staging requires review: "+str(e)[:120]) from e
+
+def stage_completed(p,j,item,source,value,sha):
+    """Persist complete original before returning Index busy; no public writes."""
+    import download_range as ranges
+    root,cache=staged_path(p,j,item)
+    ranges.private_dir(root)
+    if cache.exists() or cache.is_symlink():raise Refusal("Completed staging already exists; review required")
+    tmp=Path(tempfile.mkdtemp(prefix=".complete-"+j["id"]+"-",dir=root))
+    try:
+        dest=tmp/"complete.pdf"
+        copied=p.copy_checked(source,dest,sha)
+        if copied!=sha:raise ValueError("Staging checksum mismatch")
+        dest.chmod(0o600)
+        p.atomic(tmp/"complete.json",{"schema":1,"job":j["id"],"url":item["url"],"final_url":value,
+                 "sha":sha,"size":dest.stat().st_size,"method":j["method"]})
+        # Single root worker; directory rename publishes bytes + manifest together.
+        os.rename(tmp,cache)
+        p.syncdir(root);p.syncdir(p.VAULT)
+    finally:
+        if tmp.exists():shutil.rmtree(tmp)
+
 def work(p):
     jobs=p.STATE.setdefault("bulk_jobs",{})
     eligible=[j for j in jobs.values() if j["status"] in ACTIVE and j.get("due",0)<=time.time()]
@@ -528,9 +627,12 @@ def work(p):
     # Prioritize direct PDF discovery over recursive HTML; preserve retries.
     j["queue"].sort(key=intel.priority if v6 else lambda x:0 if x["kind"]=="direct" else 1)
     item=j["queue"][0];value=item["url"];kind=item["kind"]
-    if j["files"]>=MAX_FILES or j["bytes"]>=MAX_BYTES:
+    # A completed transfer is not additional network usage.
+    _,stage_cache=staged_path(p,j,item)
+    has_stage=stage_cache.exists() or stage_cache.is_symlink()
+    if j["files"]>=MAX_FILES or (j["bytes"]>=MAX_BYTES and not has_stage):
         j.update(status="limit",error="File or byte budget reached",updated=time.time());p.save();return True
-    if kind!="direct" and j["pages"]>=MAX_PAGES:
+    if kind!="direct" and j["pages"]>=MAX_PAGES and not has_stage:
         j["limited"]=True;finish_item(j,item);p.save();return True
     j.update(status="running",method="DIRECT_CURL" if kind=="direct" else "SITEMAP" if kind=="sitemap" else "HTML_CRAWL",current_url=value,updated=time.time());p.save()
     if j.get("transfer_progress",{}).get("url")!=value:j.pop("transfer_progress",None)
@@ -541,37 +643,44 @@ def work(p):
             value=item_url(value,j["host"],kind)
             if auth_target(value):raise ItemSkipped("Login/account URL; not requested")
             item_host=urlsplit(value).hostname
-            r=robots(j,folder,run,host=item_host) if item_host!=j["host"] else robots(j,folder,run)
-            if not r.can_fetch(UA,value):raise Refusal("robots.txt disallows request")
-            source=folder/"response.pdf"
-            maximum=min(MAX_BYTES-j["bytes"],FILE_BYTES if kind in ("seed","direct") else HTML_BYTES)
-            use_aria=item_host==j["host"] and (j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and (item["tries"]>=1 or item.get("adaptive"))))
-            use_adaptive=use_aria and j["mode"] in ("auto","deep")
-            adaptive_result=None
-            if use_adaptive:
-                import download_range as ranges
-                item["adaptive"]=True;j["method"]="ADAPTIVE_RANGE";p.save()
-                adaptive_result=ranges.AdaptiveTransfer(p,j,value,folder,run,r).acquire(import_file)
-                if adaptive_result is None:
-                    # No usable range on the first probe: preserve legacy fallback.
-                    item.pop("adaptive",None);j.pop("transfer_progress",None)
-            if adaptive_result is not None:
-                source=adaptive_result["path"];ctype=adaptive_result["type"]
-                j["method"]="ADAPTIVE_RANGE"
-            elif use_aria:
-                import download_adapters as adapters
-                try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
-                except (Refusal,NotFound,TransportRetry):raise
-                except (ValueError,OSError,RuntimeError) as e:raise Retry(str(e)) from e
-                source=result["path"];ctype=result["type"];j["method"]="ARIA2_RANGE" if result.get("range_supported") else "ARIA2_RELAY"
-                j.setdefault("adapter_results",[]).append({"tool":"aria2","status":"complete","links":1,"detail":"Verified remote ranges" if result.get("range_supported") else "Origin has no usable strong ETag/range; full relay"})
+            staged=restore_staged(p,j,item,import_file)
+            if staged:
+                source,value=staged
+                ctype="application/pdf";j["method"]="STAGED_PDF"
             else:
-                ctype,value=fetch_public(value,item_host,source,run,maximum,r)
-                j["bytes"]+=source.stat().st_size
+                r=robots(j,folder,run,host=item_host) if item_host!=j["host"] else robots(j,folder,run)
+                if not r.can_fetch(UA,value):raise Refusal("robots.txt disallows request")
+                source=folder/"response.pdf"
+            use_aria=False
+            if not staged:
+                maximum=min(MAX_BYTES-j["bytes"],FILE_BYTES if kind in ("seed","direct") else HTML_BYTES)
+                use_aria=item_host==j["host"] and (j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and (item["tries"]>=1 or item.get("adaptive"))))
+                use_adaptive=use_aria and j["mode"] in ("auto","deep")
+                adaptive_result=None
+                if use_adaptive:
+                    import download_range as ranges
+                    item["adaptive"]=True;j["method"]="ADAPTIVE_RANGE";p.save()
+                    adaptive_result=ranges.AdaptiveTransfer(p,j,value,folder,run,r).acquire(import_file)
+                    if adaptive_result is None:
+                        # No usable range on the first probe: preserve legacy fallback.
+                        item.pop("adaptive",None);j.pop("transfer_progress",None)
+                if adaptive_result is not None:
+                    source=adaptive_result["path"];ctype=adaptive_result["type"]
+                    j["method"]="ADAPTIVE_RANGE"
+                elif use_aria:
+                    import download_adapters as adapters
+                    try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
+                    except (Refusal,NotFound,TransportRetry):raise
+                    except (ValueError,OSError,RuntimeError) as e:raise Retry(str(e)) from e
+                    source=result["path"];ctype=result["type"];j["method"]="ARIA2_RANGE" if result.get("range_supported") else "ARIA2_RELAY"
+                    j.setdefault("adapter_results",[]).append({"tool":"aria2","status":"complete","links":1,"detail":"Verified remote ranges" if result.get("range_supported") else "Origin has no usable strong ETag/range; full relay"})
+                else:
+                    ctype,value=fetch_public(value,item_host,source,run,maximum,r)
+                    j["bytes"]+=source.stat().st_size
             j.pop("diagnosis",None)
             with source.open("rb") as f:is_pdf=f.read(5)==b"%PDF-"
             if is_pdf or ctype=="application/pdf":
-                if not use_aria:j["method"]="DIRECT_CURL"
+                if not use_aria and not staged:j["method"]="DIRECT_CURL"
                 if v6 and j["analysis"]["status"] in ("pending","legacy_queue"):j["analysis"].update(status="observed",kind="pdf",primary=j["method"],evidence=["PDF header or MIME observed"],seconds=round(time.monotonic()-started,3))
                 model,name=document_names(p,item,value)
                 rel=j["brand"]+"/"+model+"/"+name
@@ -580,7 +689,9 @@ def work(p):
                     candidate,_,_=p.health.normalize(source,folder,run)
                     try:status=p.publish_new(rel,candidate)
                     except p.Busy as e:
-                        if str(e) not in ("Destination conflict; review required","Baseline path protected","Indexed or processed path protected"):raise
+                        if str(e) not in ("Destination conflict; review required","Baseline path protected","Indexed or processed path protected"):
+                            if not staged:stage_completed(p,j,item,source,value,sha)
+                            raise
                         p.backup_original(key,source,sha)
                         dst=p.VAULT/"candidates"/(key+".pdf")
                         candidate_sha=p.health.digest(candidate)
@@ -605,7 +716,9 @@ def work(p):
                 if v6:intel.pick(p,j)
             finish_item(j,item)
             j.pop("diagnosis",None)
-            if use_aria:clear_transfer(p,j,value)
+            if use_aria or staged:
+                p.save()  # Commit queue advancement before deleting durable transfer.
+                clear_transfer(p,j,item["url"])
     except ItemSkipped as e:
         j.pop("diagnosis",None)
         outcome="skipped";reason=str(e)

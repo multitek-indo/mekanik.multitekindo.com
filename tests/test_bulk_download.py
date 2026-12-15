@@ -194,7 +194,8 @@ class BulkTests(unittest.TestCase):
             @contextmanager
             def scratch():
                 yield root,None,None
-            p=SimpleNamespace(CONTROL=root,STATE={"bulk_engine":6},save=lambda:None,scratch=scratch)
+            vault=root/"vault";vault.mkdir(mode=0o700)
+            p=SimpleNamespace(CONTROL=root,VAULT=vault,STATE={"bulk_engine":6},save=lambda:None,scratch=scratch)
             req=b.request({"action":"bulk_create","url":"https://example.org/","brand":"ZOJE","mode":"auto","confirmed":True})
             (root/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req))
             b.submit(p);j=p.STATE["bulk_jobs"][req["id"]]
@@ -224,7 +225,8 @@ class BulkTests(unittest.TestCase):
             @contextmanager
             def scratch():
                 yield root,None,None
-            p=SimpleNamespace(CONTROL=root,STATE={"bulk_engine":6},save=lambda:None,scratch=scratch)
+            vault=root/"vault";vault.mkdir(mode=0o700)
+            p=SimpleNamespace(CONTROL=root,VAULT=vault,STATE={"bulk_engine":6},save=lambda:None,scratch=scratch)
             for mode in ("auto","playwright"):
                 req=b.request({"action":"bulk_create","url":"https://example.org/"+mode,"brand":"ZOJE","mode":mode,"confirmed":True})
                 (root/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req))

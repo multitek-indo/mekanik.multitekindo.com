@@ -87,3 +87,41 @@ class IntelligenceTests(unittest.TestCase):
                 self.assertEqual(call.call_count,1)
                 bulk.robots(j,Path(d),None,host="cdn.example.org")
                 self.assertEqual(call.call_count,2)
+
+    def test_download_routes_before_products(self):
+        paths=["Home/Product/123","Home/Info/22","Home/News","Home/DownloadInfo/73","Home/Download/001001"]
+        items=[{"url":"https://example.org/"+path,"kind":"page","depth":1} for path in paths]
+        ordered=[x["url"].split("example.org/")[1] for x in sorted(items,key=intel.priority)]
+        self.assertEqual(ordered,["Home/DownloadInfo/73","Home/Download/001001","Home/Product/123","Home/Info/22","Home/News"])
+
+    def test_explicit_pdf_literals_only(self):
+        parser=bulk.Links("https://example.org/catalog")
+        parser.feed("""<script>let a='/docs/one.pdf';let b='/docs/'+id+'.pdf';let c='https://example.org/login/a.pdf';</script><button onclick="open('/docs/two.pdf')">Download</button><p>'/docs/no.pdf'</p>""")
+        self.assertEqual({v for v,k,_ in parser.links if k=="direct"},
+                         {"https://example.org/docs/one.pdf","https://example.org/docs/two.pdf"})
+
+    def test_robots_same_host_redirect_and_html_hold(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d);j={"host":"example.org"}
+            calls=[]
+            def raw(value,host,target,run,maximum):
+                calls.append(value)
+                if value.endswith("/robots.txt"):raise bulk.Redirect("301","/robots-policy.txt")
+                target.write_text("User-agent: *\nDisallow: /private\n");return "text/plain"
+            with patch.object(bulk,"raw",side_effect=raw):
+                r=bulk.robots(j,folder,None)
+                self.assertFalse(r.can_fetch(bulk.UA,"https://example.org/private"))
+                self.assertEqual(len(calls),2)
+            def homepage(value,host,target,run,maximum):
+                if value.endswith("/robots.txt"):raise bulk.Redirect("301","/")
+                target.write_text("<html>homepage</html>");return "text/html"
+            with patch.object(bulk,"raw",side_effect=homepage):
+                with self.assertRaisesRegex(bulk.Refusal,"returned HTML"):bulk.robots(j,folder,None)
+            for dest in ("http://example.org/robots.txt","https://other.org/robots.txt","/login"):
+                with patch.object(bulk,"raw",side_effect=bulk.Redirect("301",dest)) as call:
+                    with self.assertRaisesRegex(bulk.Refusal,"outside public policy scope"):bulk.robots(j,folder,None)
+                    self.assertEqual(call.call_count,1)
+            def malformed(value,host,target,run,maximum):
+                target.write_text("not a robots policy");return "text/plain"
+            with patch.object(bulk,"raw",side_effect=malformed):
+                with self.assertRaisesRegex(bulk.Refusal,"missing policy directives"):bulk.robots(j,folder,None)

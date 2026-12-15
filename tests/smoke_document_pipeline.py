@@ -314,6 +314,35 @@ def main():
         files=list((p.ROOT/"ADAPTIVETEST").rglob("*.pdf"))
         assert len(files)==1 and files[0].read_bytes()==data
         print("V68 ADAPTIVE RANGE / RESTART RESUME / REAL PDF INGESTION: PASS",flush=True)
+        # V6.8.1: reproduce SUPUMOTOR index busy with actual PDF tools,
+        # durable cache, restart state reload and a single acquisition.
+        seed="https://example.org/docs/staging-fixture.pdf"
+        req=bulk.request({"action":"bulk_create","url":seed,"brand":"STAGINGTEST","mode":"direct","confirmed":True})
+        (p.CONTROL/"requests"/("bulk-"+req["id"]+".json")).write_text(json.dumps(req));bulk.submit(p)
+        calls=[];data=pdf()
+        def staging_raw(value,host,target,run,maximum):
+            calls.append(value)
+            if value.endswith("/robots.txt"):target.write_bytes(b"User-agent: *\nAllow: /\n");return "text/plain"
+            assert value==seed
+            target.write_bytes(data);os.chown(target,worker.pw_uid,worker.pw_gid);target.chmod(0o400)
+            return "application/pdf"
+        with patch.object(bulk,"raw",side_effect=staging_raw),patch.object(p,"publish_new",side_effect=p.Busy("Index worker active")):
+            assert bulk.work(p)
+        j=p.STATE["bulk_jobs"][req["id"]]
+        assert j["status"]=="waiting" and j["imported"]==0 and j["bytes"]==len(data),j
+        cache=bulk.staged_path(p,j,j["queue"][0])[1]
+        assert (cache/"complete.pdf").read_bytes()==data
+        assert not list((p.ROOT/"STAGINGTEST").rglob("*.pdf"))
+        p.STATE=p.read(p.VAULT/"state.json")
+        j=p.STATE["bulk_jobs"][req["id"]];j["due"]=0
+        with patch.object(bulk,"raw",side_effect=AssertionError("Network used during staged import")):
+            assert bulk.work(p)
+        assert j["status"]=="complete" and j["imported"]==1 and j["bytes"]==len(data),j
+        assert j["last_item"]["method"]=="STAGED_PDF" and j["last_item"]["bytes"]==0,j
+        assert calls.count(seed)==1 and not cache.exists()
+        files=list((p.ROOT/"STAGINGTEST").rglob("*.pdf"))
+        assert len(files)==1 and files[0].read_bytes()==data
+        print("V681 COMPLETE STAGING / INDEX BUSY / RESTART / ZERO REDOWNLOAD: PASS",flush=True)
         # Actual qpdf rewrite/render on an isolated PDF. Inject the observed
         # warning class (the vendor's actual 68-page audit is separate evidence).
         source=root/"v61-original.pdf";source.write_bytes(pdf());sha=h.digest(source)
