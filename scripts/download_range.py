@@ -32,9 +32,10 @@ def clear(p,j,value):
     root,path=cache_path(p,j,value)
     if not root.exists():return
     private_dir(root)
-    if path.exists():
-        private_dir(path)
-        shutil.rmtree(path)
+    for entry in (path,cache_path(p,j,"adaptive-v1:"+value)[1]):
+        if entry.exists():
+            private_dir(entry)
+            shutil.rmtree(entry)
 
 def prune(p):
     root=p.VAULT/"bulk-transfer-cache"
@@ -69,6 +70,7 @@ class Transfer:
         self.p=p;self.j=j;self.url=bulk.url(value,j["host"]);self.folder=folder
         self.run=run;self.robot=robot;self.total=0;self.etag=None;self.ctype="application/pdf";self.parts={}
         self.root,self.cache=cache_path(p,j,self.url)
+        self.request_timeout=100;self.min_speed=1024;self.deadline=None
 
     def request(self,first,last,validator=None):
         if not self.robot.can_fetch(bulk.UA,self.url):raise bulk.Refusal("robots.txt disallows request")
@@ -81,13 +83,18 @@ class Transfer:
         for f in (target,head):f.unlink(missing_ok=True)
         delay=self.robot.crawl_delay(bulk.UA) or 0
         if delay>30:raise bulk.Refusal("Crawl delay exceeds automatic policy")
-        time.sleep(max(3,delay))
+        delay=max(3,delay)
+        timeout=self.request_timeout
+        if self.deadline is not None:
+            timeout=min(timeout,int(self.deadline-time.monotonic()-delay-3))
+            if timeout<20:raise bulk.AdaptivePending("Range session budget reached")
+        time.sleep(delay)
         args=["curl","--disable","--globoff","--ipv4","--proto","=https","--noproxy","*","--resolve",host+":443:"+ips[0],
-              "--user-agent",bulk.UA,"--connect-timeout","15","--max-time","100","--speed-time","30","--speed-limit","1024",
+              "--user-agent",bulk.UA,"--connect-timeout","15","--max-time",str(timeout),"--speed-time","30","--speed-limit",str(self.min_speed),
               "--limit-rate","250K","--max-filesize",str(length),"--range",f"{first}-{last}","--header","Accept-Encoding: identity",
               "--dump-header",str(head),"--silent","--show-error","--output",str(target),"--write-out","%{http_code}\n%{content_type}"]
         if validator:args.extend(["--header","If-Match: "+validator])
-        r=self.run(args+[self.url],110)
+        r=self.run(args+[self.url],timeout+10)
         status,_,ctype=r.stdout.decode("ascii","replace").partition("\n")
         if status in ("401","403","407","429","451"):raise bulk.Refusal("HTTP "+status+"; access/rate restriction")
         if status.startswith("3"):raise bulk.Refusal("Redirect requires explicit final public URL")
@@ -100,6 +107,10 @@ class Transfer:
             self.p.save()
         if not validator and status in ("200","416"):return None
         if status=="412":raise bulk.Retry("Remote object validator changed")
+        if self.deadline is not None and status=="206" and r.returncode in (18,28,55,56):
+            raise bulk.TransportRetry("TIMEOUT" if r.returncode==28 else "NETWORK",host,
+                "Incomplete remote range (curl "+str(r.returncode)+"); verified prefix retained",
+                "Recheck vendor connectivity; resume the same verified object.")
         if r.returncode or status!="206" or not target.is_file() or target.stat().st_size!=length:
             raise bulk.Retry("Range response incomplete")
         h=headers(head);match=RANGE.fullmatch(h.get("content-range",""));etag=h.get("etag","")
@@ -172,3 +183,143 @@ class Transfer:
                 block=f.read(length)
                 if len(block)!=length or hashlib.sha256(block).hexdigest()!=self.parts.get(str(start)):
                     raise ValueError("aria2 output range SHA mismatch")
+
+
+# V6.8.0: bounded native range fallback. Keep aria2's legacy cache/layout
+# separate so an upgrade or rollback never reinterprets old chunk manifests.
+ADAPTIVE_MIN=16*1024
+ADAPTIVE_MAX=64*1024
+ADAPTIVE_SESSION=120
+ADAPTIVE_REQUESTS=8
+
+def adaptive_size(size,seconds,history=()):
+    samples=([*history,(size,seconds)])[-3:]
+    rate=min(n/max(s,0.05) for n,s in samples)
+    target=int(rate*20)//ADAPTIVE_MIN*ADAPTIVE_MIN
+    cap=size*2 if len(samples)>=2 else size
+    return max(ADAPTIVE_MIN,min(ADAPTIVE_MAX,cap,target))//ADAPTIVE_MIN*ADAPTIVE_MIN
+
+def private_file(path):
+    st=path.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o077:
+        raise ValueError("Unsafe adaptive cache file")
+    return st
+
+class AdaptiveTransfer(Transfer):
+    """One bounded scheduler slice, with SHA-checked durable prefix."""
+    def __init__(self,p,j,value,folder,run,robot):
+        super().__init__(p,j,value,folder,run,robot)
+        self.root,self.cache=cache_path(p,j,"adaptive-v1:"+self.url)
+        self.request_timeout=45;self.min_speed=256
+        self.deadline=time.monotonic()+ADAPTIVE_SESSION
+        self.accepted=0;self.sha=hashlib.sha256()
+        self.prefix=self.cache/"prefix.part"
+        self.manifest=self.cache/"adaptive.json"
+
+    def identity(self):
+        return {"schema":1,"url":self.url,"total":self.total,"etag":self.etag}
+
+    def checkpoint(self):
+        self.p.atomic(self.manifest,{"meta":self.identity(),"accepted":self.accepted,
+                                     "sha256":self.sha.hexdigest()})
+
+    def restore(self):
+        private_dir(self.root);private_dir(self.cache)
+        if not self.manifest.exists():
+            if self.prefix.exists() or self.prefix.is_symlink():
+                raise bulk.Refusal("Untracked adaptive prefix; operator review required")
+            self.checkpoint();return
+        private_file(self.manifest)
+        row=self.p.read(self.manifest,{})
+        if row.get("meta")!=self.identity():
+            raise bulk.Refusal("Remote identity changed; retained prefix requires review")
+        n=row.get("accepted")
+        if type(n) is not int or not 0<=n<=self.total:
+            raise bulk.Refusal("Invalid adaptive checkpoint length")
+        if not self.prefix.exists():
+            if n or self.prefix.is_symlink():raise bulk.Refusal("Adaptive prefix missing")
+        else:
+            st=private_file(self.prefix)
+            if not n<=st.st_size<=self.total:raise bulk.Refusal("Adaptive prefix length mismatch")
+            with self.prefix.open("rb") as f:
+                remaining=n
+                while remaining:
+                    block=f.read(min(remaining,1024*1024))
+                    if not block:raise bulk.Refusal("Adaptive prefix shortened")
+                    self.sha.update(block);remaining-=len(block)
+            if self.sha.hexdigest()!=row.get("sha256"):
+                raise bulk.Refusal("Adaptive prefix checksum mismatch")
+            if st.st_size>n:
+                # Recover only an uncommitted crash suffix after verifying committed bytes.
+                with self.prefix.open("r+b") as f:
+                    f.truncate(n);f.flush();os.fsync(f.fileno())
+        if self.sha.hexdigest()!=row.get("sha256"):
+            raise bulk.Refusal("Adaptive checkpoint checksum mismatch")
+        self.accepted=n
+
+    def append(self,source,length):
+        # Copy from unprivileged scratch into a private stable file first.
+        staged=self.cache/"piece.tmp"
+        staged.unlink(missing_ok=True)
+        try:
+            self.p.copy_checked(source,staged);staged.chmod(0o600)
+            data=staged.read_bytes()
+            if len(data)!=length or self.accepted+length>self.total:
+                raise bulk.Refusal("Adaptive piece length mismatch")
+            if self.accepted==0 and not data.startswith(b"%PDF-"):
+                raise bulk.Refusal("Range source does not start with PDF header")
+            fd=os.open(self.prefix,os.O_WRONLY|os.O_CREAT|os.O_APPEND|os.O_NOFOLLOW,0o600)
+            with os.fdopen(fd,"ab") as f:
+                st=os.fstat(f.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o077 or st.st_size!=self.accepted:
+                    raise bulk.Refusal("Unsafe adaptive prefix append")
+                f.write(data);f.flush();os.fsync(f.fileno())
+            self.sha.update(data);self.accepted+=length
+            self.checkpoint()
+        finally:staged.unlink(missing_ok=True)
+
+    def progress(self,speed=None):
+        row={"url":self.url,"verified_bytes":self.accepted,"total_bytes":self.total,
+             "updated":time.time()}
+        if speed is not None and speed>0:
+            row["speed_kib_s"]=round(speed/1024,2)
+            row["eta_seconds"]=round((self.total-self.accepted)/speed)
+        self.j["transfer_progress"]=row
+        self.p.save()
+
+    def acquire(self,import_file):
+        # Never invoke another transport around an access/validator refusal.
+        try:
+            probe=self.request(0,0)
+            if not probe:
+                if self.manifest.exists() or self.prefix.exists():
+                    raise bulk.Refusal("Existing adaptive prefix cannot be revalidated")
+                return None
+            _,self.total,self.etag,self.ctype=probe
+            self.restore();self.progress()
+            start=self.accepted;history=[];chunk=ADAPTIVE_MIN
+            for _ in range(ADAPTIVE_REQUESTS-1):
+                if self.accepted==self.total or time.monotonic()+25>=self.deadline:break
+                first=self.accepted;last=min(self.total,first+chunk)-1
+                began=time.monotonic()
+                source,_,_,_=self.request(first,last,self.etag)
+                seconds=time.monotonic()-began
+                self.append(source,last-first+1)
+                self.progress((last-first+1)/max(seconds,0.05))
+                chunk=adaptive_size(last-first+1,seconds,history)
+                history=([*history,(last-first+1,seconds)])[-2:]
+            if self.accepted==self.total:
+                dest,sha=import_file(self.prefix,self.sha.hexdigest())
+                if sha!=self.sha.hexdigest() or dest.stat().st_size!=self.total:
+                    raise bulk.Refusal("Adaptive assembled PDF checksum mismatch")
+                return {"path":dest,"type":self.ctype}
+            if self.accepted>start:
+                raise bulk.AdaptivePending("Verified PDF prefix saved; next bounded slice queued")
+            raise bulk.TransportRetry("TIMEOUT",self.j["host"],"Adaptive slice made no progress",
+                                      "Check vendor connectivity; verified prefix retained.")
+        except bulk.TransportRetry:
+            raise
+        except bulk.Retry as exc:
+            # A validation failure is not permission to discard a valid prefix
+            # or try a different transport against the same object.
+            raise bulk.Refusal("Adaptive range validation failed; retained cache requires review: "+str(exc)[:120]) from exc
