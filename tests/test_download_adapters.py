@@ -98,3 +98,64 @@ class AdapterTests(unittest.TestCase):
                 changed=ranges.Transfer(p,j,t.url,root,None,None)
                 changed.probe();changed.piece(0)
                 self.assertEqual(calls.count((0,3)),3)
+
+    def test_adaptive_controller_slow_slow_fast(self):
+        k=16*1024
+        self.assertEqual(ranges.adaptive_size(k,1.538,[(k,24.147),(k,22.589)]),k)
+        self.assertEqual(ranges.adaptive_size(k,0.05),k)
+        self.assertEqual(ranges.adaptive_size(k,1,[(k,1)]),2*k)
+        self.assertEqual(ranges.adaptive_size(2*k,1,[(k,1)]),4*k)
+
+    def test_adaptive_partial_http_206_not_accepted(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(ranges.time,"sleep"),patch.object(bulk,"resolve_public",return_value=["8.8.8.8"]):
+            root=Path(d)
+            robot=RobotFileParser();robot.parse([])
+            j={"id":"a"*32,"host":"example.org","bytes":0}
+            p=SimpleNamespace(VAULT=root,save=lambda:None)
+            def run(args,timeout):
+                self.assertIn("--range",args)
+                self.assertIn("If-Match: \"v1\"",args)
+                self.assertEqual(args[args.index("--max-time")+1],"45")
+                (root/"range-response").write_bytes(b"%PDF")
+                return SimpleNamespace(returncode=28,stdout=b"206\napplication/pdf",stderr=b"")
+            t=ranges.AdaptiveTransfer(p,j,"https://example.org/a.pdf",root,run,robot)
+            with self.assertRaises(bulk.TransportRetry):
+                t.request(0,16383,'"v1"')
+            self.assertEqual(t.accepted,0)
+            self.assertEqual(j["bytes"],4)
+            self.assertFalse(t.prefix.exists())
+
+    def test_adaptive_access_refusal_does_not_fallback(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(ranges.time,"sleep"),patch.object(bulk,"resolve_public",return_value=["8.8.8.8"]):
+            root=Path(d);robot=RobotFileParser();robot.parse([])
+            p=SimpleNamespace(VAULT=root,save=lambda:None)
+            j={"id":"b"*32,"host":"example.org","bytes":0}
+            for status in (401,403,429):
+                calls=[]
+                def run(args,timeout):
+                    calls.append(args)
+                    return SimpleNamespace(returncode=0,stdout=(str(status)+"\ntext/html").encode(),stderr=b"")
+                t=ranges.AdaptiveTransfer(p,j,"https://example.org/a.pdf",root,run,robot)
+                with self.assertRaises(bulk.Refusal):
+                    t.acquire(lambda *_:self.fail("unexpected import"))
+                self.assertEqual(len(calls),1)
+                self.assertFalse(t.prefix.exists())
+
+    def test_adaptive_no_progress_is_bounded(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);p=SimpleNamespace(VAULT=root,save=lambda:None)
+            j={"id":"c"*32,"host":"example.org","bytes":0}
+            t=ranges.AdaptiveTransfer(p,j,"https://example.org/a.pdf",root,None,None)
+            with patch.object(t,"request",side_effect=bulk.AdaptivePending("budget")):
+                with self.assertRaises(bulk.TransportRetry):
+                    t.acquire(lambda *_:self.fail("unexpected import"))
+
+    def test_adaptive_cache_separate_from_legacy(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=SimpleNamespace(VAULT=Path(d))
+            j={"id":"d"*32,"host":"example.org","bytes":0}
+            old=ranges.Transfer(p,j,"https://example.org/a.pdf",Path(d),None,None)
+            new=ranges.AdaptiveTransfer(p,j,old.url,Path(d),None,None)
+            self.assertEqual(old.root,new.root)
+            self.assertNotEqual(old.cache,new.cache)
+

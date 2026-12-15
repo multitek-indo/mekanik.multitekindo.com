@@ -43,6 +43,7 @@ ACTIVE={"queued","running","retry","waiting"}
 
 class Refusal(ValueError):pass
 class Retry(ValueError):pass
+class AdaptivePending(ValueError):pass
 class NotFound(ValueError):pass
 
 class TransportBlocked(Refusal):
@@ -248,7 +249,7 @@ def record_source_candidates(j,parser):
         except (ValueError,TypeError):continue
 
 def public(state):
-    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated","adapter_deferred","diagnosis","source_candidates")
+    keys=("id","brand","url","mode","status","method","pages","files","imported","duplicate","review","failed","bytes","error","updated","blocked","adapter_results","skipped","recent_skips","current_url","last_url","engine","analysis","last_item","report_count","report_error","report_truncated","adapter_deferred","diagnosis","source_candidates","transfer_progress")
     return [public_job(j,keys) for j in sorted(state.get("bulk_jobs",{}).values(),key=lambda j:j.get("updated",0),reverse=True)[:100]]
 
 def enqueue(j,value,kind,depth,name="",model=""):
@@ -292,13 +293,17 @@ def submit(p):
                 j=jobs[ident]
                 if j["status"] in TERMINAL:raise ValueError("Job already terminal")
                 if action=="bulk_pause":j["status"]="paused"
-                elif action=="bulk_cancel":j.update(status="cancelled",queue=[])
+                elif action=="bulk_cancel":
+                    j.update(status="cancelled",queue=[]);j.pop("transfer_progress",None)
                 else:
                     if j.get("blocked") and not (legacy_resume(j) or diagnostic_resume(j)):raise ValueError("Source refusal requires operator review; cannot resume blocked job")
                     if diagnostic_resume(j):
                         for item in j["queue"]:item["tries"]=0
                         if j.get("analysis",{}).get("status")=="blocked":j["analysis"].update(status="pending",primary="cURL",evidence=[])
                         j.pop("diagnosis",None)
+                    if j.get("status")=="paused" and not j.get("blocked"):
+                        for item in j["queue"]:
+                            if item.get("adaptive"):item["tries"]=0
                     # Only an exact legacy redirect pause can be re-evaluated.
                     # The new worker still enforces robots/DNS/access refusals.
                     j.update(status="queued",blocked=False,due=0,error="")
@@ -494,6 +499,7 @@ def completed_status(j):
     return "complete" if j["files"] else "no_pdf"
 
 def finish_item(j,item):
+    j.pop("transfer_progress",None)
     j["seen"].append(item["url"]);j["queue"].pop(0)
     j["status"]="queued" if j["queue"] or pending_adapters(j) else completed_status(j)
     j.update(due=0,updated=time.time(),error="",last_url=item["url"],current_url="")
@@ -527,10 +533,11 @@ def work(p):
     if kind!="direct" and j["pages"]>=MAX_PAGES:
         j["limited"]=True;finish_item(j,item);p.save();return True
     j.update(status="running",method="DIRECT_CURL" if kind=="direct" else "SITEMAP" if kind=="sitemap" else "HTML_CRAWL",current_url=value,updated=time.time());p.save()
+    if j.get("transfer_progress",{}).get("url")!=value:j.pop("transfer_progress",None)
     started=time.monotonic();before=j["bytes"];counts={k:j.get(k,0) for k in ("imported","duplicate","review","failed","skipped","pages")}
     outcome="processed";reason=""
     try:
-        with p.scratch() as (folder,run,_):
+        with p.scratch() as (folder,run,import_file):
             value=item_url(value,j["host"],kind)
             if auth_target(value):raise ItemSkipped("Login/account URL; not requested")
             item_host=urlsplit(value).hostname
@@ -538,8 +545,20 @@ def work(p):
             if not r.can_fetch(UA,value):raise Refusal("robots.txt disallows request")
             source=folder/"response.pdf"
             maximum=min(MAX_BYTES-j["bytes"],FILE_BYTES if kind in ("seed","direct") else HTML_BYTES)
-            use_aria=item_host==j["host"] and (j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and item["tries"]>=1))
-            if use_aria:
+            use_aria=item_host==j["host"] and (j["mode"]=="aria2" or (j["mode"] in ("auto","deep") and kind=="direct" and (item["tries"]>=1 or item.get("adaptive"))))
+            use_adaptive=use_aria and j["mode"] in ("auto","deep")
+            adaptive_result=None
+            if use_adaptive:
+                import download_range as ranges
+                item["adaptive"]=True;j["method"]="ADAPTIVE_RANGE";p.save()
+                adaptive_result=ranges.AdaptiveTransfer(p,j,value,folder,run,r).acquire(import_file)
+                if adaptive_result is None:
+                    # No usable range on the first probe: preserve legacy fallback.
+                    item.pop("adaptive",None);j.pop("transfer_progress",None)
+            if adaptive_result is not None:
+                source=adaptive_result["path"];ctype=adaptive_result["type"]
+                j["method"]="ADAPTIVE_RANGE"
+            elif use_aria:
                 import download_adapters as adapters
                 try:result=adapters.execute(p,j,"aria2",value,folder,run,r)
                 except (Refusal,NotFound,TransportRetry):raise
@@ -594,6 +613,12 @@ def work(p):
             j.update(status="paused",blocked=True,error=str(e)[:250],updated=time.time())
         else:
             record_skip(j,item["url"],str(e));finish_item(j,item)
+    except AdaptivePending as e:
+        outcome="waiting";reason=str(e)
+        j.pop("diagnosis",None)
+        # Keep the item, its exact identity and cache across timer ticks/restarts.
+        item["adaptive"]=True;item["tries"]=0
+        j.update(status="waiting",due=time.time()+30,error=str(e)[:250],updated=time.time())
     except TransportBlocked as e:
         outcome="blocked";reason=str(e);pause_transport(j,e)
     except TransportRetry as e:
@@ -619,13 +644,19 @@ def work(p):
         outcome="retry";reason=str(e)
         item["tries"]+=1
         if item["tries"]>=3:
-            j["failed"]+=1;finish_item(j,item);j["error"]="Item failed after 3 attempts"
-            clear_transfer(p,j,value)
+            if item.get("adaptive"):
+                j.update(status="paused",blocked=False,error="Adaptive acquisition stopped after 3 attempts; verified cache retained for Resume",updated=time.time(),current_url="")
+            else:
+                j["failed"]+=1;finish_item(j,item);j["error"]="Item failed after 3 attempts"
+                clear_transfer(p,j,value)
         else:j.update(status="retry",due=time.time()+120*2**(item["tries"]-1),error=str(e)[:250],updated=time.time())
     except (ValueError,ET.ParseError) as e:
         j.pop("diagnosis",None)
         outcome="failed";reason=str(e)
-        j["failed"]+=1;finish_item(j,item);j["error"]="Unsupported item: "+str(e)[:150]
+        if item.get("adaptive"):
+            j.update(status="paused",blocked=True,error="Adaptive validation requires review: "+str(e)[:150],updated=time.time(),current_url="")
+        else:
+            j["failed"]+=1;finish_item(j,item);j["error"]="Unsupported item: "+str(e)[:150]
     if v6:
         if outcome=="processed":outcome=next((k for k,n in counts.items() if j.get(k,0)>n),"processed")
         if outcome=="retry" and j.get("failed",0)>counts["failed"]:outcome="failed"

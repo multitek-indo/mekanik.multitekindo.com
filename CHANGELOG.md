@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.8.0] — Adaptive Download / 2026-12-15
+
+- Auto/Deep fallback: conservative 16–64 KiB native ranges, durable verified checkpoints and bounded retry.
+- Admin displays verified bytes, transfer speed and estimated remaining transfer; existing pause/resume controls retained.
+- Existing PDF health gate, authorization policy and explicit Direct/aria2 behavior retained.
+- Host QA: 71 Node and 144 Python tests, isolated ingestion/restart and all adapter smokes passed on f39a0d0. Real vendor canary at a79e8af advanced 212,992 verified bytes; full live vendor PDF completion remains unproven.
+- Deployment acceptance pending. Multi-URL import, AI classification and external search integration are outside this release.
+
 ## [6.7.0] — Multilingual V1 / 2026-12-13
 - Seven public UI locales and bounded technical synonym search, preserving exact fault codes and document access controls.
 - Browser-dependent on-demand excerpt translation; full-page translation, complete dynamic/SEO/admin localization and adaptive OCR remain out of scope.

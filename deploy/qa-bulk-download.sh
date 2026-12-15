@@ -5,9 +5,17 @@ set -Eeuo pipefail
 umask 077
 APP=/home/mekanik/mekanik.multitekindo.com
 REV="$1"
+# Explicit research/feature checkout. Never install dependencies in this mode.
+if [[ "${2:-}" == --isolated-checkout ]]; then
+    [[ $# == 3 && "$3" == /var/tmp/mtk-discovery-v68.* ]] || exit 2
+    APP="$3"
+    GIT_READ=(git -C "$APP")
+else
+    GIT_READ=(runuser -u mekanik -- git -C "$APP")
+fi
 [[ "$REV" =~ ^[0-9a-f]{40}$ ]]
 test "$(id -u)" = 0
-test "$(runuser -u mekanik -- git -C "$APP" rev-parse "$REV^{commit}")" = "$REV"
+test "$("${GIT_READ[@]}" rev-parse "$REV^{commit}")" = "$REV"
 QA=$(mktemp -d /tmp/mtk-rev5-qa-XXXXXX)
 SMOKE=$(mktemp -d /run/mtk-rev5-code-XXXXXX)
 FIXTURE=$(mktemp -d /run/mtk-cross-mount-XXXXXX)
@@ -15,7 +23,7 @@ LOG=$(mktemp -d /tmp/mtk-rev5-logs-XXXXXX)
 trap 'rc=$?; echo "QA LOG DIRECTORY: $LOG"; rm -rf -- "$QA" "$SMOKE" "$FIXTURE"; exit "$rc"' EXIT
 
 if [ "${2:-}" = "--install-deps" ]; then
-    runuser -u mekanik -- git -C "$APP" show "$REV:deploy/install-download-adapters.sh" > "$SMOKE/install-deps.sh"
+    "${GIT_READ[@]}" show "$REV:deploy/install-download-adapters.sh" > "$SMOKE/install-deps.sh"
     bash -n "$SMOKE/install-deps.sh"
     bash "$SMOKE/install-deps.sh" 2>&1 | tee "$LOG/dependencies.log"
     rm "$SMOKE/install-deps.sh"
@@ -24,7 +32,7 @@ fi
 echo "========== UPSTREAM DEPENDENCY INVENTORY =========="
 /opt/multitek-download-adapters/bin/python -I -c 'from importlib.metadata import version; import scrapy, parsel, playwright; print("Scrapy:",version("Scrapy"),"Parsel:",version("parsel"),"Playwright:",version("playwright"))'
 echo "========== ISOLATED REGRESSION =========="
-runuser -u mekanik -- git -C "$APP" archive "$REV" | tar -xf - -C "$QA"
+"${GIT_READ[@]}" archive "$REV" | tar -xf - -C "$QA"
 chown -R mekanik:mekanik "$QA"
 cd "$QA"
 runuser -u mekanik -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$QA" MTK_PRERENDER_ENABLED=0 npm test > "$LOG/node.log" 2>&1 || { tail -60 "$LOG/node.log"; exit 1; }
@@ -34,10 +42,10 @@ tail -12 "$LOG/python.log"
 
 echo "========== ROOT-OWNED SMOKE CODE =========="
 for F in document_pipeline.py document_health.py bulk_download.py download_adapters.py download_adapter_runner.py download_range.py download_intelligence.py document_pipeline_admin.py; do
-    runuser -u mekanik -- git -C "$APP" show "$REV:scripts/$F" > "$SMOKE/$F"
+    "${GIT_READ[@]}" show "$REV:scripts/$F" > "$SMOKE/$F"
 done
 for F in smoke_document_pipeline.py smoke_download_adapters.py; do
-    runuser -u mekanik -- git -C "$APP" show "$REV:tests/$F" > "$SMOKE/$F"
+    "${GIT_READ[@]}" show "$REV:tests/$F" > "$SMOKE/$F"
 done
 python3 -m py_compile "$SMOKE/"*.py
 chmod 0755 "$SMOKE"
@@ -61,6 +69,7 @@ grep -Fxq 'BULK JOB / DISCOVERY / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke
 grep -Fxq 'TYPICAL QUERY / CDN ROBOTS / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'LOGIN REDIRECT ISOLATION / PUBLIC REDIRECT / PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'V6 EARLY TOOL SELECTION / BATCH / REPORT / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
+grep -Fxq 'V68 ADAPTIVE RANGE / RESTART RESUME / REAL PDF INGESTION: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'V61 ARCHIVE AUDIT / EXPLICIT PUBLICATION / ORIGINAL RETAINED: PASS' "$LOG/pipeline-smoke.log"
 grep -Fxq 'ISOLATED SYSTEMD SMOKE: PASS' "$LOG/pipeline-smoke.log"
 
@@ -71,4 +80,4 @@ grep -Fxq 'ALL EXTERNAL DOWNLOAD ADAPTERS: SMOKE PASS' "$LOG/adapters-smoke.log"
 
 echo "COMMIT: $REV"
 echo "LOG: $LOG"
-echo "INTELLIGENT DOWNLOAD ENGINE V6.1: ALL QA PASS"
+echo "V6.8 ADAPTIVE INTEGRATION: ALL QA PASS"
