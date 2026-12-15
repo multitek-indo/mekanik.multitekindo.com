@@ -52,9 +52,12 @@ def priority(item):
     if kind=="direct":return (1,0)
     if kind=="sitemap":return (2,0)
     u=urlsplit(item["url"]);path=unquote(u.path).lower()
-    useful=bool(re.search(r"manual|download|catalog|product|support|parts|service|document|resource|2010_",path+"?"+u.query.lower()))
-    low=bool(re.search(r"news|contact|about|career|privacy|terms|video|event|2050_",path))
-    return (3 if useful else 5 if low else 4,item.get("depth",0))
+    # Catalog/download detail routes are stronger evidence than ordinary product
+    # navigation (QIXING report: 100 HTML pages without a PDF).
+    document=bool(re.search(r"manual|download|catalog|parts|document|resource|2010_",path+"?"+u.query.lower()))
+    low=bool(re.search(r"news|contact|about|career|privacy|terms|video|event|2050_|(?:^|/)join(?:/|$)",path))
+    product=bool(re.search(r"product|support|service",path))
+    return (3 if document and not low else 6 if low else 4 if product else 5,item.get("depth",0))
 
 def prepare(p,j):
     if p.STATE.get("bulk_engine")!=VERSION:return False
