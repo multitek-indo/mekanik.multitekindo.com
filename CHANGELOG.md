@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.8.1] — Production hardening / 2026-12-15
+
+- Durable private completed-PDF staging after index contention; SHA-checked restore across worker restart and zero additional transfer bytes.
+- Document route priority and explicit quoted PDF literal discovery; bounded same-host robots redirects with malformed policy hold.
+- Host QA at b65035b: 71 Node + 147 Python tests and all cross-mount/adapter smoke gates PASS, including zero redownload. Production activation pending.
+- See [maintenance and migration runbook](docs/RELEASE-V6.8.1-HARDENING.md). Automatic TLS recovery, multi-URL import and deeper dynamic discovery remain out of scope.
+
 ## [6.8.0] — Adaptive Download / 2026-12-15
 
 - Auto/Deep fallback: conservative 16–64 KiB native ranges, durable verified checkpoints and bounded retry.
