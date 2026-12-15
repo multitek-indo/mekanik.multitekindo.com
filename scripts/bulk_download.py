@@ -301,6 +301,9 @@ def submit(p):
                         for item in j["queue"]:item["tries"]=0
                         if j.get("analysis",{}).get("status")=="blocked":j["analysis"].update(status="pending",primary="cURL",evidence=[])
                         j.pop("diagnosis",None)
+                    if j.get("status")=="paused" and not j.get("blocked"):
+                        for item in j["queue"]:
+                            if item.get("adaptive"):item["tries"]=0
                     # Only an exact legacy redirect pause can be re-evaluated.
                     # The new worker still enforces robots/DNS/access refusals.
                     j.update(status="queued",blocked=False,due=0,error="")
