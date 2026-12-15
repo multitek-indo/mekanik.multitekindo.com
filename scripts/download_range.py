@@ -43,6 +43,10 @@ def prune(p):
     private_dir(root)
     jobs=p.STATE.get("bulk_jobs",{})
     for folder in root.iterdir():
+        # Interrupted complete-cache writes have not been published. Only the
+        # single locked pipeline worker calls prune.
+        if re.fullmatch(r"\.complete-[0-9a-f]{32}-[a-z0-9_]{8}",folder.name):
+            private_dir(folder);shutil.rmtree(folder);continue
         if not re.fullmatch(r"[0-9a-f]{32}-[0-9a-f]{64}",folder.name):continue
         job=jobs.get(folder.name[:32])
         if not job or job["status"] in bulk.TERMINAL:
