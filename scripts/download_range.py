@@ -289,6 +289,7 @@ class AdaptiveTransfer(Transfer):
 
     def acquire(self,import_file):
         # Never invoke another transport around an access/validator refusal.
+        start=None
         try:
             probe=self.request(0,0)
             if not probe:
@@ -315,6 +316,11 @@ class AdaptiveTransfer(Transfer):
                 return {"path":dest,"type":self.ctype}
             if self.accepted>start:
                 raise bulk.AdaptivePending("Verified PDF prefix saved; next bounded slice queued")
+            raise bulk.TransportRetry("TIMEOUT",self.j["host"],"Adaptive slice made no progress",
+                                      "Check vendor connectivity; verified prefix retained.")
+        except bulk.AdaptivePending:
+            if start is not None and self.accepted>start:
+                raise
             raise bulk.TransportRetry("TIMEOUT",self.j["host"],"Adaptive slice made no progress",
                                       "Check vendor connectivity; verified prefix retained.")
         except bulk.TransportRetry:
