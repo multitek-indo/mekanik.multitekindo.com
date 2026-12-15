@@ -388,8 +388,13 @@ def read_robots(host,target,run):
             raise Refusal("robots.txt returned HTML; vendor policy requires review")
         if ctype not in ("text/plain","application/octet-stream",""):
             raise Refusal("robots.txt unexpected content type; review required")
-        try:return data.decode("utf-8-sig").splitlines()
+        try:lines=data.decode("utf-8-sig").splitlines()
         except UnicodeError as exc:raise Refusal("robots.txt invalid encoding; review required") from exc
+        # Comments and empty files are valid. Reject nonempty non-policy documents.
+        records=[line.split("#",1)[0].strip() for line in lines if line.split("#",1)[0].strip()]
+        if records and not any(re.match(r"(?i)^(user-agent|sitemap)\s*:",line) for line in records):
+            raise Refusal("robots.txt missing policy directives; review required")
+        return lines
     raise Refusal("robots.txt redirect limit")
 
 def robots(j,folder,run,host=None):
@@ -544,9 +549,9 @@ def restore_staged(p,j,item,import_file):
     import download_range as ranges
     root,cache=staged_path(p,j,item)
     if not cache.exists() and not cache.is_symlink():return None
-    ranges.private_dir(root);ranges.private_dir(cache)
     manifest=cache/"complete.json";pdf=cache/"complete.pdf"
     try:
+        ranges.private_dir(root);ranges.private_dir(cache)
         for path in (manifest,pdf):
             st=path.lstat()
             if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or st.st_mode&0o077:
@@ -572,15 +577,12 @@ def stage_completed(p,j,item,source,value,sha):
     if (cache/"complete.json").exists():raise Refusal("Completed staging already exists; review required")
     dest=cache/"complete.pdf"
     if dest.exists() or dest.is_symlink():raise Refusal("Incomplete staging requires review")
-    try:
-        copied=p.copy_checked(source,dest,sha)
-        if copied!=sha:raise ValueError("Staging checksum mismatch")
-        dest.chmod(0o600)
-        p.atomic(cache/"complete.json",{"schema":1,"job":j["id"],"url":item["url"],"final_url":value,
-                 "sha":sha,"size":dest.stat().st_size,"method":j["method"]})
-    except BaseException:
-        # An interrupted copy has no committed manifest and cannot be published.
-        raise
+    copied=p.copy_checked(source,dest,sha)
+    if copied!=sha:raise ValueError("Staging checksum mismatch")
+    dest.chmod(0o600)
+    p.atomic(cache/"complete.json",{"schema":1,"job":j["id"],"url":item["url"],"final_url":value,
+             "sha":sha,"size":dest.stat().st_size,"method":j["method"]})
+    p.syncdir(root);p.syncdir(p.VAULT)
 
 def work(p):
     jobs=p.STATE.setdefault("bulk_jobs",{})
@@ -601,9 +603,12 @@ def work(p):
     # Prioritize direct PDF discovery over recursive HTML; preserve retries.
     j["queue"].sort(key=intel.priority if v6 else lambda x:0 if x["kind"]=="direct" else 1)
     item=j["queue"][0];value=item["url"];kind=item["kind"]
-    if j["files"]>=MAX_FILES or j["bytes"]>=MAX_BYTES:
+    # A completed transfer is not additional network usage.
+    _,stage_cache=staged_path(p,j,item)
+    has_stage=stage_cache.exists() or stage_cache.is_symlink()
+    if j["files"]>=MAX_FILES or (j["bytes"]>=MAX_BYTES and not has_stage):
         j.update(status="limit",error="File or byte budget reached",updated=time.time());p.save();return True
-    if kind!="direct" and j["pages"]>=MAX_PAGES:
+    if kind!="direct" and j["pages"]>=MAX_PAGES and not has_stage:
         j["limited"]=True;finish_item(j,item);p.save();return True
     j.update(status="running",method="DIRECT_CURL" if kind=="direct" else "SITEMAP" if kind=="sitemap" else "HTML_CRAWL",current_url=value,updated=time.time());p.save()
     if j.get("transfer_progress",{}).get("url")!=value:j.pop("transfer_progress",None)
@@ -687,7 +692,9 @@ def work(p):
                 if v6:intel.pick(p,j)
             finish_item(j,item)
             j.pop("diagnosis",None)
-            if use_aria or staged:clear_transfer(p,j,item["url"])
+            if use_aria or staged:
+                p.save()  # Commit queue advancement before deleting durable transfer.
+                clear_transfer(p,j,item["url"])
     except ItemSkipped as e:
         j.pop("diagnosis",None)
         outcome="skipped";reason=str(e)
