@@ -8,6 +8,8 @@ import re
 import socket
 import stat
 import subprocess
+import tempfile
+import shutil
 import time
 import uuid
 from html.parser import HTMLParser
@@ -590,16 +592,21 @@ def stage_completed(p,j,item,source,value,sha):
     """Persist complete original before returning Index busy; no public writes."""
     import download_range as ranges
     root,cache=staged_path(p,j,item)
-    ranges.private_dir(root);ranges.private_dir(cache)
-    if (cache/"complete.json").exists():raise Refusal("Completed staging already exists; review required")
-    dest=cache/"complete.pdf"
-    if dest.exists() or dest.is_symlink():raise Refusal("Incomplete staging requires review")
-    copied=p.copy_checked(source,dest,sha)
-    if copied!=sha:raise ValueError("Staging checksum mismatch")
-    dest.chmod(0o600)
-    p.atomic(cache/"complete.json",{"schema":1,"job":j["id"],"url":item["url"],"final_url":value,
-             "sha":sha,"size":dest.stat().st_size,"method":j["method"]})
-    p.syncdir(root);p.syncdir(p.VAULT)
+    ranges.private_dir(root)
+    if cache.exists() or cache.is_symlink():raise Refusal("Completed staging already exists; review required")
+    tmp=Path(tempfile.mkdtemp(prefix=".complete-"+j["id"]+"-",dir=root))
+    try:
+        dest=tmp/"complete.pdf"
+        copied=p.copy_checked(source,dest,sha)
+        if copied!=sha:raise ValueError("Staging checksum mismatch")
+        dest.chmod(0o600)
+        p.atomic(tmp/"complete.json",{"schema":1,"job":j["id"],"url":item["url"],"final_url":value,
+                 "sha":sha,"size":dest.stat().st_size,"method":j["method"]})
+        # Single root worker; directory rename publishes bytes + manifest together.
+        os.rename(tmp,cache)
+        p.syncdir(root);p.syncdir(p.VAULT)
+    finally:
+        if tmp.exists():shutil.rmtree(tmp)
 
 def work(p):
     jobs=p.STATE.setdefault("bulk_jobs",{})
