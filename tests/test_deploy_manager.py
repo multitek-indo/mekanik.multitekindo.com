@@ -10,7 +10,7 @@ spec.loader.exec_module(m)
 
 class DeploymentManagerTests(unittest.TestCase):
     def test_scope_allowlist(self):
-        self.assertEqual(m.changed_modules(["docs/a.md","admin/index.html","scripts/bulk_download.py","scripts/download_range.py","tests/test_x.py","deploy/deploy-manager.py"]),["bulk_download.py","download_range.py"])
+        self.assertEqual(m.changed_modules(["docs/a.md","admin/index.html","scripts/bulk_download.py","scripts/download_range.py","tests/test_x.py","deploy/deploy-manager.py","deploy/qa-bulk-download.sh"]),["bulk_download.py","download_range.py"])
         for p in ("server.js","scripts/document_pipeline.py","deploy/document-pipeline.service","package.json","scripts/unknown.py"):
             with self.subTest(p=p),self.assertRaises(RuntimeError):m.changed_modules([p])
 
