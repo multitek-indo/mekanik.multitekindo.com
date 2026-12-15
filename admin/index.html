@@ -528,6 +528,15 @@ async function loadBulk(){
    const item=node("details","");item.open=["running","queued","retry","waiting","paused"].includes(job.status);
    item.append(node("summary",job.brand+" · "+job.status+" · "+job.method),node("p",job.url),node("p","Halaman: "+job.pages+" · PDF: "+job.files+" · Antrean: "+job.remaining),node("p","Diimpor: "+job.imported+" · Duplikat: "+job.duplicate+" · Review: "+job.review+" · Gagal: "+job.failed),node("p","Transfer: "+(job.bytes/1048576).toFixed(1)+" MiB"+(job.error?" · "+job.error:"")));
    item.append(node("p","URL dilewati: "+(job.skipped||0)+(job.current_url?" · Saat ini: "+job.current_url:job.last_url?" · Terakhir: "+job.last_url:"")));
+   const tp=job.transfer_progress;
+   if(tp&&Number.isFinite(tp.verified_bytes)&&Number.isFinite(tp.total_bytes)&&tp.total_bytes>0&&tp.verified_bytes>=0&&tp.verified_bytes<=tp.total_bytes){
+    const percent=100*tp.verified_bytes/tp.total_bytes;
+    const meter=node("progress","");meter.max=tp.total_bytes;meter.value=tp.verified_bytes;meter.setAttribute("aria-label","Progres byte terverifikasi");meter.style.width="100%";
+    const speed=Number.isFinite(tp.speed_kib_s)?(" · "+tp.speed_kib_s.toFixed(2)+" KiB/s efektif"):"";
+    const eta=Number.isFinite(tp.eta_seconds)?(" · Estimasi transfer "+Math.ceil(tp.eta_seconds/60)+" menit (di luar jeda antrean)"):"";
+    item.append(node("p","PDF terverifikasi: "+percent.toFixed(2)+"% · "+tp.verified_bytes.toLocaleString("id-ID")+" / "+tp.total_bytes.toLocaleString("id-ID")+" byte"+speed+eta),meter);
+    item.append(node("p",percent===100?"Byte lengkap; menunggu hasil validasi/publikasi PDF.":"Checkpoint tersimpan; Pause/Resume berlaku di antara sesi transfer."));
+   }
    for(const row of job.recent_skips||[])item.append(node("p","Dilewati: "+row.reason+" · "+row.url));
    for(const step of job.adapter_results||[])item.append(node("p","Metode "+step.tool+" · "+step.status+" · "+step.links+" URL kandidat · "+(step.new_links??0)+" baru"+(step.detail?" · "+step.detail:"")));
    if(job.diagnosis){const d=job.diagnosis;item.append(node("p","Diagnosis: "+d.code+" · "+d.phase+" · "+d.host),node("p",d.cause),node("p","Tindakan: "+d.action));if(d.source==="recorded_evidence")item.append(node("p","Analisis riwayat; bukan pemeriksaan koneksi baru."));}
