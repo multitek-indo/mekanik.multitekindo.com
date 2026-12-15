@@ -1,12 +1,13 @@
 # Multitek Mechanic Hub
 
-**Target rilis: v6.8.0 (Adaptive Download), 15 Desember 2026.** Baseline produksi v6.7.0 tetap berlaku sampai acceptance deployment; lihat [release notes v6.8.0](docs/RELEASE-V6.8.0.md). GitHub `main` adalah acuan kode; data dan konfigurasi privat tetap di host.
+**Target rilis: v6.8.1 (Production Hardening), 15 Desember 2026.** Baseline produksi v6.8.0 tetap berlaku sampai acceptance deployment; lihat [runbook v6.8.1](docs/RELEASE-V6.8.1-HARDENING.md). GitHub `main` adalah acuan kode; data dan konfigurasi privat tetap di host.
 
 Portal manual book dan pengetahuan teknis garment: pencarian lokal, reader, OCR/indexing, bulk PDF download, document recovery dan admin access control.
 
 ## Mulai dari sini
 - [Pusat dokumentasi (START HERE)](docs/START-HERE.md)
-- [Release notes v6.7.0](docs/RELEASE-V6.7.0.md)
+- [Release notes v6.8.1](docs/RELEASE-V6.8.1-HARDENING.md)
+- [Release notes v6.8.0](docs/RELEASE-V6.8.0.md)
 - [Instalasi baru / rebuild](docs/INSTALL-CURRENT.md)
 - [Migrasi dan disaster recovery](docs/MIGRATION-CURRENT.md)
 - [Maintenance dan troubleshooting](docs/OPERATIONS-CURRENT.md)
