@@ -1,6 +1,6 @@
-# Multitek Mechanic Hub — acuan operasional v6.7.0
+# Multitek Mechanic Hub — acuan operasional v6.8.0
 
-**Acuan rilis: v6.7.0 (Multilingual V1), 13 Desember 2026.** Runtime multilingual telah diterapkan pada commit `5260b92afe8d2af09f3d01922985df704dfdf5b2` (PR #28); sinkronisasi v6.7.0 hanya label, entri terjemahan versi, metadata package dan dokumentasi. Verifikasi SHA deploy dan tag sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host.
+**Target rilis: v6.8.0 (Adaptive Download), 15 Desember 2026.** Baseline produksi v6.7.0 tetap berlaku sampai acceptance deployment; lihat [release notes v6.8.0](RELEASE-V6.8.0.md). GitHub `main` adalah acuan kode; data dan konfigurasi privat tetap di host.
 
 | Kebutuhan | Dokumen aktif |
 |---|---|
@@ -13,7 +13,7 @@
 | Detail downloader & recovery | [BULK-DOWNLOAD.md](BULK-DOWNLOAD.md) (historical feature notes) |
 
 ## Versi yang berlaku
-- v6.7.0 / Multilingual V1 adalah versi produk; nomor internal modul atau schema lama bukan target deployment.
+- v6.8.0 / Adaptive Download adalah target versi produk; nomor internal modul atau schema lama bukan target deployment.
 - Runtime yang telah diuji dan diterapkan: `5260b92afe8d2af09f3d01922985df704dfdf5b2`; 71/71 Node, 139/139 Python, 14/14 browser QA, 7/7 staging HTTP, 8/8 production asset checks (PR #28).
 - Release alignment tidak mengubah runtime logic. Gunakan SHA/tag rilis yang telah diverifikasi, bukan commit historis.
 - Fresh install/migration end-to-end di VPS lain belum diverifikasi. Kebijakan automatic archive audit tetap mengikuti konfigurasi host.

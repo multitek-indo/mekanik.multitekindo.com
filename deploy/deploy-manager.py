@@ -69,7 +69,7 @@ def changed_modules(paths,allow_recovery_worker=False):
             modules.append("document_pipeline.py")
         elif path.startswith("scripts/") and path.removeprefix("scripts/") in UPDATABLE:
             modules.append(path.removeprefix("scripts/"))
-        elif path in {"README.md","CHANGELOG.md","TESTING.md","admin/index.html","deploy/deploy-manager.py","deploy/qa-bulk-download.sh"} or path.startswith("docs/") and path.endswith(".md") or path.startswith("tests/") and path.endswith((".py",".js")):
+        elif path in {"README.md","CHANGELOG.md","TESTING.md","admin/index.html","index.html","data/i18n.js","package.json","deploy/deploy-manager.py","deploy/qa-bulk-download.sh"} or path.startswith("docs/") and path.endswith(".md") or path.startswith("tests/") and path.endswith((".py",".js")):
             continue
         else:raise RuntimeError("Unsupported change; use reviewed manual migration: "+path)
     return sorted(set(modules))

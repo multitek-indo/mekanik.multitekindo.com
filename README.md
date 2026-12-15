@@ -1,6 +1,6 @@
 # Multitek Mechanic Hub
 
-**Acuan rilis: v6.7.0 (Multilingual V1), 13 Desember 2026.** Runtime multilingual telah diterapkan pada commit `5260b92afe8d2af09f3d01922985df704dfdf5b2` (PR #28); sinkronisasi v6.7.0 hanya label, entri terjemahan versi, metadata package dan dokumentasi. Verifikasi SHA deploy dan tag sebelum instalasi. GitHub `main` adalah acuan kode; konfigurasi dan data privat tetap di host.
+**Target rilis: v6.8.0 (Adaptive Download), 15 Desember 2026.** Baseline produksi v6.7.0 tetap berlaku sampai acceptance deployment; lihat [release notes v6.8.0](docs/RELEASE-V6.8.0.md). GitHub `main` adalah acuan kode; data dan konfigurasi privat tetap di host.
 
 Portal manual book dan pengetahuan teknis garment: pencarian lokal, reader, OCR/indexing, bulk PDF download, document recovery dan admin access control.
 
