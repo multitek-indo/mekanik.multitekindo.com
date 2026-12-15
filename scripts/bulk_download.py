@@ -440,10 +440,27 @@ def json_pdf_links(base,data):
 class Links(HTMLParser):
     """Collect document anchors, embedded viewers and explicit download attributes."""
     def __init__(self,base):
-        super().__init__();self.base=base;self.links=[]
+        super().__init__();self.base=base;self.links=[];self.in_script=False
+    def literal_pdf_links(self,text):
+        """Only observed quoted PDF paths; never execute code or guess an endpoint."""
+        if len(text)>65536:return
+        for match in re.finditer(r"""["']((?:https://|/|\./|\.\./)[^"'<>\\\s]{1,1000}\.pdf(?:\?[^"'<>\\\s]{1,160})?)["']""",text,re.I):
+            if len(self.links)>=MAX_QUEUE:return
+            try:
+                value=urljoin(self.base,match[1])
+                if urlsplit(value).scheme=="https" and pdf_path(value) and not auth_target(value):
+                    entry=(value,"direct","")
+                    if entry not in self.links:self.links.append(entry)
+            except ValueError:continue
+    def handle_data(self,data):
+        if self.in_script:self.literal_pdf_links(data)
+    def handle_endtag(self,tag):
+        if tag=="script":self.in_script=False
     def handle_starttag(self,tag,attrs):
+        if tag=="script":self.in_script=True
         if len(self.links)>=MAX_QUEUE:return
         a=dict(attrs);values=[]
+        if a.get("onclick"):self.literal_pdf_links(a["onclick"])
         if tag in ("a","area") and a.get("href"):values.append((a["href"],"anchor"))
         if tag in ("iframe","embed") and a.get("src"):values.append((a["src"],"embed"))
         if tag=="object" and a.get("data"):values.append((a["data"],"embed"))
