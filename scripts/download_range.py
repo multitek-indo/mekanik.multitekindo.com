@@ -32,7 +32,7 @@ def clear(p,j,value):
     root,path=cache_path(p,j,value)
     if not root.exists():return
     private_dir(root)
-    for entry in (path,cache_path(p,j,"adaptive-v1:"+value)[1]):
+    for entry in (path,cache_path(p,j,"adaptive-v1:"+value)[1],cache_path(p,j,"complete-v1:"+value)[1]):
         if entry.exists():
             private_dir(entry)
             shutil.rmtree(entry)
