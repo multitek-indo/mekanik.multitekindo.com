@@ -225,13 +225,14 @@ class AdaptiveTransfer(Transfer):
 
     def restore(self):
         private_dir(self.root);private_dir(self.cache)
+        if self.manifest.is_symlink():raise bulk.Refusal("Unsafe adaptive checkpoint")
         if not self.manifest.exists():
             if self.prefix.exists() or self.prefix.is_symlink():
                 raise bulk.Refusal("Untracked adaptive prefix; operator review required")
             self.checkpoint();return
         private_file(self.manifest)
         row=self.p.read(self.manifest,{})
-        if row.get("meta")!=self.identity():
+        if not isinstance(row,dict) or row.get("meta")!=self.identity():
             raise bulk.Refusal("Remote identity changed; retained prefix requires review")
         n=row.get("accepted")
         if type(n) is not int or not 0<=n<=self.total:
