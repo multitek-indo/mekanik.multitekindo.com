@@ -40,9 +40,11 @@ function harness(){
 }
 test("uses dashboard locale; rapid language switch, jump, stale result and disposal",async()=>{
  const h=harness();h.reader.update();await h.start();
- assert.equal(h.mode.value,"split");assert.equal(h.lang.value,"id");
+ assert.equal(h.mode.value,"translated");assert.equal(h.lang.value,"id");
  assert.match(h.requests[0].url,/page\/1\/translation\?target=id/);
+ h.mode.value="split";h.mode.onchange();
  h.lang.value="en";h.lang.onchange();await h.start();
+ assert.equal(h.mode.value,"translated");
  assert.equal(h.requests[0].opts.signal.aborted,true);
  await h.send(1,"Voltage","en");await h.send(0,"tegangan");
  assert.equal(h.body.children[0].textContent,"Voltage");
