@@ -25,7 +25,7 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
  const retry=button(MTKI.t("Coba lagi"),()=>update(true));
  const ocr=button(MTKI.t("Baca ulang dengan OCR"),()=>{forcePage=s.page;update(true);});
  status.setAttribute("role","status");body.tabIndex=0;body.setAttribute("data-no-i18n","");
- bar.append(mode,lang,ocr,retry);
+ bar.append(mode,ocr,retry);
  heading.append(prev,label,next);panel.append(heading,status,body);
  content.before(bar,stage);stage.append(content,panel);
  let timer,request,key="",forcePage=0,selected,epoch=0,disposed=false,cooldown=0,paused=false;
@@ -51,10 +51,10 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
  }
  function update(force=false){
   if(disposed||s.disposed||paused)return;
-  const page=s.page,target=lang.value,slot=s.slots[page-1];
+  const page=s.page,target=MTKI.locale,slot=s.slots[page-1];
   const variant=forcePage===page?"ocr":"auto";
   const off=mode.value==="original";
-  lang.disabled=off;ocr.hidden=off;
+  ocr.hidden=off;
   stage.dataset.mode=mode.value;panel.hidden=off;
   if(off){cancel();return;}
   prev.disabled=page<=1;next.disabled=page>=s.doc.pages;
@@ -117,7 +117,7 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
    }finally{clearTimeout(timeout);}
   },450);
  }
- mode.onchange=()=>update();lang.onchange=()=>{mode.value="translated";update();};
+ mode.onchange=()=>update();
  return {update,pause(){paused=true;cancel();},resume(){paused=false;update();},
   dispose(){disposed=true;cancel();stage.before(content);stage.remove();bar.remove();}};
 };
