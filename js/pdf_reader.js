@@ -21,7 +21,7 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
  for(const [key,text] of [["original",MTKI.t("Asli")],["split",MTKI.t("Berdampingan")],
                          ["translated",MTKI.t("Terjemahan")]])mode.add(new Option(text,key));
  for(const item of document.querySelectorAll("#mtk-language option"))lang.add(new Option(item.text,item.value));
- lang.value=MTKI.locale;mode.value="split";
+ lang.value=MTKI.locale;mode.value="translated";
  const retry=button(MTKI.t("Coba lagi"),()=>update(true));
  const ocr=button(MTKI.t("Baca ulang dengan OCR"),()=>{forcePage=s.page;update(true);});
  status.setAttribute("role","status");body.tabIndex=0;body.setAttribute("data-no-i18n","");
@@ -117,7 +117,7 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
    }finally{clearTimeout(timeout);}
   },450);
  }
- mode.onchange=()=>update();lang.onchange=()=>update();
+ mode.onchange=()=>update();lang.onchange=()=>{mode.value="translated";update();};
  return {update,pause(){paused=true;cancel();},resume(){paused=false;update();},
   dispose(){disposed=true;cancel();stage.before(content);stage.remove();bar.remove();}};
 };
