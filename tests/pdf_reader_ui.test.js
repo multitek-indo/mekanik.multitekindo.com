@@ -36,14 +36,14 @@ function harness(){
   requests[i].resolve({status:200,ok:true,json:async()=>({page:n,target:tgt,method:"pdf-text",
    blocks:[{bbox:[0,0,.3,.2],translated:text}]})});await new Promise(r=>setImmediate(r));
  };
- return {s,reader,mode,lang,requests,find,start,send,body:find("pdf-lines")};
+ return {s,reader,mode,lang,requests,find,start,send,locale:context.MTKI,body:find("pdf-lines")};
 }
 test("uses dashboard locale; rapid language switch, jump, stale result and disposal",async()=>{
  const h=harness();h.reader.update();await h.start();
  assert.equal(h.mode.value,"translated");assert.equal(h.lang.value,"id");
  assert.match(h.requests[0].url,/page\/1\/translation\?target=id/);
  h.mode.value="split";h.mode.onchange();
- h.lang.value="en";h.lang.onchange();await h.start();
+ h.locale.locale="en";h.mode.value="translated";h.reader.update();await h.start();
  assert.equal(h.mode.value,"translated");
  assert.equal(h.requests[0].opts.signal.aborted,true);
  await h.send(1,"Voltage","en");await h.send(0,"tegangan");
