@@ -3,8 +3,8 @@ const {randomBytes,createHmac,timingSafeEqual}=require("node:crypto");
 const {isIP}=require("node:net");
 const MIN=60000,HOUR=60*MIN,DAY=24*HOUR,GRANT=30*MIN;
 // Permit sustained interactive reading while retaining network, grant and in-flight limits.
-const SESSION={page:[120,MIN,3000,DAY],cover:[80,MIN,1500,DAY],search:[20,MIN,250,DAY],catalog:[12,MIN,120,DAY],login:[6,10*MIN,30,DAY],grant:[40,HOUR,100,DAY]};
-const NETWORK={page:[1800,MIN,25000,DAY],cover:[2400,MIN,30000,DAY],search:[600,MIN,6000,DAY],catalog:[400,MIN,4000,DAY],login:[120,10*MIN,500,DAY],grant:[1000,HOUR,5000,DAY],issue:[180,10*MIN,800,DAY],seo:[600,MIN,12000,DAY]};
+const SESSION={translation:[20,MIN,500,DAY],page:[120,MIN,3000,DAY],cover:[80,MIN,1500,DAY],search:[20,MIN,250,DAY],catalog:[12,MIN,120,DAY],login:[6,10*MIN,30,DAY],grant:[40,HOUR,100,DAY]};
+const NETWORK={translation:[180,MIN,3000,DAY],page:[1800,MIN,25000,DAY],cover:[2400,MIN,30000,DAY],search:[600,MIN,6000,DAY],catalog:[400,MIN,4000,DAY],login:[120,10*MIN,500,DAY],grant:[1000,HOUR,5000,DAY],issue:[180,10*MIN,800,DAY],seo:[600,MIN,12000,DAY]};
 function createGuard({now=Date.now,secret=randomBytes(32),trustCF=process.env.MTK_TRUST_CF_IP==="1",secure=process.env.NODE_ENV==="production",onDenied=()=>{}}={}){
  const sessions=new Map(),networks=new Map();let swept=0;
  const mac=v=>createHmac("sha256",secret).update(v).digest("hex");
@@ -72,10 +72,10 @@ function createGuard({now=Date.now,secret=randomBytes(32),trustCF=process.env.MT
    // An existing grant may be renewed without consuming another distinct-document quota.
    if(s.grants.has(doc)){s.grants.set(doc,t+GRANT);return null;}
   }
-  if(s&&["page","cover","search"].includes(k)&&s.inflight>=4)return deny(429,"parallel",2);
+  if(s&&["page","cover","search","translation"].includes(k)&&s.inflight>=4)return deny(429,"parallel",2);
   const limited=charge(n,s&&k!=="seo"?s:null,k,t);if(limited)return limited;
   if(k==="grant")s.grants.set(doc,t+GRANT);
-  if(s&&["page","cover","search"].includes(k)){
+  if(s&&["page","cover","search","translation"].includes(k)){
    s.inflight++;let released=false;const release=()=>{if(!released){released=true;s.inflight--;}};res.once("finish",release);res.once("close",release);
   }
   return null;
