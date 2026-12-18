@@ -40,8 +40,8 @@ MemoryAccounting=yes
 IOAccounting=yes
 CPUQuota=150%
 CPUWeight=20
-MemoryHigh=4G
-MemoryMax=5G
+MemoryHigh=3G
+MemoryMax=4G
 MemorySwapMax=0
 IOWeight=20
 IOReadBandwidthMax=$dev 40M
@@ -51,13 +51,14 @@ Restart=no
 EOF
   install -m 0644 "$state/config" "$conf"
   systemctl daemon-reload
-  systemctl restart "$unit"
+  systemctl restart "$unit" || { systemctl stop "$unit"; die "Startup failed; rollback required"; }
   cg=$(systemctl show "$unit" -p ControlGroup --value)
   base=/sys/fs/cgroup$cg
-  [[ -n "$cg" && $(cat "$base/memory.max") == 5368709120 && $(cat "$base/memory.swap.max") == 0 ]] || { systemctl stop "$unit"; die "Limits not effective; rollback required"; }
+  [[ -n "$cg" && $(cat "$base/memory.max") == 4294967296 && $(cat "$base/memory.swap.max") == 0 ]] || { systemctl stop "$unit"; die "Limits not effective; rollback required"; }
   awk '{exit !($1/$2==1.5)}' "$base/cpu.max" || { systemctl stop "$unit"; die "CPU limit mismatch"; }
   grep -q 'rbps=40000000\|rbps=41943040' "$base/io.max" && grep -q 'wbps=10000000\|wbps=10485760' "$base/io.max" || { systemctl stop "$unit"; die "IO limits not effective"; }
-  ss -ltnp | grep ':11434' || true
+  listeners=$(ss -H -ltn 'sport = :11434' | awk '{print $4}')
+  [[ "$listeners" == '127.0.0.1:11434' ]] || { systemctl stop "$unit"; die "Unexpected listener; rollback required"; }
   echo "Pilot limits installed; verify loopback and model store before inference."
   ;;
 monitor)
@@ -72,7 +73,7 @@ monitor)
     cat "$base/cpu.stat" "$base/io.stat" "$base/memory.events"
     cat /proc/pressure/{cpu,memory,io}
     oom=$(awk '$1=="oom_kill"{print $2}' "$base/memory.events")
-    if [[ $avail -lt 1048576 || $oom -gt $initial ]] || ! systemctl is-active --quiet multitek-mechanic-hub.service multitek-mechanic-admin.service; then
+    if [[ $avail -lt 1048576 || $oom -gt $initial ]] || ! systemctl is-active --quiet multitek-mechanic-hub.service || ! systemctl is-active --quiet multitek-mechanic-admin.service; then
       systemctl stop "$unit"; die "Emergency stop: resource or service health"
     fi
     sleep 1
