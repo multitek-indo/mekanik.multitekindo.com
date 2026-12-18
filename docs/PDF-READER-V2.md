@@ -41,3 +41,49 @@ Deploy dari main setelah review dan merge. Pakai salinan tepercaya dari paket ri
 Perintah tanpa --apply menjalankan pemeriksaan dan QA, termasuk inferensi sintetis. Tidak mengaktifkan perubahan di layanan. Aktivasi memerlukan --target berupa SHA lengkap yang sama dengan hasil PLAN PASS. Backup privat menyimpan arsip kode lama dan manifest. Setelah aktivasi, verifikasi lagi menggunakan manual nyata. Catat nilai ROLLBACK DIRECTORY. Pemulihan menggunakan git reset --keep hanya pada main yang bersih, SHA yang sesuai, dan drop-in yang belum diubah. Tidak ada force push, penghapusan database, pemulihan antrean lama atau penghapusan model. Jika terjadi pemadaman atau SIGKILL, gunakan rollback manual. Jika ada HOLD, periksa jurnal dan kondisi checkout, jangan jalankan reset paksa.
 
 Referensi untuk operator tersedia di [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs), [mode lokal](https://docs.ollama.com/faq), [qwen3:4b](https://ollama.com/library/qwen3:4b) dan [Tesseract](https://github.com/tesseract-ocr/tessdata_fast).
+
+## Single-server pilot: resource envelope and emergency rollback
+
+Use a dedicated native systemd Ollama service, not a shared instance. Before changing anything, inspect `systemctl cat ollama.service`, `nproc`, `free -h`, `lsblk -o NAME,TYPE,SIZE,MOUNTPOINTS`, `stat -fc %T /sys/fs/cgroup` and existing consumers. Require cgroup v2 and CPU, memory and I/O controllers. Record baseline hub/admin latency and memory for five minutes. Do not activate on a host with less than 5 GiB MemAvailable at baseline without revising the budget.
+
+Create a new, previously absent drop-in /etc/systemd/system/ollama.service.d/90-multitek-pilot.conf (never overwrite existing configuration):
+
+~~~ini
+[Service]
+Environment=OLLAMA_HOST=127.0.0.1:11434
+Environment=OLLAMA_NO_CLOUD=1
+Environment=OLLAMA_NUM_PARALLEL=1
+Environment=OLLAMA_MAX_LOADED_MODELS=1
+Environment=OLLAMA_MAX_QUEUE=1
+Environment=OLLAMA_KEEP_ALIVE=30s
+CPUAccounting=yes
+MemoryAccounting=yes
+IOAccounting=yes
+CPUQuota=150%
+CPUWeight=20
+MemoryHigh=4G
+MemoryMax=5G
+MemorySwapMax=0
+IOWeight=20
+Nice=10
+Restart=no
+~~~
+
+CPUQuota=150% means 1.5 logical CPUs, not 150% of the host. MemoryHigh is a reclaim/throttling threshold; MemoryMax is a hard cgroup limit that can cause OOM. The existing 8192-token context may not fit; failure is a pilot result, not a reason to remove limits. IOWeight is relative, not a hard cap. After identifying the actual backing block device for the model store and checking controller support, add IOReadBandwidthMax=/dev/DEVICE 40M and IOWriteBandwidthMax=/dev/DEVICE 10M, replacing DEVICE with the verified device. Do not guess from mount names. Verify effective io.max before enabling traffic. These caps are provisional and apply to Ollama, not OCR or hub.
+
+Run systemctl daemon-reload, systemctl restart ollama.service and verify systemctl show ollama.service -p ControlGroup -p CPUQuotaPerSecUSec -p MemoryHigh -p MemoryMax -p MemorySwapMax -p IOWeight. Check ss -ltnp for loopback only, Ollama version and local-only behavior. Inspect the cgroup cpu.max, memory.max, memory.swap.max and io.max. Stop if limits are not effective. Run the synthetic model canary before enabling the reader.
+
+### Measurement and stop criteria
+
+Collect baseline, one cold request, ten sequential warm requests, and a small controlled burst of two clients in staging. Do not load-test public production traffic. Sample every second: host MemAvailable, /proc/pressure/{cpu,memory,io}, cgroup memory.current, memory.peak (if supported), memory.events, cpu.stat, io.stat, hub/admin HTTP latency and status. CPU usage and I/O throughput are counter deltas divided by sample interval. Record request durations, fallback count, queue rejection and Ollama journal errors. Existing reader has one active job per hub process, six pending, 12 s queue wait and 90 s page deadline; cache is volatile and public-only. Do not persist restricted translations.
+
+Abort pilot on any OOM increment, MemAvailable below 1 GiB, hub/admin health failure, sustained latency above twice baseline, or unexpected swap activity. These are operator stop criteria, not an automated watchdog. Report measured peak under the cap, throttling and rejected work; this is not an uncapped capacity estimate.
+
+### Rollback levels
+
+1. Emergency AI stop: systemctl stop ollama.service (only dedicated pilot instance). Existing reader falls back to original PDF on translation failure. Verify hub/admin health.
+2. Feature off: create a separate previously absent /etc/systemd/system/multitek-mechanic-hub.service.d/99-pdf-emergency-off.conf containing [Service] and Environment=MTK_PDF_TRANSLATE=0 on separate lines. Reload systemd and restart only hub; sessions will be interrupted. Verify effective environment and original PDF. Preserve 85-pdf-translation.conf for release rollback integrity. Remove only the emergency override when explicitly re-enabling after QA.
+3. Full release rollback: use the original trusted rollback-pdf.sh and recorded backup directory, plan first then --apply. Do not force reset or modify the managed 85 drop-in. Leave emergency override in place until verified safe.
+4. Ollama configuration rollback: with pilot stopped, remove only the newly created 90-multitek-pilot.conf, reload systemd, and restore the prior service running state only if safe. Do not delete model files or revert unrelated overrides.
+
+The uploaded earlier release manifest is no longer valid for a changed PR tree. Regenerate the external release manifest from the reviewed, tested tree against the original base and rerun release QA before deployment. No production deployment is authorized by this document.
