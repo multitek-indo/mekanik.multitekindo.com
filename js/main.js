@@ -133,7 +133,7 @@ function canCacheReader(s){return s.doc.restricted===false&&!memberName&&!s.cach
 function disableReaderCache(s){s.cacheDisabled=true;s.cache.clear();}
 function disposeReader(s){
  if(!s)return;
- s.disposed=true;clearTimeout(s.wakeTimer);s.wakeTimer=null;
+ s.translation?.dispose();s.disposed=true;clearTimeout(s.wakeTimer);s.wakeTimer=null;
  for(const job of [...s.inflight.values()])job.cancel();
  s.cache.clear();s.markCache.clear();
  if(s.abort)s.abort.abort();if(s.markAbort)s.markAbort.abort();
@@ -175,7 +175,7 @@ $("pdf-fit").onclick=()=>{const s=reader;if(!s)return;const a=anchorOf(s);s.fit=
 $("pdf-excerpt-toggle").onclick=()=>{setFindPanel(true);$("pdf-find-details").open=true;};
 
 function setReaderPage(s,n){
- s.page=n;
+ s.page=n;s.translation?.update();
  if(document.activeElement!==$("pdf-page"))$("pdf-page").value=n;
  $("pdf-status").textContent=n+" / "+s.doc.pages;
  s.anchor=anchorOf(s);
@@ -244,7 +244,7 @@ function startReaderPage(s,k){
    slot.node.style.setProperty("--page-ratio",img.naturalWidth/img.naturalHeight);
    slot.paper.style.aspectRatio=img.naturalWidth+" / "+img.naturalHeight;
    img.hidden=false;slot.note.hidden=true;slot.image=img;slot.state="loaded";s.loaded.add(k);
-   restoreAnchor(a);paintMarks(s,k);if(s.focusPending&&s.hits[s.hit]?.page===k)focusMark(s);
+   restoreAnchor(a);s.translation?.update();paintMarks(s,k);if(s.focusPending&&s.hits[s.hit]?.page===k)focusMark(s);
   }else{
    s.cache.drop(k);
    img.remove();slot.state="error";slot.note.textContent=errorMessage||("Halaman "+k+" gagal dimuat.");
@@ -277,6 +277,7 @@ function startReaderPage(s,k){
     throw Error("Batas baca sementara. Coba kembali setelah "+readerWaitText(seconds)+".");
    }
    if(!r.ok){if(r.status===401||r.status===403)disableReaderCache(s);throw Error("Server sedang memuat manual. Coba lagi.");}
+   slot.sourceTag=r.headers.get("X-MTK-Source");
    blob=await r.blob();fresh=true;slot.rateAttempts=0;
   }
   if(settled||reader!==s||s.disposed)return;
@@ -333,7 +334,10 @@ function openReader(x,grantUntil){
   paper.append(note);node.append(paper,el("div","Halaman "+n,"reader-page-label"));fragment.append(node);
   s.slots.push({node,paper,note,state:"idle",image:null});
  }
- content.append(fragment);dialog.showModal();fitReader(s);content.scrollLeft=0;jumpPage(x.page||1);content.focus({preventScroll:true});
+ content.append(fragment);
+ s.translation=globalThis.MTKPageReader?.({s,content,dialog,protectedFetch,allowDocument,jumpPage,
+  denied:()=>{disableReaderCache(s);dialog.close();showMember(s.doc);}});
+ dialog.showModal();fitReader(s);content.scrollLeft=0;jumpPage(x.page||1);content.focus({preventScroll:true});
 }
 $("pdf-jump").onsubmit=e=>{e.preventDefault();const n=Number($("pdf-page").value);content.focus({preventScroll:true});jumpPage(n);};
 function changeZoom(delta){
@@ -345,7 +349,8 @@ $("pdf-minus").onclick=()=>changeZoom(-25);$("pdf-plus").onclick=()=>changeZoom(
 $("pdf-close").addEventListener("click",()=>$("pdf-dialog").close());
 $("pdf-share").onclick=async()=>{if(!reader)return;const url=location.origin+"/manual/"+reader.doc.id;try{if(navigator.share){await navigator.share({title:reader.doc.title,url});event("share");}else if(navigator.clipboard){await navigator.clipboard.writeText(url);event("share");$("pdf-share").textContent="Link disalin";}else prompt("Salin link manual:",url);}catch(e){if(e.name!=="AbortError")prompt("Salin link manual:",url);}};
 $("pdf-dialog").addEventListener("close",()=>{if(dialog.open)return;const old=reader;reader=null;disposeReader(old);content.replaceChildren();nextCover();});
-window.addEventListener("pagehide",()=>{if(reader){disableReaderCache(reader);clearTimeout(reader.wakeTimer);reader.wakeTimer=null;for(const job of [...reader.inflight.values()])job.cancel();}});
+window.addEventListener("pagehide",()=>{if(reader){reader.translation?.pause();disableReaderCache(reader);clearTimeout(reader.wakeTimer);reader.wakeTimer=null;for(const job of [...reader.inflight.values()])job.cancel();}});
+window.addEventListener("pageshow",()=>reader?.translation?.resume());
 function paintMarks(s,page){
  const slot=s.slots[page-1],data=s.markCache.get(page);
  if(!slot)return false;slot.marks?.remove();slot.marks=null;

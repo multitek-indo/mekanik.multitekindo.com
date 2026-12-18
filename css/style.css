@@ -79,3 +79,30 @@ body:has(#pdf-dialog[open]){overflow:hidden}
 /* Keep the locale selector usable on narrow headers. */
 body > header .header,body > header .member-header{flex-wrap:wrap}
 #mtk-language{width:auto;max-width:100%;min-width:0;margin:0;min-height:40px;padding:6px 10px}
+
+/* Optional translation panel. Preserve #pdf-content as the scroll/offset parent. */
+.pdf-language,.pdf-result-head{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+.pdf-language{padding:4px 8px;background:#f7fbfc;border-bottom:1px solid var(--line)}
+.pdf-language select,.pdf-language button,.pdf-result-head button{width:auto;min-width:0;min-height:32px;margin:0;padding:5px 9px;font-size:.8rem}
+.pdf-language select{max-width:45%;color:var(--deep);font-weight:600}
+.pdf-stage{display:flex;position:relative;flex:1;min-width:0;min-height:0}
+.pdf-result{flex:0 0 40%;display:flex;flex-direction:column;background:white;min-width:0;min-height:0;border-left:1px solid var(--line)}
+.pdf-result[hidden],.pdf-language [hidden],.reader-focus .pdf-language{display:none!important}
+.pdf-result-head{padding:6px;font-size:.84rem;background:#edf5f8;color:var(--deep)}
+.pdf-result-head strong{text-align:center;min-width:9rem}
+.pdf-notice{padding:8px 15px;font-size:.8rem;line-height:1.4;background:#fff6df;color:#694507}
+.pdf-lines{overflow:auto;overscroll-behavior:contain;flex:1;padding:10px 14px 30px;min-height:0}
+.pdf-lines .pdf-line{display:block;text-align:left;width:100%;background:white;border:none;border-bottom:1px solid #edf2f4;border-radius:0;padding:7px 6px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);font:400 1rem/1.55 system-ui,sans-serif;user-select:text}
+.pdf-lines .pdf-line:is(:hover,:focus){background:#e2f4fa;box-shadow:inset 3px 0 #176f92}
+.pdf-correspondence{position:absolute;z-index:3;pointer-events:none;outline:2px solid #009bae;background:#22b8cf35}
+.pdf-stage[data-mode=translated][data-ready] .pdf-result{position:absolute;inset:0;z-index:3}
+.pdf-stage[data-mode=translated] .pdf-lines{width:min(100%,860px);margin:auto}
+@media(max-width:760px){
+ .pdf-stage{flex-direction:column}
+ .pdf-language{padding:3px 4px;gap:3px}
+ .pdf-language select,.pdf-language button{font-size:.75rem;min-height:30px;padding:4px 6px}
+ .pdf-result{border-left:0;border-top:1px solid var(--line);flex-basis:42%}
+ .pdf-result-head{padding:3px}
+ .pdf-notice{padding:4px 8px;font-size:.74rem}
+ .pdf-lines{padding:3px 9px 18px}
+}
