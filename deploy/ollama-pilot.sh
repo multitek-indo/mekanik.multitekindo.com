@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Dedicated native Ollama pilot. No app checkout changes.
+# Legacy 11434 pilot kept for rollback. PR #33 uses pdf_pilot.py with a separate transient service.
+# Do not run the legacy pilot alongside the reader or use this script to stop the new service.
 set -euo pipefail
 umask 077
 unit=ollama.service

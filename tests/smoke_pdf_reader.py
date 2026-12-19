@@ -49,6 +49,10 @@ def setup(d):
         image.save(raw,format="PNG")
         page=doc.new_page()
         page.insert_image(page.rect,stream=raw.getvalue())
+    if "--burst" in sys.argv:
+        for _ in range(21):
+            page=doc.new_page()
+            page.insert_text((55,105),"请检查编码器连接。",fontname="china-s",fontsize=20)
     doc.save(pdf)
     sha=hashlib.sha256(pdf.read_bytes()).hexdigest()
     approval,db=Path(d)/"approved.json",Path(d)/"manuals.sqlite"
@@ -69,6 +73,13 @@ def api_test(port,code):
         conn.request("GET",path,headers=headers)
         response=conn.getresponse()
         body=response.read()
+        for _ in range(20):
+            if response.status!=202:break
+            time.sleep(.5)
+            headers["X-MTK-Action"]="poll"
+            conn.request("GET",path,headers=headers)
+            response=conn.getresponse()
+            body=response.read()
         assert response.status in (200,204),(response.status,body[:100])
         return response,body
     cookie=get("/api/session")[0].getheader("Set-Cookie").split(";")[0]
@@ -81,7 +92,7 @@ def api_test(port,code):
         assert png.startswith(b"\x89PNG")
         tag=response.getheader("X-MTK-Source")
         query=f"/api/document/{code}/page/{n}/translation?target={target}"
-        response,body=get(query,cookie=cookie,**{"X-MTK-Source":tag})
+        response,body=get(query,cookie=cookie,**{"X-MTK-Source":tag,"X-MTK-Action":"generate"})
         data=json.loads(body)
         assert response.getheader("Cache-Control")=="no-store"
         assert expected in [b["translated"] for b in data["blocks"]],data
@@ -91,6 +102,81 @@ def api_test(port,code):
             assert [b["translated"] for b in data["blocks"]]==["tegangan","encoder","kode kerusakan","motor macet"]
         print(n,target,data,flush=True)
     conn.close()
+
+
+def burst_test(port,code,first):
+    """20 sessions on loopback. Own the model port or abort. Never contact an existing instance."""
+    from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    from collections import Counter
+
+    class Stub(BaseHTTPRequestHandler):
+        def log_message(self,*args):pass
+        def do_POST(self):
+            assert self.path=="/api/generate"
+            data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert json.loads(data["prompt"])=={"L0":"请检查编码器连接。"}
+            self.server.n+=1
+            time.sleep(5)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(dict(done=True,response=json.dumps({"L0":"Periksa sambungan encoder."}))).encode())
+
+    def get(path,headers):
+        c=http.client.HTTPConnection("127.0.0.1",port,timeout=30)
+        try:
+            c.request("GET",path,headers=headers)
+            r=c.getresponse()
+            return r.status,r.headers,r.read()
+        finally:c.close()
+
+    readers=[]
+    png="/api/page/"+code+"/1"
+    for i in range(20):
+        status,h,_=get("/api/session",{})
+        assert status==204
+        hdr={"Cookie":h["Set-Cookie"].split(";")[0]}
+        assert get("/api/view/"+code,hdr)[0]==204
+        readers.append(hdr)
+    tag=get(png,readers[0])[1]["X-MTK-Source"]
+
+    def burst(model,title,numbers,other=False):
+        initial=model.n
+        jobs=[("translation",f"/api/document/{code}/page/{n}/translation?target=id",heads)
+              for heads,n in zip(readers,numbers)]
+        if other:
+            jobs.extend((k,path,heads) for heads in readers for k,path in [("catalog","/api/catalog"),("png",png)])
+        barrier=threading.Barrier(len(jobs),timeout=15)
+        def send(job):
+            label,path,heads=job
+            barrier.wait()
+            hd={**heads,"X-MTK-Source":tag,"X-MTK-Action":"generate"}
+            status,_,raw=get(path,hd)
+            if label=="translation" and status==202:
+                time.sleep(15)
+                status,_,raw=get(path,{**hd,"X-MTK-Action":"poll"})
+            if status==200 and label=="translation":
+                assert json.loads(raw)["blocks"][0]["translated"]=="Periksa sambungan encoder."
+            if label=="png":assert raw.startswith(b"\x89PNG")
+            return label,status
+        with ThreadPoolExecutor(len(jobs)) as pool:
+            count=Counter(pool.map(send,jobs))
+        print(title,"calls",model.n-initial,dict(count),flush=True)
+        if other:
+            assert count["catalog",200]==count["png",200]==20
+            assert count["translation",200]==3 and count["translation",503]==17
+        else:assert count["translation",200]==20
+        return model.n-initial
+
+    with ThreadingHTTPServer(("127.0.0.1",11435),Stub) as model:
+        model.n=0
+        threading.Thread(target=model.serve_forever,daemon=True).start()
+        try:
+            assert burst(model,"cold different",range(first,first+20),True)==3
+            assert burst(model,"cold same",[first+20]*20)==1
+            assert burst(model,"warm same",[first+20]*20)==0
+        finally:model.shutdown()
 
 
 def browser_test(url):
@@ -104,6 +190,8 @@ def browser_test(url):
             page.on("pageerror",lambda err:errors.append(str(err)))
             page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url.split("?")[0]) else route.abort())
             page.goto(url)
+            page.evaluate("localStorage.setItem('mtk.locale','id')")
+            page.reload()
             bar=page.locator(".pdf-language select")
             texts=page.locator(".pdf-line")
             texts.first.wait_for()
@@ -117,11 +205,13 @@ def browser_test(url):
             texts.first.click()
             page.locator(".pdf-correspondence").wait_for()
             assert bar.first.input_value()=="split"
-            bar.nth(1).select_option("ja")
             bar.nth(1).select_option("en")
             page.locator(".pdf-line",has_text="voltage").wait_for()
             page.locator(".pdf-result-head button").last.click()
             page.locator(".pdf-line",has_text="speed").wait_for()
+            bar.nth(1).select_option("id")
+            page.locator(".pdf-line",has_text="kecepatan").wait_for()
+            assert page.locator("#mtk-language").input_value()=="id"
             assert "CN4" in texts.all_text_contents()
             bar.first.select_option("original")
             assert not page.locator(".pdf-result").is_visible()
@@ -142,8 +232,8 @@ if __name__=="__main__":
             port=sock.getsockname()[1]
         env={k:v for k,v in os.environ.items() if not k.startswith("MTK_") and k!="NODE_ENV"}
         env.update(PORT=str(port),MTK_PYTHON=sys.executable,MTK_MANUAL_ROOT=str(root),
-                   MTK_INDEX_DB=str(db),MTK_PDF_TRANSLATE="1")
-        server=subprocess.Popen(["node","server.js"],cwd=ROOT,env=env)
+                   MTK_INDEX_DB=str(db),MTK_PDF_TRANSLATE="1",MTK_PDF_MODEL_DIGEST="c"*64)
+        server=subprocess.Popen(["node","-e",'require("./js/pdf_budget").permitted=()=>true;require("./server").createServer().listen(+process.env.PORT,"127.0.0.1")'],cwd=ROOT,env=env)
         try:
             base="http://127.0.0.1:"+str(port)+"/"
             for i in range(60):
@@ -152,6 +242,8 @@ if __name__=="__main__":
                         if response.status==200:break
                 except OSError:time.sleep(.10)
             api_test(port,code)
+            if "--burst" in sys.argv:
+                burst_test(port,code,6 if "--chinese-scan" in sys.argv else 5)
             if "--browser" in sys.argv:
                 browser_test(base+"?manual="+code)
         finally:

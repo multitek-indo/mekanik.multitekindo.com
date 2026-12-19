@@ -33,8 +33,11 @@ test("only translated lines, exact glossary, no raw source, bad Chinese output r
 test("local-only model, bounded structured response, all target languages",async()=>{
  for(const target of ["id","en","zh-Hans","ja","th","fil","vi"]){
   const out=await generate({L0:"检查"},target,signal,async(url,opts)=>{
-   assert.equal(url,"http://127.0.0.1:11434/api/generate");
+   assert.equal(url,"http://127.0.0.1:11435/api/generate");
    assert.equal(opts.redirect,"error");
+   const body=JSON.parse(opts.body);
+   assert.equal(body.keep_alive,"60s");assert.equal(body.options.num_thread,2);
+   assert.equal(body.options.num_ctx,4096);
    assert.deepEqual(JSON.parse(opts.body).format.required,["L0"]);
    return Response.json({done:true,response:JSON.stringify({L0:"Check"})});
   });
@@ -43,16 +46,16 @@ test("local-only model, bounded structured response, all target languages",async
  for(const bad of [{done:false},{done:true,done_reason:"length",response:"{}"},{done:true,response:'{"L1":"bad"}'}])
   await assert.rejects(generate({L0:"检查"},"id",signal,async()=>Response.json(bad)));
 });
-function harness(){
+function harness(extra={}){
  const state={allowed:true,rev:"a",member:null,locked:false,calls:0,sha};
  const fn=service({resolve:async()=>({pages:2,sha:state.sha}),access:{
   indexRevision:()=>state.rev,canRead:()=>state.allowed,member:()=>state.member,
   classification:()=>({locked:state.locked})},json:(res,status,data)=>{res.status=status;res.data=data;},
   blocked:()=>false,accessDenied:()=>false,layout:async()=>layout,
-  engine:async()=>{state.calls++;state.during?.();return engine();}});
- return {state,async get(params="target=id",source=tag){
+  digest:sha,canRun:()=>true,engine:async()=>{state.calls++;state.during?.();return engine();},...extra});
+ return {state,async get(params="target=id",source=tag,action="generate"){
   const res=new EventEmitter();res.setHeader=()=>{};
-  await fn({method:"GET",headers:{"x-mtk-source":source}},res,new URL("http://localhost/?"+params),id,"1");
+  await fn({method:"GET",headers:{"x-mtk-source":source,"x-mtk-action":action}},res,new URL("http://localhost/?"+params),id,"1");
   return res;
  }};
 }
@@ -61,10 +64,10 @@ test("warm public cache still checks ACL and revision; restricted sessions bypas
  assert.equal((await get()).status,200);assert.equal((await get()).status,200);
  assert.equal(state.calls,1);state.allowed=false;
  assert.equal((await get()).status,403);state.allowed=true;state.rev="b";
- assert.equal((await get()).status,200);assert.equal(state.calls,2);
+ assert.equal((await get()).status,200);assert.equal(state.calls,1);
  state.locked=true;state.member="member";
  assert.equal((await get()).status,200);assert.equal((await get()).status,200);
- assert.equal(state.calls,4);
+ assert.equal(state.calls,3);
  assert.equal((await get("target=id",sourceTag(id))).status,409);
  for(const bad of ["target=xx","target=id&target=id","target=id&mode=x","target=id&path=file"])
   assert.equal((await get(bad)).status,400);
@@ -98,4 +101,70 @@ test("feature flag, real session and document grant required before extraction",
    assert.equal((await fetch(base+"/js/page_translation.js")).status,404);
   }finally{await new Promise(r=>server.close(r));}
  }
+});
+const budget=require("../js/pdf_budget");
+const fs=require("node:fs/promises"),os=require("node:os"),path=require("node:path");
+test("watchdog lease is time and digest bound; missing or broken closes the gate",()=>{
+ const now=12345;
+ for(const [d,until,ok] of [[sha,20000,true],[id,20000,false],[sha,now,false],[sha,30000,false]]){
+  assert.equal(budget.permitted(sha,()=>JSON.stringify({digest:d,until}),now),ok);
+ }
+ assert.equal(budget.permitted(sha,()=>{throw Error();}),false);
+ assert.equal(budget.permitted(sha,()=>"oops"),false);
+});
+test("cache-only visits never enqueue; 100 cold requests share a single generation and resolver",async()=>{
+ let count=0,lookups=0;
+ const {get}=harness({resolve:async()=>{lookups++;return {pages:2,sha};},engine:async()=>{
+  count++;await new Promise(r=>setTimeout(r,20));return engine();
+ }});
+ assert.equal((await get(undefined,tag,"cache")).status,204);
+ assert.equal((await get(undefined,tag,"poll")).status,503);
+ assert.equal(count,0);
+ lookups=0;
+ const results=await Promise.all(Array.from({length:100},()=>get()));
+ assert.equal(results.filter(r=>r.status===200).length,100);
+ assert.equal(count,1);assert.equal(lookups,2);
+ assert.equal((await get(undefined,tag,"cache")).status,200);
+});
+test("a full queue sheds extra work, runs serially and returns 202 before completion",async()=>{
+ let count=0,active=0,peak=0,release;
+ const hold=new Promise(r=>{release=r;});
+ const {get}=harness({wait:5,engine:async()=>{
+  count++;active++;peak=Math.max(peak,active);await hold;active--;return engine();
+ }});
+ const res=await Promise.all(["id","en","vi","ja","fil","th"].map(t=>get("target="+t)));
+ assert.deepEqual(res.map(x=>x.status),[202,202,202,503,503,503]);
+ assert.equal(count,1);release();
+ await new Promise(r=>setTimeout(r,25));
+ assert.equal(peak,1);assert.equal(count,3);
+ assert.equal((await get(undefined,tag,"poll")).status,200);
+});
+test("pressure denies misses, drops an in-flight result and permits warm reads",async()=>{
+ let ready=true;
+ const {state,get}=harness({canRun:()=>ready});
+ assert.equal((await get()).status,200);
+ ready=false;
+ assert.equal((await get()).status,200);
+ assert.equal((await get("target=en")).status,503);
+ ready=true;state.during=()=>{ready=false;};
+ assert.equal((await get("target=vi")).status,503);
+ assert.equal(state.calls,2);
+});
+test("disk cache survives process replacement, rejects corruption and never stores member results",async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),"pdf-reader-"));
+ t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const one=harness({disk:budget.cache(dir)});
+ assert.equal((await one.get()).status,200);
+ const two=harness({disk:budget.cache(dir),canRun:()=>false});
+ two.state.rev="after index publish";
+ assert.equal((await two.get()).status,200);
+ assert.equal(two.state.calls,0);
+ assert.equal((await harness({digest:id,disk:budget.cache(dir),canRun:()=>false}).get()).status,503);
+ two.state.allowed=false;
+ assert.equal((await two.get()).status,403);
+ one.state.member="member";one.state.locked=true;
+ assert.equal((await one.get("target=en")).status,200);
+ const files=await fs.readdir(dir);assert.equal(files.length,1);
+ await fs.writeFile(path.join(dir,files[0]),"bad");
+ assert.equal((await harness({disk:budget.cache(dir),canRun:()=>false}).get()).status,503);
 });

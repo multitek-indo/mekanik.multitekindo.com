@@ -1,89 +1,84 @@
-# Reader PDF multibahasa · kandidat untuk v6.8.1
+# PR #33 · Uji reader multibahasa pada satu VPS
 
-Basis kode publik [e3cf287](https://github.com/multitek-indo/mekanik.multitekindo.com/commit/e3cf2873e63331262ca8688becf2070ce816aa5e). Nomor versi aplikasi tetap 6.8.1 sampai penerimaan rilis. Perubahan ini khusus reader. Tidak mengubah unduhan massal, indeks FTS, asisten, admin, atau file master.
+Basis main [e3cf287](https://github.com/multitek-indo/mekanik.multitekindo.com/commit/e3cf2873e63331262ca8688becf2070ce816aa5e). Fitur mati secara default. Tidak ada migrasi database, perubahan unduhan massal atau penggantian PDF master. Jalankan uji saat sepi dan sediakan sesi SSH kedua.
 
-## Cara menggunakan
+## Pengalaman pembaca
 
-Pilih bahasa di dashboard kemudian buka PDF. Jika operator mengaktifkan fitur, halaman yang sudah tampil diterjemahkan setelah jeda 450 ms. Mode awal Berdampingan menampilkan halaman asli dengan teks hasil terjemahan di kanan atau di bawah pada layar kecil. Klik baris untuk menandai sumbernya. Mode Terjemahan menampilkan teks dengan navigasi halaman. Jika teks tidak bisa diverifikasi, halaman asli tetap terlihat. Mode Asli membatalkan permintaan. Target dalam reader dapat diganti untuk sesi baca itu saja.
+Bahasa dashboard dipakai untuk halaman PDF yang sedang dilihat. Pilihan di reader mengubah preferensi dashboard yang sama. Setelah muat ulang, aplikasi meminta izin lagi dan membuka dokumen di halaman terakhir. Posisi disimpan sementara di history.state selama 60 detik. Teks PDF tidak disimpan dalam localStorage.
 
-Glosarium menangani label yang cocok persis. Kalimat lain diproses oleh Ollama lokal dengan model qwen3:4b. Teks hasil terjemahan dapat disalin oleh pembaca yang mendapat izin. PDF asli dan watermark PNG dipertahankan. Hasil terjemahan berupa susunan baris teks. Grafik, posisi kolom tabel dan diagram tidak digambar ulang. Posisi penanda perkiraan. Pengguna harus mencocokkan nilai, satuan, negasi dan instruksi kerja dengan dokumen asli. Sistem dapat menolak hasil yang kode atau angkanya berubah, tetapi kesalahan pengenalan awal, unit yang tidak dikenali, atau arti yang keliru masih mungkin terjadi.
+Halaman asli ber-watermark tampil sambil menunggu. Setelah 450 ms pada halaman yang sudah dirender, reader meminta terjemahan otomatis. Mode Terjemahan menampilkan teks per baris. Klik baris untuk beralih ke tampilan Berdampingan dan melihat penanda perkiraan. Pilih Asli untuk membaca gambar asli. Berpindah halaman membatalkan permintaan browser yang lama. Pekerjaan server yang sudah diterima bisa selesai dan melayani pembaca lain. Bila server sibuk, dokumen berubah, OCR gagal, atau terjemahan tidak valid, gambar tetap tersedia. Coba lagi setelah 30 detik ketika ada beban tinggi.
 
-## Konfigurasi
+Target mencakup Indonesia, Inggris, Mandarin sederhana, Jepang, Thailand, Filipino dan Vietnam. Poppler membaca teks digital. Bila teks terlalu sedikit atau rusak, Tesseract mencoba mengenali gambar. Gunakan Baca ulang dengan OCR untuk halaman campuran. Deteksi bahasa, urutan tabel, posisi penanda dan angka dari scan bisa keliru. Glosarium mencocokkan label utuh. Kalimat lain masuk ke model. Pemeriksaan kode dan satuan menolak sebagian kesalahan. Selalu cocokkan data teknis, negasi, diagram dan peringatan dengan sumber asli. Sistem belum menggambar ulang diagram atau mengekspor PDF baru. Teks terjemahan dapat disalin oleh pembaca berizin. Tinjau hak distribusi sebelum mengaktifkan dokumen terbatas.
 
-Fitur mati secara default. Setel MTK_PDF_TRANSLATE=1 di layanan hub hanya jika layanan model lokal siap. File aplikasi tidak memuat kunci akses. Backend hanya memanggil http://127.0.0.1:11434/api/generate dengan model tetap, tanpa redirect. Gunakan instance Ollama tepercaya khusus lokal dengan OLLAMA_NO_CLOUD=1, antarmuka loopback dan tanpa log isi prompt. Pastikan tidak ada proxy yang memindahkan trafik localhost. Hindari penggunaan endpoint UI MTK_I18N_TRANSLATE_URL untuk dokumen. Setelah mengganti model atau paket OCR, restart hub untuk mengosongkan cache.
+## Perlindungan server
 
-Hanya ada satu pekerjaan ekstraksi/terjemahan aktif per proses hub. Enam peminta dapat menunggu selama 12 detik. Batas 90 detik per pekerjaan, 180 baris, 7.200 karakter per halaman, 1.200 karakter tersamarkan per kelompok dan 32 baris per panggilan. Input di luar batas atau hasil yang tidak lolos validasi kembali ke tampilan asli. Pengaturan ini merupakan batas awal. Ukur latensi, memori, CPU dan antrean pada host sebelum membuka trafik penuh.
+Hanya satu proses hub dalam profil ini. Ada satu pekerjaan aktif dan maksimal dua menunggu selama 45 detik. Waktu pemrosesan maksimal 150 detik, batas 180 baris dan 7.200 karakter per halaman. Setiap panggilan maksimal 16 baris atau 720 karakter tersamarkan. Halaman padat dapat melampaui waktu atau ukuran. Worker OCR menggunakan prioritas rendah, satu thread OpenMP dan batas ruang alamat 512 MiB per proses. OCR berjalan di bawah hub dan tidak termasuk kuota cgroup Ollama.
 
-Akses memerlukan sesi reader, izin dokumen aktif, ACL dan tag sumber yang cocok dengan PNG. Izin dokumen dan revisi indeks diperiksa kembali ketika memproses teks. Endpoint GET /api/document/{id}/page/{page}/translation?target=id&mode=auto juga menerima mode=ocr. Target id, en, zh-Hans, ja, th, fil dan vi. Tidak ada parameter untuk teks bebas, model, URL, file atau path. Tidak ada penyimpanan teks di localStorage. Cache proses untuk pengunjung anonim pada dokumen publik dibatasi 128 entri, estimasi 8 MiB, masa guna 15 menit. Cache bergantung pada revisi, SHA, halaman, mode, bahasa dan versi pemrosesan. Anggota dan dokumen terbatas melewati cache. Batas tambahan per sesi 20 permintaan per menit dan 500 per hari. Per jaringan 180 per menit dan 3.000 per hari.
+GET /api/document/{id}/page/{page}/translation menerima target dan mode auto atau ocr. Tag sumber harus sesuai PNG. Sesi, grant, ACL dan revisi diverifikasi. Header X-MTK-Action memilih cache, generate atau poll. Permintaan pasif tidak memulai inferensi. Jika belum selesai setelah tiga detik, server memberi HTTP 202. Browser memeriksa hasil tiap sepuluh detik maksimal 20 kali. HTTP 503 berarti belum bisa diproses. Kuota 20 permintaan per menit dan 500 per hari per sesi, 180 per menit dan 3.000 per hari per jaringan, termasuk polling. Permintaan untuk halaman, bahasa dan mode publik yang sama berbagi satu pekerjaan. Pekerjaan hilang saat hub restart.
 
-OCR memakai Poppler, Pillow dan Tesseract. Halaman tanpa cukup teks atau dengan karakter rusak dicoba ulang. Teks digital yang sebagian tersedia dapat membuat OCR tidak otomatis berjalan. Gunakan tombol baca ulang dengan OCR pada halaman campuran. Pilihan paket bergantung pada hasil deteksi tulisan, petunjuk teks dan konfigurasi indeks. Maksimal dua paket. Han tanpa petunjuk memakai chi_sim. Untuk halaman pendek, bahasa serupa dan hasil scan miring, deteksi dapat salah.
+Cache publik anonim memakai RAM sampai 128 entri dengan estimasi 8 MiB selama 15 menit, ditambah 2.048 slot privat di /var/cache/multitek-pdf-reader, maksimum 64 KiB per slot dan kedaluwarsa logis tujuh hari. Data lama dapat tetap di disk sampai ditimpa. Tidak menyimpan hasil anggota atau dokumen terkunci ke disk. Hasil privat yang menunggu diambil hanya di RAM hingga 30 detik, terikat sesi. Kunci mencakup versi pipeline, model dan digest, ID, SHA PDF, halaman, bahasa dan mode. Naikkan versi pipeline bila mengubah ekstraktor, glosarium, prompt atau paket OCR. Perubahan indeks lain tidak menghanguskan semua hasil. Setiap pembacaan memeriksa sumber dan hak akses lagi.
 
-## QA dan deploy
+## Profil sementara Ollama
 
-Gunakan Node 22 yang mendukung node:sqlite atau lebih baru, Python 3, Pillow, Poppler, Tesseract dan Git. Perintah berikut dijalankan di checkout pengujian terisolasi, tanpa variabel DB produksi.
+Gunakan deploy/pdf_pilot.py. Layanan multitek-pdf-ollama.service berjalan pada 127.0.0.1:11435. Skrip tidak menyunting atau me-restart ollama.service di 11434. Skrip lama deploy/ollama-pilot.sh dipertahankan untuk pengguna konfigurasi sebelumnya. Hindari menjalankan dua pilot bersamaan. Model disimpan terpisah di /home/office.multititekindo.com/multitek-pdf-ollama. Jangan membuka port ke luar atau memasang reverse proxy. Layanan hanya untuk host tepercaya. Tidak ada otentikasi antarproses lokal di port ini.
+
+| Parameter | Nilai awal |
+|---|---|
+| CPU | 200% setara dua CPU logis bila tersedia minimal delapan, 150% untuk empat sampai tujuh |
+| RAM Ollama | MemoryHigh 3.328 MiB, MemoryMax 3.840 MiB, swap 0 |
+| I/O per perangkat fisik terdeteksi | Baca 48 MiB/detik dan 800 IOPS, tulis 8 MiB/detik dan 200 IOPS |
+| Ollama | qwen3:4b lokal, satu model, satu paralel, satu antrean internal, dua thread, konteks 4.096, idle 60 detik |
+| Mulai | Minimal 5.500 MiB MemAvailable, empat CPU, cgroup v2 cpu io memory, PSI, root bebas 3 GiB, volume data bebas 8 GiB saat pull atau 4 GiB saat uji |
+
+Skrip menelusuri findmnt dan lsblk sampai disk induk lalu memeriksa cpu.max, memory.high, memory.max, memory.swap.max dan io.max. Pembatas per perangkat tidak membatasi semua I/O host. Page cache dan perangkat bertingkat dapat mengubah angka io.stat. Jika kuota memori tidak cukup, Ollama dapat dihentikan kernel. Jangan menaikkan batas tanpa meninjau pengukuran.
+
+Pengawas memeriksa setiap sekitar dua detik. Pekerjaan baru ditahan ketika RAM tersedia di bawah 2.048 MiB, load satu menit mencapai 70% jumlah CPU, CPU sibuk 85%, iowait 10%, swap keluar bertambah, atau tekanan PSI avg10 melewati batas CPU some 30%, memory full 1% atau io full 5%. Pemeriksaan HTTP lokal juga menahan pekerjaan ketika gagal atau lebih lambat dari nilai terbesar antara 250 ms dan lima kali sampel awal terlama. Tiga sampel berturut-turut memicu penghentian layanan uji. OOM atau RAM tersedia di bawah 1.536 MiB memicu penghentian pada sampel tersebut. Izin dari pengawas kedaluwarsa dalam sembilan detik jika pengawas hilang. RuntimeMaxSec membatasi umur unit bila pengawas mati paksa. Kuota tetap berlaku sampai unit berhenti. Model dan cache tidak dihapus otomatis.
+
+## Uji tanpa mengubah portal
+
+Siapkan binary Ollama resmi milik root, akun sistem ollama dengan akses melintasi mount, util-linux, iproute2 dan systemd. Jangan melonggarkan izin folder dokumen untuk model. Gunakan paket operator terverifikasi di bawah /root. Jalankan satu per satu dan lanjut hanya bila perintah sebelumnya berhasil. Pull mengunduh model dari registry ke penyimpanan khusus. Ulangi hanya saat perlu memasang atau memperbarui model.
+
+~~~bash
+set -o pipefail
+python3 -I pdf_pilot.py check
+python3 -I pdf_pilot.py pull
+python3 -I pdf_pilot.py probe | tee probe.jsonl
+~~~
+
+Probe mengukur portal lokal, satu permintaan sintetis Mandarin saat model baru dimuat dan satu saat sudah aktif, kemudian menghentikan unit. Cache filesystem mungkin masih hangat. Periksa hasil cold, warm, summary, min_available_MiB, peak_sample_MiB, ai_cpu_pct, read_MiBs, write_MiBs dan p95_ms. Sampel p95 hanya mengukur GET / lokal tanpa Cloudflare. Lakukan pengukuran tambahan pada jam sibuk sebelum memutuskan kapasitas. Jangan membebani portal publik dengan uji serentak.
+
+## QA dan aktivasi terbatas
+
+Jalankan di salinan QA terisolasi tanpa variabel data produksi. Uji burst memakai 20 sesi HTTP lokal, server simulasi lima detik di port 11435 dan PDF sintetis. Pastikan port kosong. Jangan menjalankan burst di VPS produksi. Uji browser memerlukan Playwright dan Chromium. Uji scan memerlukan PyMuPDF, Pillow, Noto CJK dan Tesseract termasuk eng, osd, chi_sim.
 
 ~~~bash
 npm run i18n:check
 npm test
 npm run test:index
-# Opsional di mesin QA dengan PyMuPDF, Tesseract eng + chi_sim, Noto CJK
-python3 tests/smoke_pdf_reader.py --chinese-scan
-# Jika Chromium dan Python Playwright tersedia
+python3 tests/smoke_pdf_reader.py --chinese-scan --burst
 python3 tests/smoke_pdf_reader.py --chinese-scan --browser
-# Menguji model nyata melalui data sintetis
-node scripts/check_pdf_model.js
 ~~~
 
-Periksa pada staging dengan PDF digital, scan Mandarin, halaman campuran, daftar parameter dan diagram. Uji akses publik dan anggota termasuk penolakan setelah logout. Ganti bahasa, lompat halaman cepat, gunakan pencarian serta zoom, matikan model di staging untuk menguji fallback. Cocokkan dengan sumber untuk seluruh bahasa yang akan dipakai. Jalankan uji lintas browser, catat P95 waktu respons dan penggunaan sumber daya. Pemeriksaan otomatis model hanya mencakup dua kalimat Mandarin ke Indonesia. Simpan digest yang tercetak bersama bukti QA.
+Di VPS, setelah probe diterima, jalankan perintah berikut dari paket operator dan tunggu READY. Biarkan terminal terbuka. Waktu bisa diatur antara 5 dan 120 menit.
 
-Deploy dari main setelah review dan merge. Pakai salinan tepercaya dari paket rilis di bawah /root, berisi deploy-pdf.sh, rollback-pdf.sh, pdf_release.py dan reader-release.json. Manifest eksternal berisi base serta sha256 setiap file yang berubah terhadap base. Gunakan manifest dari hasil QA. Membuat ulang manifest dari main saat deploy akan menghilangkan pemeriksaan terhadap file yang diuji. Manager khusus reader memakai lock deployment yang sama dengan manager bulk dan hanya me-restart hub. Restart mengakhiri sesi baca dan login anggota. Data, scheduler dan layanan admin tetap berjalan. Jangan menjalankan kedua manager bersamaan.
-
-Perintah tanpa --apply menjalankan pemeriksaan dan QA, termasuk inferensi sintetis. Tidak mengaktifkan perubahan di layanan. Aktivasi memerlukan --target berupa SHA lengkap yang sama dengan hasil PLAN PASS. Backup privat menyimpan arsip kode lama dan manifest. Setelah aktivasi, verifikasi lagi menggunakan manual nyata. Catat nilai ROLLBACK DIRECTORY. Pemulihan menggunakan git reset --keep hanya pada main yang bersih, SHA yang sesuai, dan drop-in yang belum diubah. Tidak ada force push, penghapusan database, pemulihan antrean lama atau penghapusan model. Jika terjadi pemadaman atau SIGKILL, gunakan rollback manual. Jika ada HOLD, periksa jurnal dan kondisi checkout, jangan jalankan reset paksa.
-
-Referensi untuk operator tersedia di [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs), [mode lokal](https://docs.ollama.com/faq), [qwen3:4b](https://ollama.com/library/qwen3:4b) dan [Tesseract](https://github.com/tesseract-ocr/tessdata_fast).
-
-## Single-server pilot: resource envelope and emergency rollback
-
-Use a dedicated native systemd Ollama service, not a shared instance. Before changing anything, inspect `systemctl cat ollama.service`, `nproc`, `free -h`, `lsblk -o NAME,TYPE,SIZE,MOUNTPOINTS`, `stat -fc %T /sys/fs/cgroup` and existing consumers. Require cgroup v2 and CPU, memory and I/O controllers. Record baseline hub/admin latency and memory for five minutes. Do not activate on a host with less than 5 GiB MemAvailable at baseline without revising the budget.
-
-Create a new, previously absent drop-in /etc/systemd/system/ollama.service.d/90-multitek-pilot.conf (never overwrite existing configuration):
-
-~~~ini
-[Service]
-Environment=OLLAMA_HOST=127.0.0.1:11434
-Environment=OLLAMA_NO_CLOUD=1
-Environment=OLLAMA_NUM_PARALLEL=1
-Environment=OLLAMA_MAX_LOADED_MODELS=1
-Environment=OLLAMA_MAX_QUEUE=1
-Environment=OLLAMA_KEEP_ALIVE=30s
-CPUAccounting=yes
-MemoryAccounting=yes
-IOAccounting=yes
-CPUQuota=150%
-CPUWeight=20
-MemoryHigh=4G
-MemoryMax=5G
-MemorySwapMax=0
-IOWeight=20
-Nice=10
-Restart=no
+~~~bash
+python3 -I pdf_pilot.py serve --minutes 30 | tee pilot.jsonl
 ~~~
 
-CPUQuota=150% means 1.5 logical CPUs, not 150% of the host. MemoryHigh is a reclaim/throttling threshold; MemoryMax is a hard cgroup limit that can cause OOM. The existing 8192-token context may not fit; failure is a pilot result, not a reason to remove limits. IOWeight is relative, not a hard cap. After identifying the actual backing block device for the model store and checking controller support, add IOReadBandwidthMax=/dev/DEVICE 40M and IOWriteBandwidthMax=/dev/DEVICE 10M, replacing DEVICE with the verified device. Do not guess from mount names. Verify effective io.max before enabling traffic. These caps are provisional and apply to Ollama, not OCR or hub.
+Di terminal kedua gunakan bash deploy-pdf.sh --trial untuk memeriksa head PR #33 yang dipatok manifest. Verifikasi PLAN PASS. Jalankan dengan tambahan --target SHA_LENGKAP --apply hanya untuk aktivasi nyata. Ini mengganti checkout aktif menjadi detached HEAD dan me-restart hub, sehingga sesi pembaca terputus. Branch main tidak berpindah. Setelah merge, deployment dari main menggunakan prosedur yang sama tanpa --trial, hanya dari basis bersih setelah rollback uji. Manifest eksternal harus cocok dengan seluruh diff yang diverifikasi. Skrip menyimpan arsip kode, menjalankan QA sebagai mekanik, memeriksa model dan health hub/admin. Jangan menjalankan deployment lain selama uji.
 
-Run systemctl daemon-reload, systemctl restart ollama.service and verify systemctl show ollama.service -p ControlGroup -p CPUQuotaPerSecUSec -p MemoryHigh -p MemoryMax -p MemorySwapMax -p IOWeight. Check ss -ltnp for loopback only, Ollama version and local-only behavior. Inspect the cgroup cpu.max, memory.max, memory.swap.max and io.max. Stop if limits are not effective. Run the synthetic model canary before enabling the reader.
+Uji manual di desktop dan ponsel, halaman Mandarin digital, scan, perubahan bahasa pada halaman kedua, ganti dokumen, akun anggota, logout dan fallback. Pantau journalctl -fu multitek-mechanic-hub.service. Bandingkan status 200, 202 dan 503 serta waktu pekerjaan. Verifikasi akurasi tiap bahasa dan kebijakan dokumen.
 
-### Measurement and stop criteria
+## Penghentian dan rollback
 
-Collect baseline, one cold request, ten sequential warm requests, and a small controlled burst of two clients in staging. Do not load-test public production traffic. Sample every second: host MemAvailable, /proc/pressure/{cpu,memory,io}, cgroup memory.current, memory.peak (if supported), memory.events, cpu.stat, io.stat, hub/admin HTTP latency and status. CPU usage and I/O throughput are counter deltas divided by sample interval. Record request durations, fallback count, queue rejection and Ollama journal errors. Existing reader has one active job per hub process, six pending, 12 s queue wait and 90 s page deadline; cache is volatile and public-only. Do not persist restricted translations.
+Ctrl+C di terminal pengawas atau systemctl stop multitek-pdf-ollama.service menghentikan AI. Interaksi dashboard dan cache tetap aktif selama patch terpasang. Berakhirnya waktu uji tidak mengembalikan checkout. Untuk memulihkan portal, gunakan folder ROLLBACK DIRECTORY yang dicetak saat aktivasi.
 
-Abort pilot on any OOM increment, MemAvailable below 1 GiB, hub/admin health failure, sustained latency above twice baseline, or unexpected swap activity. These are operator stop criteria, not an automated watchdog. Report measured peak under the cap, throttling and rejected work; this is not an uncapped capacity estimate.
+~~~bash
+read -r -p 'Folder backup lengkap ' BACKUP
+bash rollback-pdf.sh --backup "$BACKUP"
+bash rollback-pdf.sh --backup "$BACKUP" --apply
+~~~
 
-### Rollback levels
+Pemulihan memerlukan SHA, backup dan drop-in yang cocok. Jalur trial kembali ke branch main yang belum berubah. Jalur setelah merge memakai git reset --keep pada checkout bersih. Restart hub memutus sesi. Periksa kembali kesehatan dan PDF asli. Tidak ada pemulihan database, PDF master, antrean atau penghapusan instalasi dan model. Jika pemeriksaan gagal, hentikan proses dan tinjau penyebab tanpa reset paksa.
 
-1. Emergency AI stop: systemctl stop ollama.service (only dedicated pilot instance). Existing reader falls back to original PDF on translation failure. Verify hub/admin health.
-2. Feature off: create a separate previously absent /etc/systemd/system/multitek-mechanic-hub.service.d/99-pdf-emergency-off.conf containing [Service] and Environment=MTK_PDF_TRANSLATE=0 on separate lines. Reload systemd and restart only hub; sessions will be interrupted. Verify effective environment and original PDF. Preserve 85-pdf-translation.conf for release rollback integrity. Remove only the emergency override when explicitly re-enabling after QA.
-3. Full release rollback: use the original trusted rollback-pdf.sh and recorded backup directory, plan first then --apply. Do not force reset or modify the managed 85 drop-in. Leave emergency override in place until verified safe.
-4. Ollama configuration rollback: with pilot stopped, remove only the newly created 90-multitek-pilot.conf, reload systemd, and restore the prior service running state only if safe. Do not delete model files or revert unrelated overrides.
-
-The uploaded earlier release manifest is no longer valid for a changed PR tree. Regenerate the external release manifest from the reviewed, tested tree against the original base and rerun release QA before deployment. No production deployment is authorized by this document.
+Referensi teknis tersedia di [systemd resource control](https://man7.org/linux/man-pages/man5/systemd.resource-control.5.html), [PSI Linux](https://docs.kernel.org/accounting/psi.html), [Ollama Linux](https://docs.ollama.com/linux), [konfigurasi Ollama](https://docs.ollama.com/faq), [model](https://ollama.com/library/qwen3:4b) dan [Tesseract](https://github.com/tesseract-ocr/tessdata_fast).

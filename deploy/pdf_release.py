@@ -22,7 +22,13 @@ HUB="multitek-mechanic-hub.service"
 ADMIN="multitek-mechanic-admin.service"
 BACKUPS=Path("/var/lib/multitek-deployments")
 DROP=Path("/etc/systemd/system")/(HUB+".d")/"85-pdf-translation.conf"
-FLAG=b"[Service]\nEnvironment=MTK_PDF_TRANSLATE=1\n"
+GATE=Path("/run/multitek-pdf-pilot/ready.json")
+FLAG=b"""[Service]
+Environment=MTK_PDF_TRANSLATE=1
+CacheDirectory=multitek-pdf-reader
+CacheDirectoryMode=0700
+Environment=MTK_PDF_CACHE=/var/cache/multitek-pdf-reader
+Environment=MTK_PDF_MODEL_DIGEST="""
 ENV={"PATH":"/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin","LANG":"C.UTF-8",
      "GIT_TERMINAL_PROMPT":"0","SYSTEMD_PAGER":"cat","HOME":"/root"}
 HERE=Path(__file__).resolve().parent
@@ -32,7 +38,8 @@ ALLOWED={"server.js","index.html","js/main.js","js/content_guard.js","js/pdf_rea
          "scripts/check_pdf_model.js","deploy/pdf_release.py","deploy/deploy-pdf.sh",
          "deploy/rollback-pdf.sh","docs/PDF-READER-V2.md","tests/test_page_layout.py",
          "tests/page_translation.test.js","tests/smoke_pdf_reader.py","tests/test_pdf_release.py",
-         "tests/pdf_reader_ui.test.js"}
+         "tests/pdf_reader_ui.test.js","js/pdf_budget.js","deploy/pdf_pilot.py",
+         "tests/test_pdf_pilot.py","deploy/ollama-pilot.sh"}
 
 
 def require(ok,msg):
@@ -73,8 +80,24 @@ def ctl(*args):
     return run("systemctl","--no-pager",*args)
 
 
-def clean(expected):
-    require(git("branch","--show-current").strip()==b"main","Expected main checkout")
+def active_digest():
+    trusted(GATE.parent,True)
+    trusted(GATE)
+    lease=json.loads(GATE.read_text())
+    now=time.time()*1000
+    require(now<lease["until"]<=now+12000 and re.fullmatch("[a-f0-9]{64}",lease["digest"]),
+            "Pilot gate expired. Run pdf_pilot.py serve")
+    return lease["digest"]
+
+
+def flag(digest):
+    require(re.fullmatch("[a-f0-9]{64}",digest),"Invalid model digest")
+    return FLAG+digest.encode()+b"\n"
+
+
+def clean(expected,detached=False):
+    require(git("branch","--show-current").strip()==(b"" if detached else b"main"),"Unexpected Git branch")
+    if detached:require(rev("refs/heads/main")==BASE,"Main moved during pilot")
     require(rev()==expected,"Installed SHA changed or differs from baseline")
     require(not git("status","--porcelain","--untracked-files=no"),"Tracked changes exist")
 
@@ -151,17 +174,17 @@ export HOME="$tmp" MTK_I18N_AUTO_TRANSLATE=0 MTK_PRERENDER_ENABLED=0
 git -C "$1" archive "$2" | tar -x -C "$tmp"
 cd "$tmp"
 node -e "if(+process.versions.node.split('.')[0]<22)process.exit(1);require('node:sqlite')"
-for cmd in pdftoppm pdftotext pdfinfo tesseract; do command -v "$cmd" >/dev/null; done
+for cmd in nice ionice prlimit pdftoppm pdftotext pdfinfo tesseract; do command -v "$cmd" >/dev/null; done
 python3 -c 'import PIL'
 npm run i18n:check >/dev/null
-npm test > node.log || { tail -50 node.log >&2; exit 1; }
+node --test --test-concurrency=2 tests/*.test.js > node.log || { tail -50 node.log >&2; exit 1; }
 npm run test:index > python.log || { tail -50 python.log >&2; exit 1; }
 node scripts/check_pdf_model.js
 ''',"reader-qa",APP,target,timeout=600)
     print(out.decode()[-500:],flush=True)
 
 
-def prepare():
+def prepare(trial=False):
     host()
     clean(BASE)
     require(not os.path.lexists(DROP),"PDF drop-in already exists")
@@ -170,18 +193,26 @@ def prepare():
                        "git@github.com:multitek-indo/mekanik.multitekindo.com"),"Origin mismatch")
     manifest=HERE/"reader-release.json"
     trusted(manifest)
-    git("fetch","--no-tags","origin","refs/heads/main:refs/remotes/origin/main")
-    target=rev("refs/remotes/origin/main")
-    verify_scope(BASE,target,json.loads(manifest.read_text()))
+    release=json.loads(manifest.read_text())
+    if trial:
+        git("fetch","--no-tags","origin","refs/pull/33/head")
+        target=rev("FETCH_HEAD")
+        require(target==release["pilot"],"PR #33 has changed. Review again.")
+    else:
+        git("fetch","--no-tags","origin","refs/heads/main:refs/remotes/origin/main")
+        target=rev("refs/remotes/origin/main")
+    verify_scope(BASE,target,release)
+    digest=active_digest()
     health(BASE,False)
     print("Checking isolated QA and local model for "+target,flush=True)
     qa(target)
+    require(digest==active_digest(),"Pilot changed during QA")
     clean(BASE)
     print("PLAN PASS",BASE,"->",target,flush=True)
-    return target
+    return target,digest
 
 
-def backup(target):
+def backup(target,digest,trial):
     BACKUPS.mkdir(mode=0o700,exist_ok=True)
     trusted(BACKUPS,True)
     require(not BACKUPS.stat().st_mode & 0o077,"Backup root must be private")
@@ -190,9 +221,9 @@ def backup(target):
     require(len(code)>1024,"Empty code archive")
     archive=folder/"before.tar"
     archive.write_bytes(code)
-    digest=sha256(code)
-    require(sha256(archive.read_bytes())==digest,"Archive verification failed")
-    (folder/"release.json").write_text(json.dumps({"old":BASE,"target":target,"archive":digest}))
+    archive_sha=sha256(code)
+    require(sha256(archive.read_bytes())==archive_sha,"Archive verification failed")
+    (folder/"release.json").write_text(json.dumps({"old":BASE,"target":target,"archive":archive_sha,"model":digest,"trial":trial}))
     print("ROLLBACK DIRECTORY:",folder,flush=True)
     return folder
 
@@ -211,15 +242,18 @@ def restore(folder,apply):
     host()
     current=rev()
     require(current in (BASE,target),"Unexpected checkout; manual review required")
-    clean(current)
+    detached=current==target and state["trial"]
+    clean(current,detached)
     require(rev(BASE)==BASE,"Old commit unavailable")
     if os.path.lexists(DROP):
         trusted(DROP)
-        require(DROP.read_bytes()==FLAG,"Drop-in changed. Review manually")
+        require(DROP.read_bytes()==flag(state["model"]),"Drop-in changed. Review manually")
     print("ROLLBACK",current,"->",BASE,flush=True)
     if not apply:
         return
-    if current!=BASE:
+    if detached:
+        git("switch","main")
+    elif current!=BASE:
         git("reset","--keep",BASE)
     clean(BASE)
     if os.path.lexists(DROP):
@@ -231,28 +265,34 @@ def restore(folder,apply):
     print("ROLLBACK PASS. Live PDF, DB, vault and jobs were not restored.",flush=True)
 
 
-def deploy(apply,expected):
-    target=prepare()
+def deploy(apply,expected,trial=False):
+    target,digest=prepare(trial)
     if not apply:
         return
     require(target==expected,"Use --target with the full reviewed PLAN PASS target")
-    folder=backup(target)
+    folder=backup(target,digest,trial)
     clean(BASE)
     require(not os.path.lexists(DROP),"Drop-in appeared during QA")
     try:
-        git("merge","--ff-only",target)
-        clean(target)
+        if trial:git("switch","--detach",target)
+        else:git("merge","--ff-only",target)
+        clean(target,trial)
         DROP.parent.mkdir(mode=0o755,exist_ok=True)
         trusted(DROP.parent,True)
         with DROP.open("xb") as f:
-            f.write(FLAG)
+            f.write(flag(digest))
             f.flush()
             os.fchmod(f.fileno(),0o644)
             os.fsync(f.fileno())
         ctl("daemon-reload")
         ctl("restart",HUB)
         health(target,True)
-        clean(target)
+        # The watchdog can briefly pause while the hub is restarting.
+        for _ in range(6):
+            if GATE.exists():break
+            time.sleep(1)
+        require(active_digest()==digest,"Pilot stopped or changed")
+        clean(target,trial)
         (folder/"outcome").write_text("ACTIVE_PENDING_MANUAL_QA\n")
         print("HEALTH PASS. Verify the manual, mobile UI and ACL on the host.",flush=True)
     except BaseException:
@@ -265,6 +305,7 @@ def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation",choices=("deploy","rollback"))
+    parser.add_argument("--trial",action="store_true",help="Use pinned PR #33 on detached HEAD in the live portal")
     parser.add_argument("--target")
     parser.add_argument("--backup",type=Path)
     parser.add_argument("--apply",action="store_true")
@@ -283,13 +324,13 @@ def main():
         require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022,"Unsafe lock")
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if args.operation=="rollback":
-            require(args.backup and not args.target,"Use --backup DIRECTORY")
+            require(args.backup and not args.target and not args.trial,"Use --backup DIRECTORY")
             restore(args.backup,args.apply)
         else:
             require(not args.backup,"Use --target SHA")
             if args.apply:
                 require(args.target and SHA.fullmatch(args.target),"Expected --target 40-character SHA")
-            deploy(args.apply,args.target)
+            deploy(args.apply,args.target,args.trial)
 
 
 if __name__=="__main__":

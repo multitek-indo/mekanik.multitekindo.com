@@ -123,7 +123,8 @@ function createServer({access=createAccess()}={}){
  function blocked(req,res,kind,doc){const d=guard.check(req,res,kind,doc);if(!d)return false;if(d.retry)res.setHeader("Retry-After",String(d.retry));json(res,d.status,{error:d.reason});return true;}
  function accessDenied(req,res,id){if(access.canRead(req,id))return false;const d=access.classification(id);json(res,d.exists?403:404,{error:d.exists?"member_required":"Document unavailable"});return true;}
  function protectedResult(req,res,start,result,callback){if(!start||access.indexRevision()!==start)return json(res,503,{error:"Index changed; retry"});const filtered=access.filter(req,result);callback(filtered);}
- const translatePage=process.env.MTK_PDF_TRANSLATE==="1"?translationService({resolve:resolveRecord,access,json,blocked,accessDenied}):null;
+ const translatePage=process.env.MTK_PDF_TRANSLATE==="1"?translationService({resolve:resolveRecord,access,json,blocked,accessDenied,
+  report:stats=>console.log("PDF-pilot",JSON.stringify(stats))}):null;
  const readCatalog=catalogCache(()=>process.env.MTK_INDEX_DB,cb=>query(["catalog"],cb));
  let lastCatalog=null,lastVisitor=Date.now(),lastReport=0,lastReason="";
  const cacheDir=process.env.MTK_RENDER_DISK_CACHE_DIR;

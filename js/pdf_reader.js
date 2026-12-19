@@ -1,5 +1,5 @@
 "use strict";
-// Created per dialog. Never store page data in browser storage.
+// Created per dialog. Only the document ID and page position survive a language reload.
 globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument,jumpPage,denied}){
  const make=(tag,cls,text)=>{
   const e=document.createElement(tag);e.className=cls;
@@ -25,7 +25,17 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
  const retry=button(MTKI.t("Coba lagi"),()=>update(true));
  const ocr=button(MTKI.t("Baca ulang dengan OCR"),()=>{forcePage=s.page;update(true);});
  status.setAttribute("role","status");body.tabIndex=0;body.setAttribute("data-no-i18n","");
- bar.append(mode,ocr,retry);
+ // Mirror the dashboard preference. Its existing change handler owns locale storage and reload.
+ lang.onchange=()=>{
+  const dashboard=document.getElementById("mtk-language");
+  if(!dashboard||lang.value===MTKI.locale)return;
+  try{
+   history.replaceState({...history.state,mtkResume:{id:s.doc.id,page:s.page,locale:lang.value,
+    until:Date.now()+60000}},"");
+   dashboard.value=lang.value;dashboard.dispatchEvent(new Event("change"));
+  }catch{lang.value=MTKI.locale;}
+ };
+ bar.append(mode,lang,ocr,retry);
  heading.append(prev,label,next);panel.append(heading,status,body);
  content.before(bar,stage);stage.append(content,panel);
  let timer,request,key="",forcePage=0,selected,epoch=0,disposed=false,cooldown=0,paused=false;
@@ -67,16 +77,18 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
   cancel();key=wanted;
   const current=epoch;
   const valid=()=>!disposed&&!s.disposed&&epoch===current&&s.page===page&&dialog.open;
+  lang.value=target;
   label.textContent=page+" / "+s.doc.pages+" · "+lang.selectedOptions[0].text;
   body.lang=target;body.scrollTop=0;
   status.textContent=MTKI.t("Menerjemahkan...");
-  timer=setTimeout(async()=>{
+  let action=Date.now()<cooldown?"cache":"generate",polls=0;
+  async function load(){
    if(!valid())return;
    const controller=new AbortController();request=controller;
    const timeout=setTimeout(()=>controller.abort(),95000);
-   const opts={cache:"no-store",signal:controller.signal,headers:{"X-MTK-Source":slot.sourceTag}};
+   const opts={cache:"no-store",signal:controller.signal,headers:{"X-MTK-Source":slot.sourceTag,"X-MTK-Action":action}};
    try{
-    if(Date.now()<cooldown)throw {status:429};
+    if(action==="generate"&&Date.now()<cooldown)throw {status:429};
     await allowDocument(s);
     if(!valid())return;
     const url="/api/document/"+s.doc.id+"/page/"+page+"/translation?"+new URLSearchParams({target,mode:variant});
@@ -88,7 +100,13 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
      r=await protectedFetch(url,opts);
     }
     if(!valid())return;
+    if(r.status===204)throw {status:503};
+    if(r.status===202&&polls++<20){
+     action="poll";status.textContent=MTKI.t("Menerjemahkan...");
+     timer=setTimeout(load,10000);return;
+    }
     if(r.status===429)cooldown=Date.now()+1000*(Number(r.headers.get("Retry-After"))||10);
+    if(r.status===503)cooldown=Date.now()+30000;
     if(!r.ok)throw {status:r.status};
     const data=await r.json();
     if(!valid())return;
@@ -115,7 +133,8 @@ globalThis.MTKPageReader=function({s,content,dialog,protectedFetch,allowDocument
       MTKI.t("Terjemahan tidak tersedia. Halaman asli tetap bisa dibaca.");
     retry.hidden=false;
    }finally{clearTimeout(timeout);}
-  },450);
+  }
+  timer=setTimeout(load,450);
  }
  mode.onchange=()=>update();
  return {update,pause(){paused=true;cancel();},resume(){paused=false;update();},

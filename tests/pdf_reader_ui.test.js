@@ -16,7 +16,8 @@ function harness(){
   get selectedOptions(){return this.children.filter(x=>x.value===this.value);}
  }
  class Option{constructor(text,value){this.text=text;this.value=value;}}
- const context={document:{createElement:t=>new Element(t),createDocumentFragment:()=>new Element("fragment"),
+ const context={Event,history:{replaceState(state){this.state=state;}},document:{
+  getElementById:()=>({dispatchEvent(){context.MTKI.locale=this.value;}}),createElement:t=>new Element(t),createDocumentFragment:()=>new Element("fragment"),
   querySelectorAll:()=>[new Option("Indonesia","id"),new Option("English","en")]},
   MTKI:{locale:"id",t:s=>s},AbortController,URLSearchParams,Option,
   setTimeout(fn,delay){timers.set(++seq,{fn,delay});return seq;},clearTimeout(k){timers.delete(k);}};
@@ -28,15 +29,15 @@ function harness(){
   jumpPage(n){s.page=n;reader.update();}});
  const [mode,lang]=elements.filter(x=>x.tag==="select");
  const find=cls=>elements.find(e=>e.className===cls);
- const start=async()=>{
-  for(const [k,t] of [...timers])if(t.delay===450){timers.delete(k);void t.fn();}
+ const start=async(delay=450)=>{
+  for(const [k,t] of [...timers])if(t.delay===delay){timers.delete(k);void t.fn();}
   await new Promise(r=>setImmediate(r));
  };
  const send=async (i,text,tgt="id",n=1)=>{
   requests[i].resolve({status:200,ok:true,json:async()=>({page:n,target:tgt,method:"pdf-text",
    blocks:[{bbox:[0,0,.3,.2],translated:text}]})});await new Promise(r=>setImmediate(r));
  };
- return {s,reader,mode,lang,requests,find,start,send,locale:context.MTKI,body:find("pdf-lines")};
+ return {s,reader,mode,lang,requests,find,start,send,locale:context.MTKI,history:context.history,body:find("pdf-lines")};
 }
 test("uses dashboard locale; rapid language switch, jump, stale result and disposal",async()=>{
  const h=harness();h.reader.update();await h.start();
@@ -63,4 +64,21 @@ test("failure leaves image readable and original mode cancels delayed work",asyn
  assert.equal(h.find("pdf-stage").dataset.ready,undefined);
  h.reader.update(true);h.mode.value="original";h.mode.onchange();await h.start();
  assert.equal(h.requests.length,1);assert.equal(h.find("pdf-result").hidden,true);
+});
+test("automatic translation polls without scheduling a second generation",async()=>{
+ const h=harness();h.reader.update();await h.start();
+ assert.equal(h.requests[0].opts.headers["X-MTK-Action"],"generate");
+ h.requests[0].resolve({ok:true,status:202});
+ await new Promise(r=>setImmediate(r));
+ await h.start(10000);
+ assert.equal(h.requests[1].opts.headers["X-MTK-Action"],"poll");
+ h.mode.value="original";h.mode.onchange();
+ await h.send(1,"stale");assert.equal(h.body.children.length,0);
+});
+test("reader language change uses dashboard and remembers only the current position",async()=>{
+ const h=harness();h.s.page=2;h.lang.value="en";h.lang.onchange();
+ assert.equal(h.locale.locale,"en");
+ assert.equal(h.history.state.mtkResume.page,2);
+ assert.equal(h.history.state.mtkResume.id,h.s.doc.id);
+ assert.equal(h.history.state.mtkResume.locale,"en");
 });
