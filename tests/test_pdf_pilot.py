@@ -17,7 +17,7 @@ class PilotTests(unittest.TestCase):
         self.cg=Path(tmp.name)
         self.devices={"8:0":"/dev/sda","8:16":"/dev/sdb"}
         self.s=dict(avail_MiB=6000,psi_cpu=0,psi_mem=0,psi_io=0,cpus=8,load1=.3,
-                    ticks=1000,idle=950,wait=0,swap_out=0)
+                    ticks=1000,idle=950,wait=0,swap_out=0,sample_us=0,io_full_us=0)
         self.limits={"cpu.max":"200000 100000","memory.high":str(p.HIGH),"memory.max":str(p.MAX),
                      "memory.swap.max":"0","io.max":"\n".join(d+" "+" ".join(f"{k}={n}" for k,n in
                          p.LIMITS.items()) for d in self.devices)}
@@ -50,7 +50,7 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(p.pressure(self.s),"")
         for k,n in (("avail_MiB",1800),("psi_io",6),("psi_mem",2),("load1",6),("psi_cpu",40),
                     ("wait",11),("swap_out",1),("idle",960)):
-            s=dict(self.s,ticks=1100,idle=1040)
+            s=dict(self.s,ticks=1100,idle=1040,sample_us=2_000_000)
             s[k]=n
             self.assertTrue(p.pressure(s,self.s),k)
 
@@ -85,14 +85,83 @@ class PilotTests(unittest.TestCase):
                 else:
                     with self.assertRaises(RuntimeError):p.listener(self.cg)
 
-    def test_watchdog_removes_gate_under_pressure_and_aborts_after_three_samples(self):
-        s=dict(self.s,avail_MiB=1950)
+    def test_psi_uses_full_row_and_rejects_invalid_measurements(self):
+        prefix="some avg10=37.00 total=20000\nfull "
+        with patch.object(Path,"read_text",return_value=prefix+"avg10=19.26 total=8000"):
+            self.assertEqual(p.psi("io","full"),(19.26,8000))
+        for suffix in ("avg10=nan total=0","avg10=0 total=-1","avg10=0"):
+            with patch.object(Path,"read_text",return_value=prefix+suffix):
+                with self.assertRaises((RuntimeError,KeyError)):p.psi("io","full")
+        for ts,total in ((0,10),(10,0)):
+            with self.assertRaisesRegex(RuntimeError,"Invalid IO"):
+                p.pressure(dict(self.s,sample_us=ts,io_full_us=total),dict(self.s,io_full_us=1))
+
+    def sample(self,i,avg=0,total=0,**kw):
+        row=dict(self.s,ticks=1000+i*2000,idle=950+i*1950,sample_us=i*2_000_000,
+                 psi_io=avg,io_full_us=total)
+        row.update(kw)
+        return row
+
+    def simulate(self,rows,op="pull",ms=3,results=None):
         stats=dict(cpu=0,ts=1,ram_MiB=100,high=0,oom=0,rbytes=0,wbytes=0)
-        with patch.object(p,"usage",return_value=stats),patch.object(p,"host",return_value=s), \
-             patch.object(p,"portal",return_value=3),patch.object(p,"gate") as gate, \
-             patch.object(p,"model",return_value="a"*64),patch.object(p,"log"), \
-             patch.object(p.queue.Queue,"get",side_effect=p.queue.Empty()),patch.object(p,"inference",return_value={}):
-            with self.assertRaisesRegex(RuntimeError,"Pressure sustained"):
-                p.supervise(self.cg,self.devices,200,"probe",5,2)
-            self.assertEqual(gate.call_count,3)
-            gate.assert_called_with(None)
+        self.events=[]
+        self.leases=[]
+        def record(name,**fields):
+            self.events.append(dict(event=name,**fields))
+        with patch.object(p,"usage",return_value=stats),patch.object(p,"host",side_effect=rows), \
+             patch.object(p,"portal",return_value=ms),patch.object(p,"gate",side_effect=self.leases.append), \
+             patch.object(p,"model",return_value="a"*64),patch.object(p,"log",side_effect=record), \
+             patch.object(p.threading,"Thread"),patch.object(p.time,"sleep"), \
+             patch.object(p.queue.Queue,"get",side_effect=results or p.queue.Empty()):
+            p.supervise(self.cg,self.devices,200,op,5,2)
+
+    def test_watchdog_removes_gate_under_pressure_and_aborts_after_three_samples(self):
+        with self.assertRaisesRegex(RuntimeError,"Pressure sustained: RAM"):
+            self.simulate([self.s]+[self.sample(i,avail_MiB=1950) for i in range(1,4)],"probe")
+        self.assertEqual(self.leases,[None]*3)
+
+    def test_one_spike_with_decaying_average_can_finish_pull(self):
+        # VPS avg10 and CPU counters. The original log did not include total,
+        # so simulate a single stall, followed by no additional stalled time.
+        rows=[self.sample(0,.02,ticks=269899229,idle=265106400,wait=354412),
+              self.sample(1,19.26,400000,ticks=269901229,idle=265108324,wait=354412),
+              self.sample(2,15.77,400000,ticks=269903219,idle=265110264,wait=354415),
+              self.sample(3,12.91,400000,ticks=269905200,idle=265112159,wait=354421)]
+        for i,avg in enumerate([10.57,8.65,7.08,5.80,4.75],4):
+            rows.append(self.sample(i,avg,400000,ticks=269905200+2000*i,idle=265112159+1950*i,wait=354421))
+        self.simulate(rows,results=[p.queue.Empty(),p.queue.Empty(),(True,{"status":"success"})])
+        self.assertEqual([r["strikes"] for r in self.events[:3]],[1,0,0])
+        self.assertEqual([r["iowait_pct"] for r in self.events[1:3]],[.15,.30])
+        self.assertEqual(self.events[2]["hold"],"IO recovery")
+        self.assertEqual(self.events[-1]["event"],"downloaded")
+        self.assertEqual(self.leases,[None]*8)
+
+    def test_real_intervals_stop_even_when_avg10_is_low(self):
+        with self.assertRaisesRegex(RuntimeError,"Pressure sustained: IO stalls"):
+            self.simulate([self.sample(i,1,i*100000) for i in range(4)])
+        self.assertEqual([r["io_full_pct"] for r in self.events],[5,5,5])
+        self.assertEqual(self.leases,[None]*3)
+
+    def test_averages_still_block_preflight_and_bound_recovery(self):
+        self.assertEqual(p.pressure(self.sample(0,5)),"IO stalls")
+        with self.assertRaisesRegex(RuntimeError,"Pressure not cleared in 30s"):
+            self.simulate([self.s]+[self.sample(i,5) for i in range(1,17)])
+        self.assertEqual(self.events[-1]["hold_s"],30)
+        self.assertFalse(any(self.leases))
+
+    def test_other_pressure_still_stops_during_io_recovery(self):
+        for key,value,reason in (("swap_out",1,"swap out"),("wait",200,"iowait"),
+                                 ("idle",100,"busy"),("psi_mem",1,"memory stalls")):
+            rows=[self.s]+[self.sample(i,8,**{key:self.s[key]+i*value}) for i in range(1,4)]
+            with self.assertRaisesRegex(RuntimeError,"Pressure sustained: "+reason):
+                self.simulate(rows)
+        with self.assertRaisesRegex(RuntimeError,"Pressure sustained: portal"):
+            self.simulate([self.s]+[self.sample(i,6) for i in range(1,4)],ms=251)
+
+    def test_serve_never_announces_ready_on_stale_pressure(self):
+        rows=[self.s,self.sample(1),self.sample(2,12),self.sample(3,8),self.sample(4,4),
+              self.sample(5,3,avail_MiB=1300)]
+        with self.assertRaisesRegex(RuntimeError,"Emergency stop"):
+            self.simulate(rows,"serve",results=[(True,{})])
+        self.assertEqual(self.leases,[None,None,None,"a"*64])
+        self.assertEqual(self.events[-1]["event"],"READY")

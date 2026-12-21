@@ -28,6 +28,9 @@ MIB=1024**2
 HIGH=3328*MIB
 MAX=3840*MIB
 LIMITS={"rbps":48*MIB,"wbps":8*MIB,"riops":800,"wiops":200}
+IO_FULL_PCT=5
+IO_RECOVERY="IO recovery"
+MAX_HOLD_US=30_000_000
 ENV={"PATH":"/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin","LANG":"C.UTF-8","SYSTEMD_PAGER":"cat"}
 
 
@@ -95,30 +98,45 @@ def psi(resource,scope):
     data=Path("/proc/pressure",resource).read_text().splitlines()
     row=next((x for x in data if x.startswith(scope+" ")),None)
     require(row,"PSI unavailable for "+resource)
-    return float(dict(item.split("=") for item in row.split()[1:])["avg10"])
+    fields=dict(item.split("=") for item in row.split()[1:])
+    avg,total=float(fields["avg10"]),int(fields["total"])
+    require(0<=avg<=100 and total>=0,"Invalid PSI for "+resource)
+    return avg,total
 
 
 def host():
     available=int(re.search(r"MemAvailable:\s+(\d+)",Path("/proc/meminfo").read_text())[1])//1024
     cpu=list(map(int,Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
     vm=dict(line.split() for line in Path("/proc/vmstat").read_text().splitlines())
+    avg,total=psi("io","full")
+    sample_us=time.monotonic_ns()//1000
     return dict(avail_MiB=available,load1=round(os.getloadavg()[0],2),cpus=len(os.sched_getaffinity(0)),
-                psi_cpu=psi("cpu","some"),psi_mem=psi("memory","full"),psi_io=psi("io","full"),
+                psi_cpu=psi("cpu","some")[0],psi_mem=psi("memory","full")[0],psi_io=avg,
+                sample_us=sample_us,io_full_us=total,
                 ticks=sum(cpu),idle=cpu[3],wait=cpu[4],swap_out=int(vm["pswpout"]))
 
 
 def pressure(s,prev=None):
-    if s["avail_MiB"]<2048:return "RAM"
-    if s["load1"]>=.7*s["cpus"] or s["psi_cpu"]>=30:return "CPU"
-    if s["psi_mem"]>=1:return "memory stalls"
-    if s["psi_io"]>=5:return "IO stalls"
     if prev:
+        elapsed=s["sample_us"]-prev["sample_us"]
+        stalled=s["io_full_us"]-prev["io_full_us"]
+        require(elapsed>0 and stalled>=0,"Invalid IO PSI interval")
+        s["io_full_pct"]=round(100*stalled/elapsed,3)
         ticks=max(1,s["ticks"]-prev["ticks"])
         s["iowait_pct"]=round(100*(s["wait"]-prev["wait"])/ticks,2)
         s["busy_pct"]=round(100*(1-(s["idle"]-prev["idle"])/ticks)-s["iowait_pct"],2)
+        s["swap_out_delta"]=s["swap_out"]-prev["swap_out"]
+    if s["avail_MiB"]<2048:return "RAM"
+    if s["load1"]>=.7*s["cpus"] or s["psi_cpu"]>=30:return "CPU"
+    if s["psi_mem"]>=1:return "memory stalls"
+    if prev:
         if s["iowait_pct"]>=10:return "iowait"
         if s["busy_pct"]>=85:return "busy"
-        if s["swap_out"]>prev["swap_out"]:return "swap out"
+        if s["swap_out_delta"]>0:return "swap out"
+        if 100*stalled>=IO_FULL_PCT*elapsed:return "IO stalls"
+    # avg10 can stay above threshold long after a single stall. Keep the gate
+    # closed, but count a strike only for pressure in a new interval.
+    if s["psi_io"]>=IO_FULL_PCT:return IO_RECOVERY if prev else "IO stalls"
     return ""
 
 
@@ -246,13 +264,18 @@ def inference():
 def supervise(cg,devices,quota,op,minutes,base):
     prev=usage(cg)
     old=host()
+    if prev["oom"] or old["avail_MiB"]<1536:raise RuntimeError("Emergency stop: OOM or RAM <1536 MiB")
     latencies=[]
     strikes=0
+    held_since=None
     peak=0
     low=old["avail_MiB"]
     maxcpu=0
     def tick(mode,digest=None):
-        nonlocal old,prev,strikes,peak,low,maxcpu
+        nonlocal old,prev,strikes,held_since,peak,low,maxcpu
+        # A worker finishing immediately after a sample isn't a new interval.
+        remaining=2-(time.monotonic()-prev["ts"])
+        if remaining>0:time.sleep(remaining)
         verify(cg,devices,quota)
         s=host()
         now=usage(cg)
@@ -263,16 +286,26 @@ def supervise(cg,devices,quota,op,minutes,base):
         maxcpu=max(maxcpu,cpu)
         ms=portal()
         if ms>=0:latencies.append(ms)
-        reason=pressure(s,old if dt>=.3 else None)
-        if ms<0 or ms>max(250,5*base):reason=reason or "portal"
+        reason=pressure(s,old)
+        if ms<0 or ms>max(250,5*base):reason="portal"
         if now["oom"] or s["avail_MiB"]<1536:raise RuntimeError("Emergency stop: OOM or RAM <1536 MiB")
-        strikes=strikes+1 if reason else 0
+        strikes=strikes+1 if reason and reason!=IO_RECOVERY else 0
+        if not reason:held_since=None
+        elif held_since is None:held_since=s["sample_us"]
+        held_us=0 if held_since is None else s["sample_us"]-held_since
         gate(None if reason else digest)
-        log(mode,portal_ms=ms,hold=reason,ai_cpu_pct=cpu,ai_MiB=now["ram_MiB"],high_events=now["high"],
+        log(mode,portal_ms=ms,hold=reason,strikes=strikes,hold_s=round(held_us/1e6,2),
+            ai_cpu_pct=cpu,ai_MiB=now["ram_MiB"],high_events=now["high"],
             read_MiBs=round((now["rbytes"]-prev["rbytes"])/dt/MIB,2),
             write_MiBs=round((now["wbytes"]-prev["wbytes"])/dt/MIB,2),**s)
         old,prev=s,now
         require(strikes<3,"Pressure sustained: "+reason)
+        require(held_us<MAX_HOLD_US,"Pressure not cleared in 30s: "+reason)
+        return not reason
+    def ready(mode,digest=None):
+        while not tick(mode,digest):
+            # tick enforces the sample interval and both stop conditions.
+            pass
     def monitored(fn,mode):
         result=queue.Queue()
         def worker():
@@ -284,9 +317,11 @@ def supervise(cg,devices,quota,op,minutes,base):
             except queue.Empty:
                 tick(mode)
                 continue
-            tick(mode)
             if not ok:raise value
+            ready(mode)
             return value
+    if pressure(old):
+        ready("startup")
     if op=="pull":
         reply=monitored(lambda:api("pull",dict(model=MODEL,stream=False),1800),"pull")
         require(reply.get("status")=="success","Download did not finish")
@@ -295,11 +330,9 @@ def supervise(cg,devices,quota,op,minutes,base):
     digest=model()
     for stage in (["cold","warm"] if op=="probe" else ["canary"]):
         log(stage,digest=digest,**monitored(inference,stage+"_sample"))
-        require(not strikes,"Host busy after canary")
     if op=="serve":
         until=time.monotonic()+minutes*60
-        tick("serve",digest)
-        require(not strikes,"Pilot gate not ready")
+        ready("serve",digest)
         log("READY",minutes=minutes,digest=digest)
         while time.monotonic()<until:
             time.sleep(2)

@@ -35,33 +35,80 @@ read -r -p 'SHA-256 operator dari QA ' OPERATOR_SHA256
   set -euo pipefail
   umask 077
   cd /
+  ACTION=install
   APP=/home/mekanik/mekanik.multitekindo.com
   BIN=/usr/local/sbin/multitek-pdf
-  [[ $TESTED =~ ^[a-f0-9]{40}$ && $OPERATOR_SHA256 =~ ^[a-f0-9]{64}$ ]]
+  PREV=$BIN.prev-806d792
+  OLD=5309041206b5fe9d03fde024b8981e8b237eabd222a92f9f8767e824c2d1cc3c
+  RUN=/run/multitek-pdf-pilot
+  DROP=/etc/systemd/system/multitek-mechanic-hub.service.d/85-pdf-translation.conf
+  hold() { echo "HOLD $*" >&2; exit 1; }
+  verify_file() {
+    [[ ! -L $1 && -f $1 && $(stat -c %u:%g:%a "$1") == 0:0:750 ]] || hold "$1"
+    printf '%s  %s\n' "$2" "$1" | sha256sum -c - || hold "checksum $1"
+  }
+  [[ $EUID == 0 && $TESTED =~ ^[a-f0-9]{40}$ && $OPERATOR_SHA256 =~ ^[a-f0-9]{64}$ ]] || hold pins
   G=(runuser -u mekanik -- git --no-replace-objects -C "$APP")
   ORIGIN=$("${G[@]}" remote get-url origin)
   case "${ORIGIN%.git}" in
     https://github.com/multitek-indo/mekanik.multitekindo.com|git@github.com:multitek-indo/mekanik.multitekindo.com) ;;
-    *) echo 'HOLD origin' >&2; exit 1 ;;
+    *) hold origin ;;
   esac
-  "${G[@]}" fetch --no-tags origin refs/pull/33/head
-  test "$("${G[@]}" rev-parse FETCH_HEAD)" = "$TESTED"
-  TMP=$(mktemp /run/mtk-pdf.XXXXXXXX)
-  trap 'rm -f -- "$TMP"' EXIT
-  "${G[@]}" cat-file blob "$TESTED:deploy/build_pdf_operator.py" |
-    runuser -u mekanik -- /usr/bin/python3 -I - "$APP" "$TESTED" > "$TMP"
-  printf '%s  %s\n' "$OPERATOR_SHA256" "$TMP" | sha256sum -c -
-  if [[ -e $BIN || -L $BIN ]]; then
-    [[ ! -L $BIN && -f $BIN ]] && cmp -s "$TMP" "$BIN" || { echo "HOLD $BIN exists"; exit 1; }
-  else
-    install -o root -g root -m 0750 "$TMP" "$BIN"
+  exec 8>>/run/lock/multitek-deployment.lock
+  flock -n 8 || hold deployment
+  if [[ -e $RUN || -L $RUN ]]; then
+    [[ -d $RUN && ! -L $RUN && $(stat -c %u:%a "$RUN") == 0:755 ]] || hold "$RUN"
+    exec 9>>"$RUN/pilot.lock"
+    flock -n 9 || hold pilot
   fi
-  "$BIN" --version
+  [[ ! -e $DROP && ! -L $DROP && ! -e $RUN/ready.json ]] || hold activation
+  [[ $(systemctl show multitek-pdf-ollama.service -p LoadState --value) == not-found ]] || hold service
+  [[ $("${G[@]}" rev-parse HEAD) == e3cf2873e63331262ca8688becf2070ce816aa5e ]] || hold baseline
+  STATUS=$("${G[@]}" status --porcelain --untracked-files=no)
+  [[ -z $STATUS ]] || hold checkout
+  TMP=$(mktemp /usr/local/sbin/.multitek-pdf.XXXXXXXX)
+  trap 'rm -f -- "$TMP"' EXIT
+  if [[ $ACTION == restore ]]; then
+    verify_file "$BIN" "$OPERATOR_SHA256"
+    verify_file "$PREV" "$OLD"
+    cp -- "$PREV" "$TMP"
+    EXPECTED=$OLD
+  elif [[ $ACTION == install ]]; then
+    "${G[@]}" fetch --no-tags origin refs/pull/33/head
+    [[ $("${G[@]}" rev-parse FETCH_HEAD) == "$TESTED" ]] || hold revision
+    "${G[@]}" cat-file blob "$TESTED:deploy/build_pdf_operator.py" |
+      runuser -u mekanik -- /usr/bin/python3 -I - "$APP" "$TESTED" > "$TMP"
+    EXPECTED=$OPERATOR_SHA256
+    printf '%s  %s\n' "$EXPECTED" "$TMP" | sha256sum -c - || hold build
+    if [[ -e $BIN || -L $BIN ]]; then
+      [[ ! -L $BIN && -f $BIN ]] || hold "$BIN"
+      if cmp -s "$TMP" "$BIN"; then
+        verify_file "$BIN" "$EXPECTED"
+        "$BIN" --version
+        "$BIN" paths
+        exit 0
+      fi
+      verify_file "$BIN" "$OLD"
+      if [[ ! -e $PREV && ! -L $PREV ]]; then ln -T -- "$BIN" "$PREV"; fi
+      verify_file "$PREV" "$OLD"
+    fi
+  else
+    hold action
+  fi
+  chown root:root "$TMP"
+  chmod 0750 "$TMP"
+  verify_file "$TMP" "$EXPECTED"
+  "$TMP" --version
+  mv -T -- "$TMP" "$BIN"
   "$BIN" paths
 )
 ~~~
 
-Perintah tersebut bisa diulang untuk versi yang sama. Bila operator lama berbeda, simpan sampai rollback deployment terdahulu selesai. Jangan menimpa helper lain. Sesudah merge, operator harus tetap berasal dari commit teruji. Jika referensi PR telah dihapus, ambil commit teruji yang tersimpan dan verifikasi SHA lengkap serta checksum yang sama sebelum instalasi. Operator hanya menerima deployment main dengan tree yang identik.
+Blok ini untuk instalasi atau pembaruan **sebelum aktivasi**, pada baseline main e3cf287 yang bersih. Di PR, kedua nilai di atas sudah diisi. Blok dapat diulang untuk versi yang sama. Pembaruan hanya menerima operator lama 806d792 dengan checksum yang cocok. Versi sebelumnya tetap tersedia di /usr/local/sbin/multitek-pdf.prev-806d792. Penggantian memakai rename pada filesystem yang sama. Jangan mengganti operator selama uji, atau menjalankan deployment lain bersamaan.
+
+Untuk membatalkan **pembaruan operator** sebelum aktivasi, jalankan ulang blok yang sama dengan kedua nilai revisi **baru**, ubah hanya ACTION=install menjadi ACTION=restore. Ini memeriksa checksum versi baru dan salinan lama, lalu mengembalikan helper lama tanpa mengunduh ulang. Bila portal sudah diaktifkan, gunakan pemulihan portal di bagian akhir terlebih dahulu.
+
+Sesudah merge, operator harus tetap berasal dari commit teruji. Jika referensi PR telah dihapus, ambil commit teruji yang tersimpan dan verifikasi SHA lengkap serta checksum yang sama sebelum instalasi. Operator hanya menerima deployment main dengan tree yang identik.
 
 Perintah paths memeriksa origin Git, SHA checkout, mount, izin cache, indeks, direktori log, User, WorkingDirectory dan lokasi yang benar-benar dipakai kedua proses melalui MainPID. Perintah ini tidak mengaktifkan AI atau mengubah data. Hanya variabel path yang dicocokkan. Tidak perlu menempelkan file env, kata sandi atau token. Bila model lama ditemukan langsung di MOUNT/multitek-pdf-ollama, skrip menahan pembuatan penyimpanan kedua. Periksa kepemilikan, cadangkan dan tinjau migrasi terpisah. Tidak ada penghapusan atau pemindahan otomatis.
 
@@ -95,7 +142,13 @@ Gunakan perintah multitek-pdf dari revisi Git yang diuji. Layanan multitek-pdf-o
 
 Skrip menelusuri findmnt dan lsblk sampai disk induk lalu memeriksa cpu.max, memory.high, memory.max, memory.swap.max dan io.max. Pembatas per perangkat tidak membatasi semua I/O host. Page cache dan perangkat bertingkat dapat mengubah angka io.stat. Jika kuota memori tidak cukup, Ollama dapat dihentikan kernel. Jangan menaikkan batas tanpa meninjau pengukuran.
 
-Pengawas memeriksa setiap sekitar dua detik. Pekerjaan baru ditahan ketika RAM tersedia di bawah 2.048 MiB, load satu menit mencapai 70% jumlah CPU, CPU sibuk 85%, iowait 10%, swap keluar bertambah, atau tekanan PSI avg10 melewati batas CPU some 30%, memory full 1% atau io full 5%. Pemeriksaan HTTP lokal juga menahan pekerjaan ketika gagal atau lebih lambat dari nilai terbesar antara 250 ms dan lima kali sampel awal terlama. Tiga sampel berturut-turut memicu penghentian layanan uji. OOM atau RAM tersedia di bawah 1.536 MiB memicu penghentian pada sampel tersebut. Izin dari pengawas kedaluwarsa dalam sembilan detik jika pengawas hilang. RuntimeMaxSec membatasi umur unit bila pengawas mati paksa. Kuota tetap berlaku sampai unit berhenti. Model dan cache tidak dihapus otomatis.
+Pengawas memeriksa setiap sekitar dua detik. Pekerjaan baru ditahan ketika RAM tersedia di bawah 2.048 MiB, load satu menit mencapai 70% jumlah CPU, CPU sibuk 85%, iowait 10%, swap keluar bertambah, atau tekanan PSI avg10 melewati batas CPU some 30%, memory full 1% atau io full 5%. Pemeriksaan HTTP lokal juga menahan pekerjaan ketika gagal atau lebih lambat dari nilai terbesar antara 250 ms dan lima kali sampel awal terlama. Tiga sampel tekanan aktif berturut-turut memicu penghentian layanan uji. OOM atau RAM tersedia di bawah 1.536 MiB memicu penghentian pada sampel tersebut. Izin dari pengawas kedaluwarsa dalam sembilan detik jika pengawas hilang. RuntimeMaxSec membatasi umur unit bila pengawas mati paksa. Kuota tetap berlaku sampai unit berhenti. Model dan cache tidak dihapus otomatis.
+
+### Membaca log saat unduhan ditahan
+
+Saat mulai, PSI I/O full avg10 (psi_io) minimal 5% tetap menolak proses. Selama uji, pengawas menghitung juga io_full_pct dari selisih waktu macet kumulatif full total dibagi waktu monoton antarbacaan. Interval dengan io_full_pct minimal 5% langsung menahan izin dan menambah strikes meski avg10 masih rendah. Jika hanya avg10 yang tinggi, **IO recovery** tetap menahan pekerjaan baru tanpa menghitung ulang lonjakan lama. Unduhan yang sedang berlangsung bisa berlanjut dalam kuota. Pengawas menunggu kondisi sehat sebelum melanjutkan tahap berikutnya. Penahanan tanpa jeda selama 30 detik menghentikan unit meskipun jumlah strikes belum mencapai tiga. Batas CPU, RAM, swap, iowait dan HTTP tetap berlaku saat pemulihan.
+
+Bila mendapat HOLD, periksa hold, strikes, hold_s, psi_io, io_full_pct, iowait_pct, swap_out_delta, portal_ms dan avail_MiB. Nilai PSI tersebut berlaku untuk host. Nilai read_MiBs atau write_MiBs nol pada cgroup belum memastikan penyebab. Jangan menaikkan kuota atau menghapus DATA/ollama. Setelah kondisi pulih, periksa check dan ulangi pull sekali. Adanya direktori model saja belum berarti unduhan berhasil. Pastikan ada event downloaded dan proses keluar sukses sebelum probe. Hentikan pada HOLD berikutnya dan tinjau log.
 
 ## Uji tanpa mengubah portal
 
