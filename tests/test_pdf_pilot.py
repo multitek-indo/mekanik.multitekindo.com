@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
 from types import SimpleNamespace
 from pathlib import Path
 import sys
@@ -109,18 +110,81 @@ class PilotTests(unittest.TestCase):
 
     def simulate(self,rows,op="pull",ms=3,results=None,dirty=0,writeback=0,traffic=200*p.MIB):
         stats=dict(cpu=0,ts=1,ram_MiB=100,high=0,oom=0,rbytes=0,wbytes=0,
-                   dirty=dirty,writeback=writeback)
+                   dirty=dirty,writeback=writeback,devices={})
         monitor=SimpleNamespace(total=traffic,read=lambda:{"relay_MiB":traffic/p.MIB}) if op=="pull" else None
         self.events=[]
         self.leases=[]
+        self.actions=[]
         def record(name,**fields):
+            self.actions.append(("log",name))
             self.events.append(dict(event=name,**fields))
         with patch.object(p,"usage",return_value=stats),patch.object(p,"host",side_effect=rows), \
-             patch.object(p,"portal",return_value=ms),patch.object(p,"gate",side_effect=self.leases.append), \
+             patch.object(p,"portal",return_value=ms,side_effect=ms if isinstance(ms,list) else None), \
+             patch.object(p,"run",side_effect=lambda *args:self.actions.append(args)), \
+             patch.object(p,"gate",side_effect=self.leases.append), \
              patch.object(p,"model",return_value="a"*64),patch.object(p,"log",side_effect=record), \
              patch.object(p.threading,"Thread"),patch.object(p.time,"sleep"), \
              patch.object(p.queue.Queue,"get",side_effect=results or p.queue.Empty()):
             p.supervise(self.cg,self.devices,200,op,5,2,monitor)
+
+    def test_first_failed_pull_probe_stops_before_logging(self):
+        # First failed HTTP sample during pull. A second sample is not needed.
+        for op in ("pull","probe","serve"):
+            with self.assertRaisesRegex(RuntimeError,"Emergency stop: portal"):
+                self.simulate([self.s,self.sample(1,total=138780,wait=17)],op,ms=-1)
+            self.assertEqual(self.actions[0],("systemctl","--no-block","stop",p.UNIT))
+            self.assertEqual(self.leases,[None])
+            self.assertEqual(self.events[0]["host_hold"],"IO stalls")
+            self.assertEqual(self.events[0]["io_full_pct"],6.939)
+            self.assertEqual(self.events[0]["strikes"],1)
+
+    def test_restart_grace_in_live_serve_requires_no_active_pressure(self):
+        rows=[self.s]+[self.sample(i) for i in range(1,6)]
+        with self.assertRaisesRegex(RuntimeError,"Pressure sustained: portal"):
+            self.simulate(rows,"serve",ms=[20,20,-1,-1,-1],results=[(True,{})])
+        self.assertEqual(self.leases[-3:],[None]*3)
+        rows[3]["io_full_us"]=200000
+        with self.assertRaisesRegex(RuntimeError,"Emergency stop: portal"):
+            self.simulate(rows,"serve",ms=[20,20,-1],results=[(True,{})])
+        self.assertEqual(self.leases[-1],None)
+
+    def test_portal_error_details_are_sanitized(self):
+        with patch.object(p.http.client,"HTTPConnection") as http:
+            c=http.return_value
+            response=c.getresponse.return_value
+            response.status=503
+            details={}
+            self.assertEqual(p.portal(details),-1)
+            self.assertEqual(details,{"portal_error":"HTTP 503"})
+            response.status=200
+            response.read.return_value=b""
+            self.assertEqual(p.portal(details),-1)
+            self.assertEqual(details["portal_error"],"empty body")
+            c.request.side_effect=TimeoutError("private")
+            self.assertEqual(p.portal(details),-1)
+            self.assertEqual(details,{"portal_error":"TimeoutError"})
+
+    def test_finish_rechecks_hub_and_handles_collected_unit(self):
+        err=subprocess.CalledProcessError(5,["systemctl","stop"])
+        with patch.object(p,"unit_state",side_effect=["loaded","not-found"]), \
+             patch.object(p,"run",side_effect=err),patch.object(p,"portal",return_value=-1), \
+             patch.object(p,"log") as log:
+            self.assertFalse(p.finish("pull"))
+            log.assert_called_once_with("stopped",portal_after_stop_ms=-1)
+        with patch.object(p,"unit_state",return_value="loaded"),patch.object(p,"run",side_effect=err):
+            with self.assertRaises(subprocess.CalledProcessError):p.finish("pull")
+
+    def test_disk_counters_distinguish_unit_from_host_and_handle_reset(self):
+        data="8 0 sda 1 2 100 4 5 6 30 8 2 70 11\n8 1 sda1 0 0 0 0 0 0 0 0 0 0 0\n8 16 sdb 1 2 8 4 5 6 40 8 0 12 11"
+        with patch.object(Path,"read_text",return_value=data):
+            now=p.device_counters(self.devices,{"8:0":{"rbytes":"2048","wbytes":"1024"}})
+        self.assertEqual(set(now),{"8:0","8:16"})
+        prev={"8:0":dict(read_sectors=50,written_sectors=29,pilot_rbytes=512,pilot_wbytes=4096,
+                         in_flight=1,busy_ms=30)}
+        delta=p.device_deltas(prev,now)
+        self.assertEqual(delta["8:0"],dict(read_sectors=50,written_sectors=1,pilot_rbytes=1536,
+                                          in_flight=2,busy_ms=40))
+        self.assertEqual(delta["8:16"],{"in_flight":0})
 
     def test_watchdog_removes_gate_under_pressure_and_aborts_after_three_samples(self):
         with self.assertRaisesRegex(RuntimeError,"Pressure sustained: RAM"):

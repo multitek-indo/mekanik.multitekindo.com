@@ -65,16 +65,21 @@ def api(path,payload=None,timeout=3):
         c.close()
 
 
-def portal():
+def portal(details=None):
     start=time.monotonic()
     c=http.client.HTTPConnection("127.0.0.1",8080,timeout=1)
     try:
         c.request("GET","/")
         r=c.getresponse()
-        if r.status!=200 or not r.read(1024*1024):
+        if r.status!=200:
+            if details is not None:details["portal_error"]="HTTP "+str(r.status)
+            return -1
+        if not r.read(1024*1024):
+            if details is not None:details["portal_error"]="empty body"
             return -1
         return round(1000*(time.monotonic()-start),2)
-    except (OSError,http.client.HTTPException):
+    except (OSError,http.client.HTTPException) as exc:
+        if details is not None:details["portal_error"]=type(exc).__name__
         return -1
     finally:
         c.close()
@@ -274,16 +279,49 @@ def verify(cg,devices,quota):
             require(stats.get(dev,{}).get(k)==str(n),"Missing io.max "+dev+" "+k)
 
 
-def usage(cg):
+def device_counters(devices,unit_io):
+    # Compare whole-disk counters with this unit's counters on the same
+    # major:minor. Missing or reset counters must never look like zero IO.
+    result={}
+    try:
+        for line in Path("/proc/diskstats").read_text().splitlines():
+            major,minor,_,*fields=line.split()
+            key=major+":"+minor
+            if key not in devices or len(fields)<10:continue
+            row=dict(read_sectors=int(fields[2]),written_sectors=int(fields[6]),
+                     in_flight=int(fields[8]),busy_ms=int(fields[9]))
+            if key in unit_io:
+                for name in ("rbytes","wbytes"):
+                    if name in unit_io[key]:
+                        row["pilot_"+name]=int(unit_io[key][name])
+            result[key]=row
+    except (OSError,ValueError):
+        return {}
+    return result
+
+
+def device_deltas(prev,now):
+    result={}
+    for key,row in now.items():
+        before=prev.get(key,{})
+        result[key]={name:value-before[name] for name,value in row.items()
+                     if name!="in_flight" and name in before and value>=before[name]}
+        result[key]["in_flight"]=row["in_flight"]
+    return result
+
+
+def usage(cg,devices):
     def counter(file,key):
         return int(dict(x.split() for x in (cg/file).read_text().splitlines())[key])
-    rows=[dict(pair.split("=") for pair in x.split()[1:]) for x in (cg/"io.stat").read_text().splitlines()]
+    rows={x.split()[0]:dict(pair.split("=") for pair in x.split()[1:])
+          for x in (cg/"io.stat").read_text().splitlines() if x.strip()}
     memory=dict(x.split() for x in (cg/"memory.stat").read_text().splitlines())
     return dict(ts=time.monotonic(),cpu=counter("cpu.stat","usage_usec"),
                 high=counter("memory.events","high"),oom=counter("memory.events","oom"),
                 dirty=int(memory["file_dirty"]),writeback=int(memory["file_writeback"]),
                 ram_MiB=int((cg/"memory.current").read_text())//MIB,
-                **{k:sum(int(r.get(k,0)) for r in rows) for k in ("rbytes","wbytes")})
+                devices=device_counters(devices,rows),
+                **{k:sum(int(r.get(k,0)) for r in rows.values()) for k in ("rbytes","wbytes")})
 
 
 def gate(digest=None):
@@ -319,7 +357,7 @@ def inference():
 
 
 def supervise(cg,devices,quota,op,minutes,base,monitor=None):
-    prev=usage(cg)
+    prev=usage(cg,devices)
     old=host()
     if prev["oom"] or old["avail_MiB"]<1536:raise RuntimeError("Emergency stop: OOM or RAM <1536 MiB")
     latencies=[]
@@ -335,16 +373,21 @@ def supervise(cg,devices,quota,op,minutes,base,monitor=None):
         if remaining>0:time.sleep(remaining)
         verify(cg,devices,quota)
         s=host()
-        now=usage(cg)
+        now=usage(cg,devices)
         dt=max(.001,now["ts"]-prev["ts"])
         cpu=round((now["cpu"]-prev["cpu"])/dt/10000,1)
         peak=max(peak,now["ram_MiB"])
         low=min(low,s["avail_MiB"])
         maxcpu=max(maxcpu,cpu)
-        ms=portal()
+        ms=portal(s)
         if ms>=0:latencies.append(ms)
         reason=pressure(s,old)
-        if ms<0 or ms>max(250,5*base):reason="portal"
+        # An active trial can restart the hub during deploy. Keep that grace
+        # only for serve, and only in the absence of active resource pressure.
+        abort=ms<0 and (mode!="serve" or reason not in ("",IO_RECOVERY))
+        if ms<0 or ms>max(250,5*base):
+            if reason:s["host_hold"]=reason
+            reason="portal"
         if now["oom"] or s["avail_MiB"]<1536:raise RuntimeError("Emergency stop: OOM or RAM <1536 MiB")
         strikes=strikes+1 if reason and reason!=IO_RECOVERY else 0
         if not reason:held_since=None
@@ -354,11 +397,19 @@ def supervise(cg,devices,quota,op,minutes,base,monitor=None):
             s.update(monitor.read())
             s.update(dirty_MiB=round(now["dirty"]/MIB,2),writeback_MiB=round(now["writeback"]/MIB,2))
         gate(None if reason else digest)
+        if abort:
+            # Start shutdown before writing to a potentially blocked log pipe.
+            # session() still waits for the unit to finish in its finally block.
+            run("systemctl","--no-block","stop",UNIT)
+        if reason:
+            s["interval_s"]=round(dt,3)
+            s["device_io"]=device_deltas(prev["devices"],now["devices"])
         log(mode,portal_ms=ms,hold=reason,strikes=strikes,hold_s=round(held_us/1e6,2),
             ai_cpu_pct=cpu,ai_MiB=now["ram_MiB"],high_events=now["high"],
             read_MiBs=round((now["rbytes"]-prev["rbytes"])/dt/MIB,2),
             write_MiBs=round((now["wbytes"]-prev["wbytes"])/dt/MIB,2),**s)
         old,prev=s,now
+        require(not abort,"Emergency stop: portal check failed")
         if monitor:
             require(now["dirty"]+now["writeback"]<PULL_PENDING,"Pending disk writes >=128 MiB")
             require(now["dirty"]+now["writeback"]<monitor.total+16*MIB,
@@ -456,9 +507,21 @@ def session(devices,quota,lifetime,binary,op,minutes,base,runtime):
     finally:
         try:gate()
         finally:
-            if unit_state()!="not-found":
-                run("systemctl","stop",UNIT)
-            log("stopped")
+            healthy=finish(op)
+    require(healthy,"Portal unavailable after pull")
+
+
+def finish(op):
+    if unit_state()!="not-found":
+        try:run("systemctl","stop",UNIT)
+        except subprocess.CalledProcessError:
+            # --collect may have removed the unit after the nonblocking stop.
+            if unit_state()!="not-found":raise
+    details={}
+    if op=="pull":
+        details["portal_after_stop_ms"]=portal(details)
+    log("stopped",**details)
+    return details.get("portal_after_stop_ms",0)>=0
 
 
 def main():

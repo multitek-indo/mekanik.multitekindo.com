@@ -24,6 +24,62 @@ Ikuti [START-HERE](START-HERE.md), [INSTALL-CURRENT](INSTALL-CURRENT.md) dan uni
 
 Mount memakai ejaan **multititekindo** sesuai repo. Skrip menolak perbedaan path. Jangan membuat mount pengganti atau mengubah nama folder agar pemeriksaan lolos. Hub dan admin tetap berjalan sebagai mekanik. Layanan sementara Ollama hanya melihat DATA/ollama sebagai /home/ollama dalam namespace layanannya melalui ProtectHome=tmpfs dan BindPaths. Lokasi tersebut tidak dibuat sebagai checkout di host. Pengawas mencocokkan perangkat dan inode sesudah layanan mulai. Jangan memberi akses akun ollama ke seluruh DATA atau MANUAL BOOK. Jangan menjalankan kode pada checkout writable sebagai root.
 
+## Jika pemeriksaan portal gagal
+
+**Tunda unduhan, probe dan aktivasi.** Jangan mematikan pembatas atau menghapus berkas model. Periksa respons hub dan jurnal sebelum memutuskan apakah aman mengulang uji. Bila portal saat ini masih gagal, prioritaskan pemulihan hub. Periksa status unit serta catatan sistem. Jangan me-restart layanan secara otomatis.
+
+Blok berikut hanya membaca status dan log. Bisa dijalankan sebelum memasang pembaruan apa pun. Gunakan Bash sebagai root. Secara default blok membaca log pdf-test terbaru. Untuk memilih berkas lain, isi variabel LOG_NAME dengan nama berkas tanpa path sebelum menjalankan blok. Baris waktu pertama berasal dari log. Jurnal systemd difilter dari lima menit sebelum hingga satu menit sesudah sampel terakhir, dalam UTC. Jurnal yang kosong belum membuktikan tidak ada beban lain.
+
+~~~bash
+(
+  set -u
+  cd /
+  systemctl show multitek-mechanic-{hub,admin}.service multitek-pdf-ollama.service \
+    --no-pager -p Id -p ActiveState -p SubState || true
+  HTTP=$(curl --noproxy '*' --max-time 3 -sS -o /dev/null \
+    -w '%{http_code} %{time_total} s' http://127.0.0.1:8080/) || HTTP=ERROR
+  echo "Hub HTTP $HTTP"
+  cat /proc/pressure/io
+  [[ $HTTP == '200 '* ]] || { echo 'HOLD hub'; exit 1; }
+  systemctl list-timers --all --no-pager 'multitek-mechanic-*'
+  T=$(runuser -u mekanik -- /usr/bin/python3 -I - "${LOG_NAME:-}" <<'PY'
+from datetime import datetime
+import json, os, pathlib, re, stat, sys
+base=pathlib.Path("/home/office.multititekindo.com/mechanic-hub-data/logs")
+logs=[f for f in base.glob("pdf-test-*.log") if re.fullmatch(r"pdf-test-[A-Za-z0-9]{8}\.log",f.name)
+      and (not sys.argv[1] or f.name==sys.argv[1]) and stat.S_ISREG(f.lstat().st_mode)]
+if not logs:sys.exit("Log uji tidak ditemukan")
+path=max(logs,key=lambda f:f.lstat().st_mtime_ns)
+with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as src:
+    st=os.fstat(src.fileno())
+    if not stat.S_ISREG(st.st_mode):sys.exit("Log tidak valid")
+    src.seek(max(0,st.st_size-65536))
+    lines=src.read(65536).splitlines()
+print("Log",path.name,file=sys.stderr)
+fields="portal_ms portal_after_stop_ms strikes io_full_pct iowait_pct read_MiBs write_MiBs dirty_MiB writeback_MiB relay_MiB avail_MiB"
+rows=[]
+for line in lines:
+    try:
+        row=json.loads(line)
+        if row.get("event") not in ("pull","stopped","downloaded","cold_sample","warm_sample","summary"):continue
+        time=datetime.strptime(row["time"],"%Y-%m-%dT%H:%M:%S%z")
+        rows.append((time,row))
+    except (ValueError,KeyError,TypeError,AttributeError):continue
+if not rows:sys.exit("Tidak ada sampel valid")
+for time,row in rows[-8:]:
+    values=[k+"="+str(row[k]) for k in fields.split() if type(row.get(k)) in (int,float)]
+    print(time.isoformat(),row["event"],*values,file=sys.stderr)
+print(int(rows[-1][0].timestamp()))
+PY
+  ) || exit 1
+  [[ $T =~ ^[0-9]{10}$ ]] || exit 1
+  journalctl --utc --no-pager -n 40 -o short-iso --since="@$((T-300))" --until="@$((T+60))" \
+    _PID=1 UNIT=multitek-mechanic-{scan,incremental,backup,hub,admin}.service UNIT=multitek-pdf-ollama.service
+)
+~~~
+
+Pada versi terdahulu, portal_ms=-1 bisa berarti timeout, galat koneksi, HTTP selain 200 atau isi kosong. Kegagalan probe loopback tidak mengukur lama gangguan pengunjung. Periksa timer aktual dan jurnal scan, incremental, backup, hub dan admin. Jangan menonaktifkan timer atas dasar kesamaan waktu saja. Jika perlu, bandingkan juga grafik disk dan latensi penyimpanan VPS pada waktu yang sama.
+
 ## Instalasi operator dari GitHub
 
 Gunakan hanya pada checkout yang sudah ada. Diperlukan Python 3.10+, Git, systemd, util-linux dan iproute2. Gunakan commit penuh TESTED dan checksum OPERATOR_SHA256 yang dipublikasikan bersama hasil QA di [PR #33](https://github.com/multitek-indo/mekanik.multitekindo.com/pull/33). Periksa sumber dan kedua nilai sebelum memasang. Build berjalan sebagai mekanik dari blob Git, meskipun checkout aktif masih di main. Berkas sementara dihapus setelah selesai. Tidak ada ZIP yang diunggah atau manifest yang diedit manual. CRC dan SHA diverifikasi secara terpisah saat QA.
@@ -38,8 +94,8 @@ read -r -p 'SHA-256 operator dari QA ' OPERATOR_SHA256
   ACTION=install
   APP=/home/mekanik/mekanik.multitekindo.com
   BIN=/usr/local/sbin/multitek-pdf
-  PREV=$BIN.prev-1428b69
-  OLD=3f1256225fdea6e642f9693e87315f548eedae6c3acca30dd6e4037d34dbc9e3
+  PREV=$BIN.prev-3d536cb
+  OLD=59d5133840c934674bad5ce8b7ca37963284083509a6d91f5b3130a9787c4c1a
   RUN=/run/multitek-pdf-pilot
   DROP=/etc/systemd/system/multitek-mechanic-hub.service.d/85-pdf-translation.conf
   hold() { echo "HOLD $*" >&2; exit 1; }
@@ -104,7 +160,7 @@ read -r -p 'SHA-256 operator dari QA ' OPERATOR_SHA256
 )
 ~~~
 
-Blok ini untuk instalasi atau pembaruan **sebelum aktivasi**, pada baseline main e3cf287 yang bersih. Di PR, kedua nilai di atas sudah diisi. Blok dapat diulang untuk versi yang sama. Pembaruan hanya menerima operator lama 1428b69 dengan checksum yang cocok. Versi sebelumnya tetap tersedia di /usr/local/sbin/multitek-pdf.prev-1428b69. Cadangan prev-806d792 dari tahap sebelumnya tetap ada jika sudah dibuat. Penggantian memakai rename pada filesystem yang sama. Jangan mengganti operator selama uji, atau menjalankan deployment lain bersamaan.
+Blok ini untuk instalasi atau pembaruan **sebelum aktivasi**, pada baseline main e3cf287 yang bersih. Di PR, kedua nilai di atas sudah diisi. Blok dapat diulang untuk versi yang sama. Pembaruan hanya menerima operator lama 3d536cb dengan checksum yang cocok. Versi sebelumnya tetap tersedia di /usr/local/sbin/multitek-pdf.prev-3d536cb. Cadangan prev-806d792 dan prev-1428b69 dari tahap sebelumnya tetap ada jika sudah dibuat. Penggantian memakai rename pada filesystem yang sama. Jangan mengganti operator selama uji, atau menjalankan deployment lain bersamaan.
 
 Untuk membatalkan **pembaruan operator** sebelum aktivasi, jalankan ulang blok yang sama dengan kedua nilai revisi **baru**, ubah hanya ACTION=install menjadi ACTION=restore. Ini memeriksa checksum versi baru dan salinan lama, lalu mengembalikan helper lama tanpa mengunduh ulang. Bila portal sudah diaktifkan, gunakan pemulihan portal di bagian akhir terlebih dahulu.
 
@@ -142,7 +198,9 @@ Gunakan perintah multitek-pdf dari revisi Git yang diuji. Layanan multitek-pdf-o
 
 Skrip menelusuri findmnt dan lsblk sampai disk induk lalu memeriksa cpu.max, memory.high, memory.max, memory.swap.max dan io.max. Pembatas per perangkat tidak membatasi semua I/O host. Page cache dan perangkat bertingkat dapat mengubah angka io.stat. Jika kuota memori tidak cukup, Ollama dapat dihentikan kernel. Jangan menaikkan batas tanpa meninjau pengukuran.
 
-Pengawas memeriksa setiap sekitar dua detik. Pekerjaan baru ditahan ketika RAM tersedia di bawah 2.048 MiB, load satu menit mencapai 70% jumlah CPU, CPU sibuk 85%, iowait 10%, swap keluar bertambah, atau tekanan PSI avg10 melewati batas CPU some 30%, memory full 1% atau io full 5%. Pemeriksaan HTTP lokal juga menahan pekerjaan ketika gagal atau lebih lambat dari nilai terbesar antara 250 ms dan lima kali sampel awal terlama. Tiga sampel tekanan aktif berturut-turut memicu penghentian layanan uji. OOM atau RAM tersedia di bawah 1.536 MiB memicu penghentian pada sampel tersebut. Izin dari pengawas kedaluwarsa dalam sembilan detik jika pengawas hilang. RuntimeMaxSec membatasi umur unit bila pengawas mati paksa. Kuota tetap berlaku sampai unit berhenti. Model dan cache tidak dihapus otomatis.
+Pengawas memeriksa setiap sekitar dua detik. Pekerjaan baru ditahan ketika RAM tersedia di bawah 2.048 MiB, load satu menit mencapai 70% jumlah CPU, CPU sibuk 85%, iowait 10%, swap keluar bertambah, atau tekanan PSI avg10 melewati batas CPU some 30%, memory full 1% atau io full 5%. Pemeriksaan HTTP lokal juga menahan pekerjaan ketika gagal atau lebih lambat dari nilai terbesar antara 250 ms dan lima kali sampel awal terlama. Pada pull, probe, startup dan canary, satu kegagalan pemeriksaan portal (portal_ms=-1) langsung meminta penghentian unit uji. Pengawas merekam portal_error tanpa isi respons. Pada serve yang sudah aktif, kegagalan portal saat restart hub mendapat toleransi tiga sampel bila tidak ada tekanan aktif lain. Izin pekerjaan baru tetap dicabut sejak sampel pertama. Respons lambat yang masih berhasil dan tekanan aktif lain tetap mengikuti aturan tiga sampel berturut-turut. OOM atau RAM tersedia di bawah 1.536 MiB memicu penghentian pada sampel tersebut. Izin dari pengawas kedaluwarsa dalam sembilan detik jika pengawas hilang. RuntimeMaxSec membatasi umur unit bila pengawas mati paksa. Kuota tetap berlaku sampai unit berhenti. Model dan cache tidak dihapus otomatis.
+
+Saat ada penahanan, interval_s dan device_io memberi konteks per nomor perangkat dari event host. read_sectors, written_sectors dan busy_ms adalah selisih penghitung [disk host](https://docs.kernel.org/admin-guide/iostats.html). in_flight adalah jumlah operasi berjalan saat sampel diambil. pilot_rbytes dan pilot_wbytes adalah selisih byte cgroup uji pada perangkat yang sama bila tersedia. Nilai yang tidak ada atau kembali ke bawah angka sebelumnya diabaikan. Jangan mengatribusikan seluruh I/O disk ke Ollama. Setelah penghentian unit pull, portal_after_stop_ms merupakan satu pemeriksaan ulang hub. Nilai negatif tetap memblokir kelanjutan otomatis. Konfirmasi kesehatan secara terpisah sebelum uji berikutnya.
 
 ### Pembatas unduhan model
 
@@ -168,11 +226,11 @@ Pengawas menggunakan [memory.stat cgroup v2](https://docs.kernel.org/admin-guide
 
 Saat mulai, PSI I/O full avg10 (psi_io) minimal 5% tetap menolak proses. Selama uji, pengawas menghitung juga io_full_pct dari selisih waktu macet kumulatif full total dibagi waktu monoton antarbacaan. Interval dengan io_full_pct minimal 5% langsung menahan izin dan menambah strikes meski avg10 masih rendah. Jika hanya avg10 yang tinggi, **IO recovery** tetap menahan pekerjaan baru tanpa menghitung ulang lonjakan lama. Unduhan yang sedang berlangsung bisa berlanjut dalam kuota. Pengawas menunggu kondisi sehat sebelum melanjutkan tahap berikutnya. Penahanan tanpa jeda selama 30 detik menghentikan unit meskipun jumlah strikes belum mencapai tiga. Batas CPU, RAM, swap, iowait dan HTTP tetap berlaku saat pemulihan.
 
-Bila mendapat HOLD, periksa hold, strikes, hold_s, psi_io, io_full_pct, iowait_pct, swap_out_delta, portal_ms dan avail_MiB. Nilai PSI tersebut berlaku untuk host. Nilai read_MiBs atau write_MiBs nol pada cgroup belum memastikan penyebab. Jangan menaikkan kuota atau menghapus DATA/ollama. Setelah kondisi pulih dan operator diperbarui, periksa check dan ulangi pull sekali. Adanya direktori model saja belum berarti unduhan berhasil. Pastikan ada event downloaded dan proses keluar sukses sebelum probe. Hentikan pada HOLD berikutnya dan tinjau log.
+Bila mendapat HOLD, periksa hold, strikes, hold_s, psi_io, io_full_pct, iowait_pct, swap_out_delta, portal_ms dan avail_MiB. Nilai PSI tersebut berlaku untuk host. Nilai read_MiBs atau write_MiBs nol pada cgroup belum memastikan penyebab. Jangan menaikkan kuota atau menghapus DATA/ollama. Jika portal gagal, jalankan pemeriksaan pada bagian awal dan tinjau penyebab sebelum menjadwalkan uji berikutnya. Adanya direktori model saja belum berarti unduhan berhasil. Pastikan ada event downloaded dan proses keluar sukses sebelum probe. Hentikan pada HOLD berikutnya dan tinjau log.
 
 ## Uji tanpa mengubah portal
 
-Sesudah paths lulus, siapkan binary Ollama resmi milik root dan akun sistem ollama. Periksa sebelum mengunduh. Jalankan perintah satu per satu. Hentikan bila ada HOLD. Pull menggunakan internet dan beberapa GB penyimpanan untuk memasang atau memperbarui model di volume data. Probe dan serve memakai inferensi lokal. Hindari menjalankan dua instance model bersamaan.
+Bila ada insiden portal yang belum selesai, jangan jalankan langkah ini. Sesudah paths lulus, siapkan binary Ollama resmi milik root dan akun sistem ollama. Periksa sebelum mengunduh. Jalankan perintah satu per satu. Hentikan bila ada HOLD. Pull menggunakan internet dan beberapa GB penyimpanan untuk memasang atau memperbarui model di volume data. Probe dan serve memakai inferensi lokal. Hindari menjalankan dua instance model bersamaan.
 
 ~~~bash
 multitek-pdf paths
