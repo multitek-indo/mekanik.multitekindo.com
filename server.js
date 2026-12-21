@@ -6,7 +6,8 @@ const {createPrerender,pauseReason}=require("./js/prerender");
 const crypto=require("node:crypto"),{createDiskCache}=require("./js/render_disk_cache");
 const {createAnalytics}=require("./js/analytics"),seo=require("./js/seo"),{catalogCache,revision}=require("./js/catalog_cache");
 const {createGuard}=require("./js/content_guard"),{workQueue}=require("./js/work_queue"),{createAccess}=require("./js/restricted_access");
-const files=new Set(["data/i18n.js","js/i18n.js","robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","js/outbound.js","assets/emblem.webp","manifest.webmanifest","jobs.html","js/jobs_ui.js","css/jobs.css"]);
+const {service:translationService,sourceTag}=require("./js/page_translation");
+const files=new Set(["js/pdf_reader.js","data/i18n.js","js/i18n.js","robots.txt","sitemap.xml","index.html","css/style.css","data/catalog.js","js/core.js","js/main.js","js/outbound.js","assets/emblem.webp","manifest.webmanifest","jobs.html","js/jobs_ui.js","css/jobs.css"]);
 const mime={".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".webp":"image/webp",".webmanifest":"application/manifest+json; charset=utf-8"};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
 const queryWork=workQueue({workers:6,maxPending:160,maxWait:25000});
@@ -72,11 +73,12 @@ function renderPage(req,res,id,page,cover=false,allowed=()=>true){
  const prior=renderPending.get(jobKey);
  if(prior){if(prior.length>=160){res.setHeader("Retry-After","3");return json(res,503,{error:"Viewer busy; retry"});}prior.push({req,res,allowed});return;}
  if(renderPending.size>=160){res.setHeader("Retry-After","3");return json(res,503,{error:"Viewer busy; retry"});}
+ let tag;
  const clients=[{req,res,allowed}];renderPending.set(jobKey,clients);
  function finish(status,out){
   renderPending.delete(jobKey);
   for(const c of clients){if(c.res.destroyed||c.res.writableEnded)continue;
-   if(status===200){if(!c.allowed())json(c.res,403,{error:"Restricted document"});else sendImage(c.req,c.res,out);}
+   if(status===200){if(!c.allowed())json(c.res,403,{error:"Restricted document"});else {if(tag&&!cover)c.res.setHeader("X-MTK-Source",tag);sendImage(c.req,c.res,out);}}
    else{if(status===503)c.res.setHeader("Retry-After","3");json(c.res,status,{error:status===404?"Page unavailable":"Viewer busy; retry"});}
   }
  }
@@ -85,6 +87,7 @@ function renderPage(req,res,id,page,cover=false,allowed=()=>true){
   if(err)return finish(err.code===1?404:503);
   if(!unchanged())return finish(503);
   if(!Number.isInteger(record.pages)||Number(page)<1||Number(page)>record.pages||Number(page)>5000||!(/^[a-f0-9]{64}$/.test(record.sha)))return finish(404);
+  tag=sourceTag(record.sha);
   const key=cacheKey(id,page,cover,record);
   const cached=rev&&getCached(key);if(cached)return finish(200,cached);
   function recheck(out,fromDisk=false){
@@ -120,6 +123,8 @@ function createServer({access=createAccess()}={}){
  function blocked(req,res,kind,doc){const d=guard.check(req,res,kind,doc);if(!d)return false;if(d.retry)res.setHeader("Retry-After",String(d.retry));json(res,d.status,{error:d.reason});return true;}
  function accessDenied(req,res,id){if(access.canRead(req,id))return false;const d=access.classification(id);json(res,d.exists?403:404,{error:d.exists?"member_required":"Document unavailable"});return true;}
  function protectedResult(req,res,start,result,callback){if(!start||access.indexRevision()!==start)return json(res,503,{error:"Index changed; retry"});const filtered=access.filter(req,result);callback(filtered);}
+ const translatePage=process.env.MTK_PDF_TRANSLATE==="1"?translationService({resolve:resolveRecord,access,json,blocked,accessDenied,
+  report:stats=>console.log("PDF-pilot",JSON.stringify(stats))}):null;
  const readCatalog=catalogCache(()=>process.env.MTK_INDEX_DB,cb=>query(["catalog"],cb));
  let lastCatalog=null,lastVisitor=Date.now(),lastReport=0,lastReason="";
  const cacheDir=process.env.MTK_RENDER_DISK_CACHE_DIR;
@@ -226,6 +231,11 @@ function createServer({access=createAccess()}={}){
  if(!q.trim()||!brand.trim()||q.length>100||brand.length>100||model.length>160||!/[\p{L}\p{N}]/u.test(q))return json(res,400,{error:"Enter brand and code/keyword"});
  if(blocked(req,res,"search"))return;
  const start=access.indexRevision();return query(["search","--q="+q,"--brand="+brand,"--model="+model],(err,data)=>{if(err)return json(res,503,{error:"Search unavailable"});return protectedResult(req,res,start,data,filtered=>{if(req.method==="GET")analytics.search("reference",q,filtered);json(res,200,filtered);});},"search_technical.py",10000,!access.member(req));}
+ if(file==="js/pdf_reader.js"&&!translatePage)return sendText(req,res,"/* PDF translation disabled */",mime[".js"]);
+ const translation=/^api\/document\/([a-f0-9]{64})\/page\/([1-9][0-9]{0,3})\/translation$/.exec(file);
+ if(translation&&translatePage)return void translatePage(req,res,url,translation[1],translation[2]).catch(()=>{
+  if(!res.destroyed&&!res.headersSent)json(res,503,{error:"Translation unavailable"});
+ });
  const markMatch=/^api\/document\/([a-f0-9]{64})\/highlight$/.exec(file);
  if(markMatch){
   const id=markMatch[1],q=url.searchParams.get("q")||"",page=url.searchParams.get("page")||"";

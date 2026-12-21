@@ -1991,5 +1991,141 @@ globalThis.MTK_TRANSLATIONS = {
     "th": "คุณสมบัติ สถานที่ทำงาน วิธีสมัคร กำหนดส่งใบสมัคร...",
     "fil": "Kwalipikasyon, lokasyon ng trabaho, paraan at deadline ng aplikasyon...",
     "vi": "Yêu cầu, nơi làm việc, cách ứng tuyển, hạn nộp..."
+  },
+  "Asli": {
+    "en": "Original",
+    "zh-Hans": "原文",
+    "ja": "原文",
+    "th": "ต้นฉบับ",
+    "fil": "Orihinal",
+    "vi": "Bản gốc"
+  },
+  "Berdampingan": {
+    "en": "Side by side",
+    "zh-Hans": "对照",
+    "ja": "対訳",
+    "th": "เทียบกัน",
+    "fil": "Magkatabi",
+    "vi": "Song song"
+  },
+  "Terjemahan": {
+    "en": "Translation",
+    "zh-Hans": "译文",
+    "ja": "翻訳",
+    "th": "คำแปล",
+    "fil": "Salin",
+    "vi": "Bản dịch"
+  },
+  "Tampilan PDF": {
+    "en": "PDF view",
+    "zh-Hans": "PDF 视图",
+    "ja": "PDF 表示",
+    "th": "มุมมอง PDF",
+    "fil": "Tanaw ng PDF",
+    "vi": "Chế độ xem PDF"
+  },
+  "Bahasa terjemahan": {
+    "en": "Translation language",
+    "zh-Hans": "翻译语言",
+    "ja": "翻訳先の言語",
+    "th": "ภาษาปลายทาง",
+    "fil": "Wika ng salin",
+    "vi": "Ngôn ngữ đích"
+  },
+  "Baca ulang dengan OCR": {
+    "en": "Retry with OCR",
+    "zh-Hans": "重新识别文字",
+    "ja": "OCRで再読取",
+    "th": "อ่านใหม่ด้วย OCR",
+    "fil": "Ulitin gamit ang OCR",
+    "vi": "Đọc lại bằng OCR"
+  },
+  "Halaman sebelumnya": {
+    "en": "Previous page",
+    "zh-Hans": "上一页",
+    "ja": "前のページ",
+    "th": "หน้าก่อนหน้า",
+    "fil": "Nakaraang pahina",
+    "vi": "Trang trước"
+  },
+  "Halaman berikutnya": {
+    "en": "Next page",
+    "zh-Hans": "下一页",
+    "ja": "次のページ",
+    "th": "หน้าถัดไป",
+    "fil": "Susunod na pahina",
+    "vi": "Trang sau"
+  },
+  "Menunggu halaman asli.": {
+    "en": "Waiting for the original page.",
+    "zh-Hans": "正在等待原始页面。",
+    "ja": "原文のページを待っています。",
+    "th": "กำลังรอหน้าต้นฉบับ",
+    "fil": "Hinihintay ang orihinal na pahina.",
+    "vi": "Đang chờ trang gốc."
+  },
+  "Tandai pada halaman asli": {
+    "en": "Highlight on original page",
+    "zh-Hans": "在原页标记",
+    "ja": "原文を強調表示",
+    "th": "ไฮไลต์บนต้นฉบับ",
+    "fil": "Markahan sa orihinal",
+    "vi": "Đánh dấu trên trang gốc"
+  },
+  "Periksa hasil OCR.": {
+    "en": "Check OCR results.",
+    "zh-Hans": "请核对文字识别结果。",
+    "ja": "OCR結果を確認してください。",
+    "th": "ตรวจผล OCR",
+    "fil": "Suriin ang resulta ng OCR.",
+    "vi": "Kiểm tra kết quả OCR."
+  },
+  "Terjemahan mesin. Cocokkan angka, kode dan instruksi dengan PDF asli.": {
+    "en": "Machine translation. Check numbers, codes and instructions against the original PDF.",
+    "zh-Hans": "机器翻译。请对照原始 PDF 核对数字、代码和说明。",
+    "ja": "機械翻訳です。数値、コード、手順は元のPDFと照合してください。",
+    "th": "คำแปลอัตโนมัติ โปรดตรวจสอบตัวเลข รหัส และคำแนะนำกับ PDF ต้นฉบับ",
+    "fil": "Awtomatikong salin. Ihambing ang mga numero, code at tagubilin sa orihinal na PDF.",
+    "vi": "Bản dịch máy. Đối chiếu số liệu, mã và hướng dẫn với PDF gốc."
+  },
+  "Teks tidak berubah. Lihat halaman asli.": {
+    "en": "Text unchanged. See the original page.",
+    "zh-Hans": "文字未变。请查看原页。",
+    "ja": "変更はありません。原文をご覧ください。",
+    "th": "ข้อความไม่เปลี่ยน ดูหน้าต้นฉบับ",
+    "fil": "Walang pagbabago. Tingnan ang orihinal.",
+    "vi": "Văn bản không đổi. Xem trang gốc."
+  },
+  "Batas terjemahan tercapai. Coba lagi nanti.": {
+    "en": "Translation limit reached. Try again later.",
+    "zh-Hans": "已达翻译上限。请稍后重试。",
+    "ja": "翻訳の上限です。後で再試行してください。",
+    "th": "ถึงขีดจำกัดการแปลแล้ว โปรดลองใหม่ภายหลัง",
+    "fil": "Naabot ang limitasyon. Subukan muli mamaya.",
+    "vi": "Đã đạt giới hạn dịch. Vui lòng thử lại sau."
+  },
+  "Dokumen berubah. Buka ulang manual.": {
+    "en": "Document changed. Reopen the manual.",
+    "zh-Hans": "文档已更改。请重新打开手册。",
+    "ja": "文書が変更されました。再度開いてください。",
+    "th": "เอกสารเปลี่ยนแปลง โปรดเปิดคู่มืออีกครั้ง",
+    "fil": "Nagbago ang dokumento. Buksan muli ang manwal.",
+    "vi": "Tài liệu đã thay đổi. Hãy mở lại."
+  },
+  "Teks atau kode tidak dapat diverifikasi. Lihat halaman asli.": {
+    "en": "Text or codes could not be verified. See the original page.",
+    "zh-Hans": "无法核实文字或代码。请查看原页。",
+    "ja": "文字またはコードを確認できません。原文をご覧ください。",
+    "th": "ตรวจสอบข้อความหรือรหัสไม่ได้ โปรดดูต้นฉบับ",
+    "fil": "Hindi matiyak ang teksto o code. Tingnan ang orihinal.",
+    "vi": "Không thể xác minh nội dung hoặc mã. Xem trang gốc."
+  },
+  "Terjemahan tidak tersedia. Halaman asli tetap bisa dibaca.": {
+    "en": "Translation unavailable. You can still read the original.",
+    "zh-Hans": "翻译不可用。仍可阅读原文。",
+    "ja": "翻訳は利用できません。原文は閲覧できます。",
+    "th": "แปลไม่ได้ ยังอ่านต้นฉบับได้",
+    "fil": "Walang salin. Mababasa pa rin ang orihinal.",
+    "vi": "Chưa thể dịch. Bạn vẫn có thể đọc bản gốc."
   }
 };
