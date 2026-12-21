@@ -18,7 +18,7 @@ function cache(dir){
   if(!dir||!path.isAbsolute(dir))throw Error();
   const st=await fsp.lstat(dir);
   if(!st.isDirectory()||st.uid!==process.getuid()||(st.mode&0o077))throw Error();
-  return path.join(dir,"slot-"+(parseInt(key.slice(0,3),16)%2048));
+  return path.join(dir,"pdf-v2-slot-"+(parseInt(key.slice(0,3),16)%2048));
  }
  return {
   async get(key){
@@ -43,7 +43,7 @@ function cache(dir){
     const st=await fsp.statfs(dir);
     if(st.bavail*st.bsize<2*1024**3)return;
     // Single hub, one writer. Reuse only this cache's private staging name.
-    tmp=path.join(dir,".writing");
+    tmp=path.join(dir,".pdf-v2-writing");
     await fsp.unlink(tmp).catch(()=>{});
     await fsp.writeFile(tmp,sha(key+raw)+raw,{flag:"wx",mode:0o600});
     check();

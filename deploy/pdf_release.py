@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Deploy reviewed reader-only changes. Execute a trusted copy from /root, never the app checkout."""
+"""Manage the PDF reader from one pinned, root-owned Git build."""
 import argparse
 import fcntl
 import hashlib
@@ -14,24 +14,17 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
+from pdf_paths import APP,MOUNT,HUB,ADMIN,BACKUPS,DROP,GATE,CACHE,ORIGINS,inspect_host
 
 BASE="e3cf2873e63331262ca8688becf2070ce816aa5e"
-APP=Path("/home/mekanik/mekanik.multitekindo.com")
-MOUNT=Path("/home/office.multititekindo.com")
-HUB="multitek-mechanic-hub.service"
-ADMIN="multitek-mechanic-admin.service"
-BACKUPS=Path("/var/lib/multitek-deployments")
-DROP=Path("/etc/systemd/system")/(HUB+".d")/"85-pdf-translation.conf"
-GATE=Path("/run/multitek-pdf-pilot/ready.json")
-FLAG=b"""[Service]
+OPERATOR=Path("/usr/local/sbin/multitek-pdf")
+FLAG=f"""[Service]
 Environment=MTK_PDF_TRANSLATE=1
-CacheDirectory=multitek-pdf-reader
-CacheDirectoryMode=0700
-Environment=MTK_PDF_CACHE=/var/cache/multitek-pdf-reader
-Environment=MTK_PDF_MODEL_DIGEST="""
+Environment=MTK_PDF_CACHE={CACHE}
+Environment=MTK_PDF_MODEL_DIGEST=""".encode()
 ENV={"PATH":"/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin","LANG":"C.UTF-8",
      "GIT_TERMINAL_PROMPT":"0","SYSTEMD_PAGER":"cat","HOME":"/root"}
-HERE=Path(__file__).resolve().parent
 SHA=re.compile("[0-9a-f]{40}")
 ALLOWED={"server.js","index.html","js/main.js","js/content_guard.js","js/pdf_reader.js",
          "js/page_translation.js","data/i18n.js","css/style.css","scripts/page_layout.py",
@@ -39,7 +32,9 @@ ALLOWED={"server.js","index.html","js/main.js","js/content_guard.js","js/pdf_rea
          "deploy/rollback-pdf.sh","docs/PDF-READER-V2.md","tests/test_page_layout.py",
          "tests/page_translation.test.js","tests/smoke_pdf_reader.py","tests/test_pdf_release.py",
          "tests/pdf_reader_ui.test.js","js/pdf_budget.js","deploy/pdf_pilot.py",
-         "tests/test_pdf_pilot.py","deploy/ollama-pilot.sh"}
+         "tests/test_pdf_pilot.py","deploy/ollama-pilot.sh","deploy/pdf_paths.py",
+         "deploy/build_pdf_operator.py","tests/test_pdf_paths.py","docs/START-HERE.md",
+         "docs/INSTALL-CURRENT.md"}
 
 
 def require(ok,msg):
@@ -67,7 +62,7 @@ def user(*args,timeout=120):
 
 
 def git(*args):
-    return user("git","-C",APP,*args)
+    return user("git","--no-replace-objects","-C",APP,*args)
 
 
 def rev(name="HEAD"):
@@ -78,6 +73,27 @@ def rev(name="HEAD"):
 
 def ctl(*args):
     return run("systemctl","--no-pager",*args)
+
+
+def manifest():
+    with zipfile.ZipFile(sys.argv[0]) as z:
+        return json.loads(z.read("reader-release.json"))
+
+
+def layout(enabled=False):
+    def show(unit,field):
+        return ctl("show",unit,"-p",field,"--value").decode().strip()
+    origin=git("remote","get-url","origin").decode().strip().removesuffix(".git")
+    require(origin in ORIGINS,"Origin mismatch")
+    data=inspect_host(show,enabled=enabled)
+    revision=manifest()
+    installed=rev()
+    current_tree=git("rev-parse",installed+"^{tree}").decode().strip()
+    require(installed==BASE or current_tree==revision["tree"],
+            "Installed SHA differs from baseline and tested tree: "+installed)
+    require(not git("status","--porcelain","--untracked-files=no"),"Tracked changes exist")
+    data.update(installed=installed,base=BASE,tested=revision["pilot"],tree=revision["tree"])
+    print(json.dumps(data),flush=True)
 
 
 def active_digest():
@@ -150,6 +166,8 @@ def health(commit,enabled):
 def verify_scope(old,target,manifest):
     require(manifest["base"]==old==BASE and old!=target,"Wrong release baseline")
     git("merge-base","--is-ancestor",old,target)
+    require(git("rev-parse",target+"^{tree}").decode().strip()==manifest["tree"],
+            "Target tree differs from the tested Git revision")
     files=git("diff","--name-only","--no-renames","-z",old,target).decode().split("\0")
     files=set(filter(None,files))
     require(files==set(manifest["sha256"]) and files<=ALLOWED,"Diff outside verified reader patch")
@@ -188,12 +206,8 @@ def prepare(trial=False):
     host()
     clean(BASE)
     require(not os.path.lexists(DROP),"PDF drop-in already exists")
-    origin=git("remote","get-url","origin").decode().strip().removesuffix(".git")
-    require(origin in ("https://github.com/multitek-indo/mekanik.multitekindo.com",
-                       "git@github.com:multitek-indo/mekanik.multitekindo.com"),"Origin mismatch")
-    manifest=HERE/"reader-release.json"
-    trusted(manifest)
-    release=json.loads(manifest.read_text())
+    layout()
+    release=manifest()
     if trial:
         git("fetch","--no-tags","origin","refs/pull/33/head")
         target=rev("FETCH_HEAD")
@@ -287,6 +301,7 @@ def deploy(apply,expected,trial=False):
         ctl("daemon-reload")
         ctl("restart",HUB)
         health(target,True)
+        layout(enabled=True)
         # The watchdog can briefly pause while the hub is restarting.
         for _ in range(6):
             if GATE.exists():break
@@ -303,18 +318,27 @@ def deploy(apply,expected,trial=False):
 
 def main():
     os.umask(0o077)
-    parser=argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:]==["--version"]:
+        revision=manifest()
+        print(revision["pilot"],revision["tree"])
+        return
+    if sys.argv[1:] and sys.argv[1] not in ("-h","--help"):
+        require(os.geteuid()==0,"Use root for the verified operator")
+        require(Path(sys.argv[0]).absolute()==OPERATOR,"Use the installed /usr/local/sbin/multitek-pdf")
+        for parent in OPERATOR.parents:trusted(parent,True)
+        trusted(OPERATOR)
+        if sys.argv[1] in ("paths","check","pull","probe","serve"):
+            layout()
+            if sys.argv[1]=="paths":return
+            import pdf_pilot
+            return pdf_pilot.main()
+    parser=argparse.ArgumentParser(description=__doc__,epilog="Also: paths, check, pull, probe, serve --minutes 30, --version")
     parser.add_argument("operation",choices=("deploy","rollback"))
     parser.add_argument("--trial",action="store_true",help="Use pinned PR #33 on detached HEAD in the live portal")
     parser.add_argument("--target")
     parser.add_argument("--backup",type=Path)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
-    require(os.geteuid()==0,"Run the reviewed /root copy as root")
-    require(HERE.is_relative_to("/root"),"Extract to a private directory under /root")
-    for parent in [HERE,*HERE.parents]:
-        trusted(parent,True)
-    trusted(Path(__file__).resolve())
     def interrupt(*_):
         raise KeyboardInterrupt("Termination requested")
     signal.signal(signal.SIGTERM,interrupt)
@@ -336,9 +360,11 @@ def main():
 if __name__=="__main__":
     try:
         main()
-    except (RuntimeError,OSError,ValueError,KeyError,subprocess.SubprocessError,KeyboardInterrupt,http.client.HTTPException) as e:
+    except (Exception,KeyboardInterrupt) as e:
         if isinstance(e,subprocess.CalledProcessError):
-            print("Command failed:",e.cmd[0],(e.stderr or b"")[-1500:].decode(errors="replace"),file=sys.stderr)
+            message=(e.stderr or b"")[-1500:]
+            if isinstance(message,bytes):message=message.decode(errors="replace")
+            print("Command failed:",e.cmd[0],message,file=sys.stderr)
         else:
             print("HOLD:",str(e),file=sys.stderr)
         sys.exit(1)

@@ -9,6 +9,7 @@
 | Migrasi / disaster recovery (perlu QA target) | [MIGRATION-CURRENT.md](MIGRATION-CURRENT.md) |
 | Operasional / maintenance / troubleshooting | [OPERATIONS-CURRENT.md](OPERATIONS-CURRENT.md) |
 | Reader | [READER-V66.md](READER-V66.md), [READER-V66B.md](READER-V66B.md) |
+| Uji reader PDF multibahasa di satu VPS | [PDF-READER-V2.md](PDF-READER-V2.md) · opsional, mati secara default |
 | Detail Auto Index | [AUTO-INDEX.md](AUTO-INDEX.md) |
 | Detail downloader & recovery | [BULK-DOWNLOAD.md](BULK-DOWNLOAD.md) (historical feature notes) |
 
@@ -27,6 +28,10 @@ Browser HTTPS -> Cloudflare Tunnel -> Node loopback 8080 -> SQLite FTS5 + PNG re
 | Mount | /home/office.multititekindo.com |
 | MANUAL BOOK | MOUNT/port3/MANUAL BOOK |
 | DATA | MOUNT/mechanic-hub-data |
+| Cache terjemahan publik | DATA/cache/pdf-v2-slot-* |
+| Model khusus reader | DATA/ollama/models, hanya dibuat oleh perintah pull |
+| Operator reader dari Git | /usr/local/sbin/multitek-pdf |
+| Rollback lokal reader | /var/lib/multitek-deployments/pdf-* |
 | Live DB | DATA/database/manuals.sqlite |
 | Manifest baseline | DATA/inventory/full-approved.json |
 | Full stage / checkpoint | DATA/database/full-ocr-stage.sqlite / full-ocr-stage.sqlite.work.sqlite |

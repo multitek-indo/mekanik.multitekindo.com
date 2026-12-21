@@ -65,7 +65,7 @@ class PilotTests(unittest.TestCase):
         import types
         owner=types.SimpleNamespace(pw_uid=0,pw_gid=0)
         with patch.object(p,"preflight",return_value=(self.devices,self.s,owner,"/bin/false")), \
-             patch.object(p,"HOME",self.cg),patch.object(p,"MOUNT",self.cg), \
+             patch.object(p,"model_home",return_value=True),patch.object(p,"MOUNT",self.cg), \
              patch.object(p,"portal",return_value=4),patch.object(p.time,"sleep"), \
              patch.object(p,"gate") as gate,patch.object(p,"launch"),patch.object(p,"log"), \
              patch.object(p,"run",side_effect=["/system.slice/"+p.UNIT,"loaded",""]) as run, \

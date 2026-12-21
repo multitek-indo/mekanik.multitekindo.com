@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Foreground, time-limited Ollama pilot. Run an operator-owned copy with python3 -I."""
+"""Foreground, time-limited Ollama pilot. Use the verified multitek-pdf operator."""
 import argparse
 import fcntl
 import http.client
@@ -18,13 +18,11 @@ import subprocess
 import sys
 import threading
 import time
+from pdf_paths import MOUNT, HOME, PRIVATE, GATE, model_home
 
 UNIT="multitek-pdf-ollama.service"
 MODEL="qwen3:4b"
 PORT=11435
-MOUNT=Path("/home/office.multititekindo.com")
-HOME=MOUNT/"multitek-pdf-ollama"
-GATE=Path("/run/multitek-pdf-pilot/ready.json")
 CG=Path("/sys/fs/cgroup")
 MIB=1024**2
 HIGH=3328*MIB
@@ -159,7 +157,7 @@ def preflight(pull):
         require(f.stat().st_uid==0 and not f.stat().st_mode&0o022,"Check ownership of "+str(f))
     user=pwd.getpwnam("ollama")
     require(user.pw_uid>0,"Use an unprivileged ollama account")
-    require(run("runuser","-u","ollama","--","test","-x",MOUNT)=="","ollama cannot reach data mount")
+    model_home(user)
     return devices,info,user,str(exe)
 
 
@@ -169,8 +167,8 @@ def properties(devices,quota,lifetime,pull):
            "CPUQuota="+str(quota)+"%","MemoryHigh="+str(HIGH),"MemoryMax="+str(MAX),"MemorySwapMax=0",
            "OOMPolicy=kill","OOMScoreAdjust=600","TasksMax=128","RuntimeMaxSec="+str(lifetime),
            "Restart=no","KillMode=control-group","TimeoutStopSec=8","PrivateTmp=yes","PrivateDevices=yes",
-           "NoNewPrivileges=yes","ProtectSystem=strict","ProtectHome=read-only","ReadWritePaths="+str(HOME),
-           "WorkingDirectory="+str(HOME),"ProtectControlGroups=yes","ProtectKernelTunables=yes"]
+           "NoNewPrivileges=yes","ProtectSystem=strict","ProtectHome=tmpfs",f"BindPaths={HOME}:{PRIVATE}:norbind",
+           "WorkingDirectory="+str(PRIVATE),"ProtectControlGroups=yes","ProtectKernelTunables=yes"]
     if not pull:
         flags.extend(["IPAddressDeny=any","IPAddressAllow=localhost"])
     for dev in devices.values():
@@ -180,7 +178,7 @@ def properties(devices,quota,lifetime,pull):
 
 
 def launch(devices,quota,lifetime,binary,pull):
-    env=dict(HOME=str(HOME),OLLAMA_MODELS=str(HOME/"models"),OLLAMA_HOST=f"127.0.0.1:{PORT}",
+    env=dict(HOME=str(PRIVATE),OLLAMA_MODELS=str(PRIVATE/"models"),OLLAMA_HOST=f"127.0.0.1:{PORT}",
              OLLAMA_NO_CLOUD="1",OLLAMA_NUM_PARALLEL="1",OLLAMA_MAX_LOADED_MODELS="1",
              OLLAMA_MAX_QUEUE="1",OLLAMA_KEEP_ALIVE="60s",OLLAMA_CONTEXT_LENGTH="4096",
              OMP_NUM_THREADS="2",GOMAXPROCS="2",CUDA_VISIBLE_DEVICES="-1")
@@ -322,12 +320,8 @@ def pilot(op,minutes):
         time.sleep(.3)
     log("baseline",portal_ms=baseline,quota_pct=quota)
     if op=="check":return
-    if not os.path.lexists(HOME):
-        HOME.mkdir(mode=0o700)
-        os.chown(HOME,user.pw_uid,user.pw_gid,follow_symlinks=False)
-    st=HOME.lstat()
-    require(stat.S_ISDIR(st.st_mode) and st.st_uid==user.pw_uid and not st.st_mode&0o077
-            and st.st_dev==MOUNT.stat().st_dev,"Check private model home "+str(HOME))
+    if not model_home(user,create=op=="pull"):
+        raise RuntimeError("Model store absent. Use multitek-pdf pull first.")
     lifetime={"serve":minutes*60+210,"probe":360,"pull":1860}[op]
     gate()
     launch(devices,quota,lifetime,binary,op=="pull")
@@ -344,6 +338,12 @@ def pilot(op,minutes):
             except OSError:time.sleep(.2)
         else:raise RuntimeError("Ollama failed to start")
         listener(cg)
+        pid=int(run("systemctl","show",UNIT,"-p","MainPID","--value"))
+        require(pid>1 and str(pid) in (cg/"cgroup.procs").read_text().split(),"Pilot process missing")
+        private_root=Path("/proc",str(pid),"root")
+        bound=private_root/PRIVATE.relative_to("/")
+        require(os.path.samefile(bound,HOME),"Private model mount mismatch")
+        require(not (private_root/MOUNT.relative_to("/")).exists(),"Unexpected host home visibility")
         supervise(cg,devices,quota,op,minutes,max(baseline))
     finally:
         try:gate()
@@ -361,6 +361,9 @@ def main():
     args=parser.parse_args()
     require(5<=args.minutes<=120,"Choose 5 to 120 minutes")
     require(os.geteuid()==0,"Use root on the VPS")
+    if args.operation=="check":
+        pilot("check",args.minutes)
+        return
     folder=GATE.parent
     folder.mkdir(exist_ok=True)
     st=folder.lstat()
@@ -373,15 +376,3 @@ def main():
     with (folder/"pilot.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         pilot(args.operation,args.minutes)
-
-
-if __name__=="__main__":
-    try:main()
-    except KeyboardInterrupt:
-        sys.exit(130)
-    except subprocess.CalledProcessError as e:
-        print("HOLD",e.cmd[0],(e.stderr or "")[-700:],file=sys.stderr)
-        sys.exit(1)
-    except Exception as e:
-        print("HOLD",str(e),file=sys.stderr)
-        sys.exit(1)

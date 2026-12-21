@@ -2,6 +2,69 @@
 
 Basis main [e3cf287](https://github.com/multitek-indo/mekanik.multitekindo.com/commit/e3cf2873e63331262ca8688becf2070ce816aa5e). Fitur mati secara default. Tidak ada migrasi database, perubahan unduhan massal atau penggantian PDF master. Jalankan uji saat sepi dan sediakan sesi SSH kedua.
 
+## Struktur yang diikuti
+
+Ikuti [START-HERE](START-HERE.md), [INSTALL-CURRENT](INSTALL-CURRENT.md) dan unit admin di deploy/. Pengaturan host privat tetap berada di server. Kredensial dan PDF tidak masuk Git.
+
+| Komponen | Lokasi |
+|---|---|
+| Satu checkout untuk hub dan admin | /home/mekanik/mekanik.multitekindo.com |
+| MOUNT | /home/office.multititekindo.com |
+| DATA | MOUNT/mechanic-hub-data |
+| PDF dan indeks | MOUNT/port3/MANUAL BOOK dan DATA/database/manuals.sqlite |
+| Cache terjemahan | DATA/cache/pdf-v2-slot-* milik mekanik. Cache PNG tidak berubah |
+| Model | DATA/ollama/models milik ollama. Hanya pull yang menyiapkan direktori privat DATA/ollama |
+| Laporan opsional | DATA/logs, ditulis sebagai mekanik |
+| Kode dan tes | deploy/, js/, scripts/ dan tests/ pada commit GitHub yang diperiksa |
+| Perintah sistem | /usr/local/sbin/multitek-pdf, satu file root sesuai pola helper di repo |
+| Pengaturan layanan | /etc/multitek-mechanic-hub.env dan /etc/multitek-mechanic-admin.env tidak diedit |
+| Aktivasi | /etc/systemd/system/multitek-mechanic-hub.service.d/85-pdf-translation.conf |
+| Status sementara | /run/multitek-pdf-pilot/ready.json, hilang saat reboot |
+| Backup kode lokal | /var/lib/multitek-deployments/pdf-* sesuai [Deployment Manager](DEPLOYMENT-MANAGER.md) |
+
+Mount memakai ejaan **multititekindo** sesuai repo. Skrip menolak perbedaan path. Jangan membuat mount pengganti atau mengubah nama folder agar pemeriksaan lolos. Hub dan admin tetap berjalan sebagai mekanik. Layanan sementara Ollama hanya melihat DATA/ollama sebagai /home/ollama dalam namespace layanannya melalui ProtectHome=tmpfs dan BindPaths. Lokasi tersebut tidak dibuat sebagai checkout di host. Pengawas mencocokkan perangkat dan inode sesudah layanan mulai. Jangan memberi akses akun ollama ke seluruh DATA atau MANUAL BOOK. Jangan menjalankan kode pada checkout writable sebagai root.
+
+## Instalasi operator dari GitHub
+
+Gunakan hanya pada checkout yang sudah ada. Diperlukan Python 3.10+, Git, systemd, util-linux dan iproute2. Gunakan commit penuh TESTED dan checksum OPERATOR_SHA256 yang dipublikasikan bersama hasil QA di [PR #33](https://github.com/multitek-indo/mekanik.multitekindo.com/pull/33). Periksa sumber dan kedua nilai sebelum memasang. Build berjalan sebagai mekanik dari blob Git, meskipun checkout aktif masih di main. Berkas sementara dihapus setelah selesai. Tidak ada ZIP yang diunggah atau manifest yang diedit manual. CRC dan SHA diverifikasi secara terpisah saat QA.
+
+~~~bash
+read -r -p 'Commit penuh PR teruji ' TESTED
+read -r -p 'SHA-256 operator dari QA ' OPERATOR_SHA256
+(
+  set -euo pipefail
+  umask 077
+  cd /
+  APP=/home/mekanik/mekanik.multitekindo.com
+  BIN=/usr/local/sbin/multitek-pdf
+  [[ $TESTED =~ ^[a-f0-9]{40}$ && $OPERATOR_SHA256 =~ ^[a-f0-9]{64}$ ]]
+  G=(runuser -u mekanik -- git --no-replace-objects -C "$APP")
+  ORIGIN=$("${G[@]}" remote get-url origin)
+  case "${ORIGIN%.git}" in
+    https://github.com/multitek-indo/mekanik.multitekindo.com|git@github.com:multitek-indo/mekanik.multitekindo.com) ;;
+    *) echo 'HOLD origin' >&2; exit 1 ;;
+  esac
+  "${G[@]}" fetch --no-tags origin refs/pull/33/head
+  test "$("${G[@]}" rev-parse FETCH_HEAD)" = "$TESTED"
+  TMP=$(mktemp /run/mtk-pdf.XXXXXXXX)
+  trap 'rm -f -- "$TMP"' EXIT
+  "${G[@]}" cat-file blob "$TESTED:deploy/build_pdf_operator.py" |
+    runuser -u mekanik -- /usr/bin/python3 -I - "$APP" "$TESTED" > "$TMP"
+  printf '%s  %s\n' "$OPERATOR_SHA256" "$TMP" | sha256sum -c -
+  if [[ -e $BIN || -L $BIN ]]; then
+    [[ ! -L $BIN && -f $BIN ]] && cmp -s "$TMP" "$BIN" || { echo "HOLD $BIN exists"; exit 1; }
+  else
+    install -o root -g root -m 0750 "$TMP" "$BIN"
+  fi
+  "$BIN" --version
+  "$BIN" paths
+)
+~~~
+
+Perintah tersebut bisa diulang untuk versi yang sama. Bila operator lama berbeda, simpan sampai rollback deployment terdahulu selesai. Jangan menimpa helper lain. Sesudah merge, operator harus tetap berasal dari commit teruji. Jika referensi PR telah dihapus, ambil commit teruji yang tersimpan dan verifikasi SHA lengkap serta checksum yang sama sebelum instalasi. Operator hanya menerima deployment main dengan tree yang identik.
+
+Perintah paths memeriksa origin Git, SHA checkout, mount, izin cache, indeks, direktori log, User, WorkingDirectory dan lokasi yang benar-benar dipakai kedua proses melalui MainPID. Perintah ini tidak mengaktifkan AI atau mengubah data. Hanya variabel path yang dicocokkan. Tidak perlu menempelkan file env, kata sandi atau token. Bila model lama ditemukan langsung di MOUNT/multitek-pdf-ollama, skrip menahan pembuatan penyimpanan kedua. Periksa kepemilikan, cadangkan dan tinjau migrasi terpisah. Tidak ada penghapusan atau pemindahan otomatis.
+
 ## Pengalaman pembaca
 
 Bahasa dashboard dipakai untuk halaman PDF yang sedang dilihat. Pilihan di reader mengubah preferensi dashboard yang sama. Setelah muat ulang, aplikasi meminta izin lagi dan membuka dokumen di halaman terakhir. Posisi disimpan sementara di history.state selama 60 detik. Teks PDF tidak disimpan dalam localStorage.
@@ -16,11 +79,11 @@ Hanya satu proses hub dalam profil ini. Ada satu pekerjaan aktif dan maksimal du
 
 GET /api/document/{id}/page/{page}/translation menerima target dan mode auto atau ocr. Tag sumber harus sesuai PNG. Sesi, grant, ACL dan revisi diverifikasi. Header X-MTK-Action memilih cache, generate atau poll. Permintaan pasif tidak memulai inferensi. Jika belum selesai setelah tiga detik, server memberi HTTP 202. Browser memeriksa hasil tiap sepuluh detik maksimal 20 kali. HTTP 503 berarti belum bisa diproses. Kuota 20 permintaan per menit dan 500 per hari per sesi, 180 per menit dan 3.000 per hari per jaringan, termasuk polling. Permintaan untuk halaman, bahasa dan mode publik yang sama berbagi satu pekerjaan. Pekerjaan hilang saat hub restart.
 
-Cache publik anonim memakai RAM sampai 128 entri dengan estimasi 8 MiB selama 15 menit, ditambah 2.048 slot privat di /var/cache/multitek-pdf-reader, maksimum 64 KiB per slot dan kedaluwarsa logis tujuh hari. Data lama dapat tetap di disk sampai ditimpa. Tidak menyimpan hasil anggota atau dokumen terkunci ke disk. Hasil privat yang menunggu diambil hanya di RAM hingga 30 detik, terikat sesi. Kunci mencakup versi pipeline, model dan digest, ID, SHA PDF, halaman, bahasa dan mode. Naikkan versi pipeline bila mengubah ekstraktor, glosarium, prompt atau paket OCR. Perubahan indeks lain tidak menghanguskan semua hasil. Setiap pembacaan memeriksa sumber dan hak akses lagi.
+Cache publik anonim memakai RAM sampai 128 entri dengan estimasi 8 MiB selama 15 menit, ditambah 2.048 slot privat di DATA/cache dengan prefiks pdf-v2-slot-, maksimum 64 KiB per slot dan kedaluwarsa logis tujuh hari. Data lama dapat tetap di disk sampai ditimpa. Tidak menyimpan hasil anggota atau dokumen terkunci ke disk. Hasil privat yang menunggu diambil hanya di RAM hingga 30 detik, terikat sesi. Kunci mencakup versi pipeline, model dan digest, ID, SHA PDF, halaman, bahasa dan mode. Naikkan versi pipeline bila mengubah ekstraktor, glosarium, prompt atau paket OCR. Perubahan indeks lain tidak menghanguskan semua hasil. Setiap pembacaan memeriksa sumber dan hak akses lagi.
 
 ## Profil sementara Ollama
 
-Gunakan deploy/pdf_pilot.py. Layanan multitek-pdf-ollama.service berjalan pada 127.0.0.1:11435. Skrip tidak menyunting atau me-restart ollama.service di 11434. Skrip lama deploy/ollama-pilot.sh dipertahankan untuk pengguna konfigurasi sebelumnya. Hindari menjalankan dua pilot bersamaan. Model disimpan terpisah di /home/office.multititekindo.com/multitek-pdf-ollama. Jangan membuka port ke luar atau memasang reverse proxy. Layanan hanya untuk host tepercaya. Tidak ada otentikasi antarproses lokal di port ini.
+Gunakan perintah multitek-pdf dari revisi Git yang diuji. Layanan multitek-pdf-ollama.service berjalan pada 127.0.0.1:11435. Skrip tidak menyunting atau me-restart ollama.service di 11434. Skrip lama deploy/ollama-pilot.sh dipertahankan untuk pengguna konfigurasi sebelumnya. Hindari menjalankan dua pilot bersamaan. Model tersimpan di DATA/ollama/models. Jangan membuka port ke luar atau memasang reverse proxy. Layanan hanya untuk host tepercaya. Tidak ada otentikasi antarproses lokal di port ini.
 
 | Parameter | Nilai awal |
 |---|---|
@@ -36,13 +99,21 @@ Pengawas memeriksa setiap sekitar dua detik. Pekerjaan baru ditahan ketika RAM t
 
 ## Uji tanpa mengubah portal
 
-Siapkan binary Ollama resmi milik root, akun sistem ollama dengan akses melintasi mount, util-linux, iproute2 dan systemd. Jangan melonggarkan izin folder dokumen untuk model. Gunakan paket operator terverifikasi di bawah /root. Jalankan satu per satu dan lanjut hanya bila perintah sebelumnya berhasil. Pull mengunduh model dari registry ke penyimpanan khusus. Ulangi hanya saat perlu memasang atau memperbarui model.
+Sesudah paths lulus, siapkan binary Ollama resmi milik root dan akun sistem ollama. Periksa sebelum mengunduh. Jalankan perintah satu per satu. Hentikan bila ada HOLD. Pull menggunakan internet dan beberapa GB penyimpanan untuk memasang atau memperbarui model di volume data. Probe dan serve memakai inferensi lokal. Hindari menjalankan dua instance model bersamaan.
+
+~~~bash
+multitek-pdf paths
+multitek-pdf check
+multitek-pdf pull
+multitek-pdf probe
+~~~
+
+Untuk menyimpan log, gunakan perintah berikut sebagai pengganti probe di atas. Gunakan cara sama untuk serve. Perintah tee berjalan sebagai mekanik.
 
 ~~~bash
 set -o pipefail
-python3 -I pdf_pilot.py check
-python3 -I pdf_pilot.py pull
-python3 -I pdf_pilot.py probe | tee probe.jsonl
+LOGS=/home/office.multititekindo.com/mechanic-hub-data/logs
+multitek-pdf probe | runuser -u mekanik -- tee "$LOGS/pdf-probe-$(date +%Y%m%d-%H%M%S).jsonl"
 ~~~
 
 Probe mengukur portal lokal, satu permintaan sintetis Mandarin saat model baru dimuat dan satu saat sudah aktif, kemudian menghentikan unit. Cache filesystem mungkin masih hangat. Periksa hasil cold, warm, summary, min_available_MiB, peak_sample_MiB, ai_cpu_pct, read_MiBs, write_MiBs dan p95_ms. Sampel p95 hanya mengukur GET / lokal tanpa Cloudflare. Lakukan pengukuran tambahan pada jam sibuk sebelum memutuskan kapasitas. Jangan membebani portal publik dengan uji serentak.
@@ -59,13 +130,26 @@ python3 tests/smoke_pdf_reader.py --chinese-scan --burst
 python3 tests/smoke_pdf_reader.py --chinese-scan --browser
 ~~~
 
-Di VPS, setelah probe diterima, jalankan perintah berikut dari paket operator dan tunggu READY. Biarkan terminal terbuka. Waktu bisa diatur antara 5 dan 120 menit.
+Di VPS, setelah probe diterima, jalankan perintah berikut dari sesi root dan tunggu READY. Biarkan terminal terbuka. Waktu bisa diatur antara 5 dan 120 menit.
 
 ~~~bash
-python3 -I pdf_pilot.py serve --minutes 30 | tee pilot.jsonl
+multitek-pdf serve --minutes 30
 ~~~
 
-Di terminal kedua gunakan bash deploy-pdf.sh --trial untuk memeriksa head PR #33 yang dipatok manifest. Verifikasi PLAN PASS. Jalankan dengan tambahan --target SHA_LENGKAP --apply hanya untuk aktivasi nyata. Ini mengganti checkout aktif menjadi detached HEAD dan me-restart hub, sehingga sesi pembaca terputus. Branch main tidak berpindah. Setelah merge, deployment dari main menggunakan prosedur yang sama tanpa --trial, hanya dari basis bersih setelah rollback uji. Manifest eksternal harus cocok dengan seluruh diff yang diverifikasi. Skrip menyimpan arsip kode, menjalankan QA sebagai mekanik, memeriksa model dan health hub/admin. Jangan menjalankan deployment lain selama uji.
+Di terminal kedua, periksa HEAD main yang bersih pada basis yang diminta, backup independen dan periode maintenance. Siapkan Node 22+ dengan node:sqlite, npm, Pillow, Poppler serta Tesseract eng, chi_sim dan osd. Jalankan rencana terlebih dulu.
+
+~~~bash
+multitek-pdf deploy --trial
+~~~
+
+Skrip memeriksa SHA PR, tree dan SHA-256 setiap file yang berubah. QA dijalankan sebagai mekanik dari git archive sementara. Uji model sintetis dan health hub 8080 serta admin 8081 harus lolos. Bila PLAN PASS cocok dan Anda siap mengubah portal aktif, jalankan langkah berikut. Simpan ROLLBACK DIRECTORY.
+
+~~~bash
+read -r -p 'SHA target hasil PLAN PASS ' TARGET
+multitek-pdf deploy --trial --target "$TARGET" --apply
+~~~
+
+Trial mengganti checkout aktif sementara menjadi detached HEAD dan me-restart hub, sehingga sesi pembaca terputus. Branch main tidak berpindah. Setelah merge, pulihkan trial terlebih dulu. Gunakan multitek-pdf deploy tanpa --trial dan gunakan SHA target dari PLAN PASS baru untuk multitek-pdf deploy --target "$TARGET" --apply. Pengawas harus tetap berjalan. Jangan melakukan deployment lain atau git pull selama uji. Fitur ini memerlukan sesi pengawas setiap kali menjalankan uji.
 
 Uji manual di desktop dan ponsel, halaman Mandarin digital, scan, perubahan bahasa pada halaman kedua, ganti dokumen, akun anggota, logout dan fallback. Pantau journalctl -fu multitek-mechanic-hub.service. Bandingkan status 200, 202 dan 503 serta waktu pekerjaan. Verifikasi akurasi tiap bahasa dan kebijakan dokumen.
 
@@ -75,8 +159,8 @@ Ctrl+C di terminal pengawas atau systemctl stop multitek-pdf-ollama.service meng
 
 ~~~bash
 read -r -p 'Folder backup lengkap ' BACKUP
-bash rollback-pdf.sh --backup "$BACKUP"
-bash rollback-pdf.sh --backup "$BACKUP" --apply
+multitek-pdf rollback --backup "$BACKUP"
+multitek-pdf rollback --backup "$BACKUP" --apply
 ~~~
 
 Pemulihan memerlukan SHA, backup dan drop-in yang cocok. Jalur trial kembali ke branch main yang belum berubah. Jalur setelah merge memakai git reset --keep pada checkout bersih. Restart hub memutus sesi. Periksa kembali kesehatan dan PDF asli. Tidak ada pemulihan database, PDF master, antrean atau penghapusan instalasi dan model. Jika pemeriksaan gagal, hentikan proses dan tinjau penyebab tanpa reset paksa.

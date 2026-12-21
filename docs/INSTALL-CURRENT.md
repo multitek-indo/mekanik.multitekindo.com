@@ -94,3 +94,7 @@ systemctl enable --now multitek-mechanic-scan.timer multitek-mechanic-incrementa
 systemctl list-timers --all | grep multitek
 ~~~
 If services were started for baseline approval in step 3, restart after drop-ins and before timer enable. Verify HTTP/access, status snapshot, fresh scan, incremental publication of one authorized test PDF, bulk job from known public source, archive/audit/approval with authorized fixture. See OPERATIONS-CURRENT. Create independent backup and record exact deployed commit, dependency versions, unit/ACL inventory. Do not claim fresh host acceptance until all gates passed.
+
+## Opsi reader PDF multibahasa
+
+Pada instalasi yang sudah berjalan, ikuti [panduan khusus reader](PDF-READER-V2.md#instalasi-operator-dari-github). Gunakan checkout yang sama dengan hub dan admin. Bangun operator dengan akun mekanik dari objek Git pada revisi yang diuji dan verifikasi checksum sebelum pemasangan sebagai root. Periksa `multitek-pdf paths` sebelum mengunduh model. Tidak perlu clone kedua, ZIP eksternal, direktori instalasi di /root atau pemasangan ulang pipeline. Gunakan main setelah merge untuk deployment normal. Trial PR hanya untuk uji terbatas dengan backup.

@@ -12,6 +12,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"deploy"))
 import pdf_release as m
 
 
+original_layout=m.layout
+
+
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
@@ -36,15 +39,17 @@ class ReleaseTests(unittest.TestCase):
         self.git("reset","--keep",self.old)
         self.private=self.app/"private.sqlite"
         self.private.write_bytes(b"live")
-        self.manifest=dict(base=self.old,pilot=self.target,sha256={"server.js":hashlib.sha256(b"after").hexdigest()})
-        (base/"reader-release.json").write_text(json.dumps(self.manifest))
+        self.manifest=dict(base=self.old,pilot=self.target,tree=self.git("rev-parse",self.target+"^{tree}").decode().strip(),sha256={"server.js":hashlib.sha256(b"after").hexdigest()})
+        p=patch.object(m,"manifest",return_value=self.manifest)
+        p.start()
+        self.addCleanup(p.stop)
 
         def repo(*args):
             if args[0]=="fetch":
                 (self.app/".git"/"FETCH_HEAD").write_text(self.target+"\t\tfixture\n")
                 return b""
             return self.git(*args)
-        for field,value in dict(BASE=self.old,HERE=base,APP=self.app,DROP=base/"systemd"/"reader.conf",
+        for field,value in dict(BASE=self.old,APP=self.app,DROP=base/"systemd"/"reader.conf",
                                 BACKUPS=base/"backup",git=repo).items():
             p=patch.object(m,field,value)
             p.start()
@@ -55,7 +60,7 @@ class ReleaseTests(unittest.TestCase):
         p=patch.object(m,"active_digest",return_value="a"*64)
         self.active=p.start()
         self.addCleanup(p.stop)
-        for field in ("host","health","qa","trusted","ctl"):
+        for field in ("host","health","qa","trusted","ctl","layout"):
             p=patch.object(m,field)
             setattr(self,field,p.start())
             self.addCleanup(p.stop)
@@ -123,7 +128,6 @@ class ReleaseTests(unittest.TestCase):
 
     def test_wrong_trial_sha_never_activates(self):
         self.manifest["pilot"]=self.old
-        (m.HERE/"reader-release.json").write_text(json.dumps(self.manifest))
         with self.assertRaisesRegex(RuntimeError,"PR #33"):
             m.deploy(True,self.target,True)
         self.ctl.assert_not_called()
@@ -135,3 +139,32 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(m.rev(),self.old)
         self.assertFalse(m.DROP.exists())
         self.health.assert_called_with(self.old,False)
+
+    def test_wrong_tree_fails_before_model_and_restart(self):
+        self.manifest["tree"]="0"*40
+        with self.assertRaisesRegex(RuntimeError,"tree differs"):
+            m.deploy(True,self.target,True)
+        self.active.assert_not_called()
+        self.qa.assert_not_called()
+        self.ctl.assert_not_called()
+
+    def test_bad_live_paths_after_activation_trigger_rollback(self):
+        self.layout.side_effect=[None,RuntimeError("path mismatch")]
+        with self.assertRaisesRegex(RuntimeError,"path mismatch"):
+            m.deploy(True,self.target,True)
+        self.assertEqual(m.rev(),self.old)
+        self.health.assert_called_with(self.old,False)
+        self.assertFalse(m.DROP.exists())
+
+    def test_live_layout_rejects_wrong_checkout_and_dirty_files(self):
+        with patch.object(m,"inspect_host",return_value={}):
+            original_layout()
+            self.git("switch","--detach",self.target)
+            original_layout(enabled=True)
+            self.manifest["tree"]="f"*40
+            with self.assertRaisesRegex(RuntimeError,"Installed SHA"):
+                original_layout()
+            self.git("switch","main")
+            self.file.write_text("host edits")
+            with self.assertRaisesRegex(RuntimeError,"Tracked changes"):
+                original_layout()
