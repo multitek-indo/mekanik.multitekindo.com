@@ -133,7 +133,7 @@ class OperatorTests(unittest.TestCase):
             git("commit","-qm","base","--allow-empty")
             base=git("rev-parse","HEAD").decode().strip()
             (d/"deploy").mkdir()
-            for file in ("pdf_paths.py","pdf_pilot.py","pdf_release.py"):
+            for file in ("pdf_paths.py","pdf_pilot.py","pdf_release.py","pdf_pull.py"):
                 (d/"deploy"/file).write_bytes((ROOT/"deploy"/file).read_bytes())
             git("add","deploy")
             git("commit","-qm","tested")
@@ -148,6 +148,14 @@ class OperatorTests(unittest.TestCase):
                 self.assertEqual(manifest["sha256"]["deploy/pdf_paths.py"],hashlib.sha256(z.read("pdf_paths.py")).hexdigest())
             helper=d/"multitek-pdf"
             helper.write_bytes(artifact)
+            owner=SimpleNamespace(pw_uid=os.getuid(),pw_gid=os.getgid())
+            with patch.object(sys,"argv",[str(helper)]),patch.object(pdf_pilot,"GATE",d/"ready.json"), \
+                 patch.object(os,"chown"):
+                with pdf_pilot.pull_runtime(owner) as (launcher,report,fd):
+                    self.assertEqual(launcher.read_bytes(),(ROOT/"deploy/pdf_pull.py").read_bytes())
+                    self.assertTrue(Path(report).is_fifo())
+                    self.assertEqual(launcher.stat().st_mode&0o777,0o640)
+                self.assertFalse(launcher.parent.exists())
             version=subprocess.check_output([sys.executable,"-I",str(helper),"--version"],cwd="/").decode().split()
             self.assertEqual(version,[rev,git("rev-parse","HEAD^{tree}").decode().strip()])
             with self.assertRaises(ValueError):builder.build(git,"HEAD",base)

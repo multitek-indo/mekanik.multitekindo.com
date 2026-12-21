@@ -31,7 +31,7 @@ ALLOWED={"server.js","index.html","js/main.js","js/content_guard.js","js/pdf_rea
          "scripts/check_pdf_model.js","deploy/pdf_release.py","deploy/deploy-pdf.sh",
          "deploy/rollback-pdf.sh","docs/PDF-READER-V2.md","tests/test_page_layout.py",
          "tests/page_translation.test.js","tests/smoke_pdf_reader.py","tests/test_pdf_release.py",
-         "tests/pdf_reader_ui.test.js","js/pdf_budget.js","deploy/pdf_pilot.py",
+         "tests/pdf_reader_ui.test.js","js/pdf_budget.js","deploy/pdf_pilot.py","deploy/pdf_pull.py",
          "tests/test_pdf_pilot.py","deploy/ollama-pilot.sh","deploy/pdf_paths.py",
          "deploy/build_pdf_operator.py","tests/test_pdf_paths.py","docs/START-HERE.md",
          "docs/INSTALL-CURRENT.md"}

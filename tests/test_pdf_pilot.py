@@ -1,5 +1,9 @@
 """Offline tests. No calls to the host system manager or an actual model."""
+import asyncio
 import json
+import os
+import socket
+from types import SimpleNamespace
 from pathlib import Path
 import sys
 import tempfile
@@ -8,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"deploy"))
 import pdf_pilot as p
+import pdf_pull as pull
 
 
 class PilotTests(unittest.TestCase):
@@ -102,8 +107,10 @@ class PilotTests(unittest.TestCase):
         row.update(kw)
         return row
 
-    def simulate(self,rows,op="pull",ms=3,results=None):
-        stats=dict(cpu=0,ts=1,ram_MiB=100,high=0,oom=0,rbytes=0,wbytes=0)
+    def simulate(self,rows,op="pull",ms=3,results=None,dirty=0,writeback=0,traffic=200*p.MIB):
+        stats=dict(cpu=0,ts=1,ram_MiB=100,high=0,oom=0,rbytes=0,wbytes=0,
+                   dirty=dirty,writeback=writeback)
+        monitor=SimpleNamespace(total=traffic,read=lambda:{"relay_MiB":traffic/p.MIB}) if op=="pull" else None
         self.events=[]
         self.leases=[]
         def record(name,**fields):
@@ -113,7 +120,7 @@ class PilotTests(unittest.TestCase):
              patch.object(p,"model",return_value="a"*64),patch.object(p,"log",side_effect=record), \
              patch.object(p.threading,"Thread"),patch.object(p.time,"sleep"), \
              patch.object(p.queue.Queue,"get",side_effect=results or p.queue.Empty()):
-            p.supervise(self.cg,self.devices,200,op,5,2)
+            p.supervise(self.cg,self.devices,200,op,5,2,monitor)
 
     def test_watchdog_removes_gate_under_pressure_and_aborts_after_three_samples(self):
         with self.assertRaisesRegex(RuntimeError,"Pressure sustained: RAM"):
@@ -165,3 +172,98 @@ class PilotTests(unittest.TestCase):
             self.simulate(rows,"serve",results=[(True,{})])
         self.assertEqual(self.leases,[None,None,None,"a"*64])
         self.assertEqual(self.events[-1]["event"],"READY")
+
+    def test_vps_real_pressure_still_aborts(self):
+        # Observed host counters, no customer data or model content.
+        rows=[self.sample(i,avg,total,sample_us=ts,ticks=ticks,idle=idle,wait=wait)
+              for i,(ts,total,ticks,idle,wait,avg) in enumerate((
+                  (271249599798,1373721466,270708753,265901069,357583,.30),
+                  (271251621582,1374197333,270710738,265902927,357657,.79),
+                  (271253642310,1374735932,270712725,265904682,357854,7.35),
+                  (271255666641,1375537097,270714716,265906436,358054,10.36)))]
+        with self.assertRaisesRegex(RuntimeError,"Pressure sustained: iowait"):
+            self.simulate(rows)
+        self.assertEqual([r["io_full_pct"] for r in self.events],[23.537,26.654,39.577])
+        self.assertEqual([r["strikes"] for r in self.events],[1,2,3])
+        self.assertEqual(self.events[-1]["iowait_pct"],10.05)
+
+    def test_backlog_and_unmetered_pull_are_stopped(self):
+        with self.assertRaisesRegex(RuntimeError,"Pending disk"):
+            self.simulate([self.s,self.sample(1)],dirty=120*p.MIB,writeback=8*p.MIB)
+        self.assertEqual(self.events[-1]["dirty_MiB"],120)
+        self.assertEqual(self.events[-1]["writeback_MiB"],8)
+        with self.assertRaisesRegex(RuntimeError,"Unmetered pull"):
+            self.simulate([self.s,self.sample(1)],dirty=18*p.MIB,traffic=p.MIB)
+        with self.assertRaisesRegex(RuntimeError,"No metered download"):
+            self.simulate([self.s,self.sample(1)],traffic=0,results=[(True,{"status":"success"})])
+
+    def test_only_pull_uses_launcher_in_same_cgroup(self):
+        with patch.object(p,"run") as run:
+            p.launch(self.devices,200,1860,"/bin/ollama",True,("/run/launcher.py","/run/report",None))
+            self.assertEqual(run.call_args.args[-5:],("/usr/bin/python3","-I","/run/launcher.py","/bin/ollama","/run/report"))
+            self.assertIn("--property=User=ollama",run.call_args.args)
+            self.assertIn("--property=IOWriteBandwidthMax=/dev/sdb 8388608",run.call_args.args)
+            p.launch(self.devices,200,360,"/bin/ollama",False)
+            self.assertEqual(run.call_args.args[-2:],("/bin/ollama","serve"))
+            self.assertIn("--property=IPAddressDeny=any",run.call_args.args)
+
+    def test_relay_telemetry_requires_correct_local_sender_and_heartbeat(self):
+        name=self.cg/"report"
+        os.mkfifo(name,0o600)
+        rx=os.open(name,os.O_RDONLY|os.O_NONBLOCK)
+        self.addCleanup(os.close,rx)
+        tx=os.open(name,os.O_WRONLY|os.O_NONBLOCK)
+        self.addCleanup(os.close,tx)
+        mon=p.PullMonitor(rx,os.getpid())
+        with self.assertRaisesRegex(RuntimeError,"unavailable"):mon.read()
+        os.write(tx,p.REPORT.pack(os.getpid(),p.time.monotonic_ns(),1048576,0))
+        self.assertEqual(mon.read(),dict(relay_MiB=1,relay_denied=0))
+        mon.seen-=6_000_000_000
+        with self.assertRaisesRegex(RuntimeError,"unavailable"):mon.read()
+        os.write(tx,p.REPORT.pack(os.getpid()+1,p.time.monotonic_ns(),1048577,0))
+        with self.assertRaisesRegex(RuntimeError,"sender"):mon.read()
+
+    def test_relay_restricts_auth_destination_port_and_public_address(self):
+        def header(addr,auth=b"Basic test"):
+            return b"CONNECT "+addr+b" HTTP/1.1\r\nProxy-Authorization: "+auth+b"\r\n\r\n"
+        for addr in (b"registry.ollama.ai:443",b"cdn.ollama.com:443",b"abc.r2.cloudflarestorage.com:443"):
+            self.assertEqual(pull.destination(header(addr),b"Basic test"),addr[:-4].decode())
+        for addr in (b"localhost:443",b"127.0.0.1:443",b"registry.ollama.ai:22",b"registry.ollama.ai.other.org:443"):
+            with self.assertRaises(ValueError):pull.destination(header(addr),b"Basic test")
+        with self.assertRaises(ValueError):pull.destination(header(b"registry.ollama.ai:443"),b"Basic different")
+        async def private():
+            loop=asyncio.get_running_loop()
+            with patch.object(loop,"getaddrinfo",return_value=[(socket.AF_INET,1,6,"",("10.1.2.3",443))]), \
+                 patch.object(asyncio,"open_connection") as connect:
+                with self.assertRaises(OSError):await pull.connect("registry.ollama.ai")
+                connect.assert_not_called()
+        asyncio.run(private())
+
+    def test_parallel_downloads_share_one_rate(self):
+        async def run():
+            relay=pull.Relay()
+            parts=4
+            size=3*pull.CHUNK
+            async def origin(reader,writer):
+                writer.write(b"x"*size)
+                await writer.drain()
+                writer.close()
+            backend=await asyncio.start_server(origin,"127.0.0.1",0)
+            proxy=await asyncio.start_server(relay.tunnel,"127.0.0.1",0)
+            async def endpoint(host):
+                return await asyncio.open_connection("127.0.0.1",backend.sockets[0].getsockname()[1])
+            async def client():
+                reader,writer=await asyncio.open_connection("127.0.0.1",proxy.sockets[0].getsockname()[1])
+                writer.write(b"CONNECT registry.ollama.ai:443 HTTP/1.1\r\nProxy-Authorization: "+relay.auth+b"\r\n\r\n")
+                await writer.drain()
+                self.assertIn(b"200",await reader.readuntil(b"\r\n\r\n"))
+                self.assertEqual(await reader.readexactly(size),b"x"*size)
+                writer.close()
+                await writer.wait_closed()
+            async with backend,proxy:
+                with patch.object(pull,"connect",side_effect=endpoint):
+                    start=asyncio.get_running_loop().time()
+                    await asyncio.wait_for(asyncio.gather(*(client() for _ in range(parts))),5)
+                    self.assertGreaterEqual(asyncio.get_running_loop().time()-start,parts*size/pull.RATE-.005)
+                    self.assertEqual(relay.forwarded,parts*size)
+        asyncio.run(run())

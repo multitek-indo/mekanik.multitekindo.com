@@ -38,8 +38,8 @@ read -r -p 'SHA-256 operator dari QA ' OPERATOR_SHA256
   ACTION=install
   APP=/home/mekanik/mekanik.multitekindo.com
   BIN=/usr/local/sbin/multitek-pdf
-  PREV=$BIN.prev-806d792
-  OLD=5309041206b5fe9d03fde024b8981e8b237eabd222a92f9f8767e824c2d1cc3c
+  PREV=$BIN.prev-1428b69
+  OLD=3f1256225fdea6e642f9693e87315f548eedae6c3acca30dd6e4037d34dbc9e3
   RUN=/run/multitek-pdf-pilot
   DROP=/etc/systemd/system/multitek-mechanic-hub.service.d/85-pdf-translation.conf
   hold() { echo "HOLD $*" >&2; exit 1; }
@@ -104,7 +104,7 @@ read -r -p 'SHA-256 operator dari QA ' OPERATOR_SHA256
 )
 ~~~
 
-Blok ini untuk instalasi atau pembaruan **sebelum aktivasi**, pada baseline main e3cf287 yang bersih. Di PR, kedua nilai di atas sudah diisi. Blok dapat diulang untuk versi yang sama. Pembaruan hanya menerima operator lama 806d792 dengan checksum yang cocok. Versi sebelumnya tetap tersedia di /usr/local/sbin/multitek-pdf.prev-806d792. Penggantian memakai rename pada filesystem yang sama. Jangan mengganti operator selama uji, atau menjalankan deployment lain bersamaan.
+Blok ini untuk instalasi atau pembaruan **sebelum aktivasi**, pada baseline main e3cf287 yang bersih. Di PR, kedua nilai di atas sudah diisi. Blok dapat diulang untuk versi yang sama. Pembaruan hanya menerima operator lama 1428b69 dengan checksum yang cocok. Versi sebelumnya tetap tersedia di /usr/local/sbin/multitek-pdf.prev-1428b69. Cadangan prev-806d792 dari tahap sebelumnya tetap ada jika sudah dibuat. Penggantian memakai rename pada filesystem yang sama. Jangan mengganti operator selama uji, atau menjalankan deployment lain bersamaan.
 
 Untuk membatalkan **pembaruan operator** sebelum aktivasi, jalankan ulang blok yang sama dengan kedua nilai revisi **baru**, ubah hanya ACTION=install menjadi ACTION=restore. Ini memeriksa checksum versi baru dan salinan lama, lalu mengembalikan helper lama tanpa mengunduh ulang. Bila portal sudah diaktifkan, gunakan pemulihan portal di bagian akhir terlebih dahulu.
 
@@ -144,11 +144,31 @@ Skrip menelusuri findmnt dan lsblk sampai disk induk lalu memeriksa cpu.max, mem
 
 Pengawas memeriksa setiap sekitar dua detik. Pekerjaan baru ditahan ketika RAM tersedia di bawah 2.048 MiB, load satu menit mencapai 70% jumlah CPU, CPU sibuk 85%, iowait 10%, swap keluar bertambah, atau tekanan PSI avg10 melewati batas CPU some 30%, memory full 1% atau io full 5%. Pemeriksaan HTTP lokal juga menahan pekerjaan ketika gagal atau lebih lambat dari nilai terbesar antara 250 ms dan lima kali sampel awal terlama. Tiga sampel tekanan aktif berturut-turut memicu penghentian layanan uji. OOM atau RAM tersedia di bawah 1.536 MiB memicu penghentian pada sampel tersebut. Izin dari pengawas kedaluwarsa dalam sembilan detik jika pengawas hilang. RuntimeMaxSec membatasi umur unit bila pengawas mati paksa. Kuota tetap berlaku sampai unit berhenti. Model dan cache tidak dihapus otomatis.
 
+### Pembatas unduhan model
+
+Khusus untuk pull, operator menjalankan deploy/pdf_pull.py dari paket terverifikasi di unit sementara yang sama dengan Ollama sebagai user ollama. Skrip dan FIFO untuk laporan berada sementara di /run/multitek-pdf-pilot/pull-*/ dan dibersihkan saat keluar normal atau HOLD. Tidak perlu mengubah direktori aplikasi, berkas env, firewall, pengaturan jaringan host, sysctl atau layanan Ollama standar.
+
+Peluncur memasang [HTTPS_PROXY](https://docs.ollama.com/faq#how-do-i-use-ollama-behind-a-proxy) hanya pada proses Ollama untuk pull. Proxy mendengarkan pada port acak 127.0.0.1, memakai kredensial sekali jalan dan hanya mengizinkan CONNECT ke alamat publik port 443 pada subdomain yang disetujui untuk Ollama dan Cloudflare R2. TLS tetap ditangani Ollama. Jangan menyalin environment proses atau kredensial proxy ke laporan. Probe dan serve menjalankan Ollama langsung dengan akses jaringan dibatasi ke localhost.
+
+Semua koneksi yang melewati proxy berbagi maksimal 3 MiB/detik ke Ollama. Batas disk tetap 8 MiB/detik untuk tulis. Batas jaringan memberi ruang untuk penulisan bertahap. Laju tulis sesaat dapat berbeda karena cache. Ini tidak membatasi jaringan layanan lain. Waktu pull dibatasi 30 menit untuk permintaan lokal dan 31 menit untuk unit. Gunakan jendela sepi. Biarkan Ollama mengelola sendiri berkas unduhan yang ada.
+
+Setelah caps_verified, periksa pull_ready dan kolom log berikut.
+
+| Kolom | Arti |
+|---|---|
+| relay_MiB | Data kumulatif yang diteruskan, termasuk overhead TLS. Bukan persentase model yang selesai |
+| relay_denied | Koneksi yang ditolak. Periksa kompatibilitas registry dan versi Ollama bila meningkat |
+| dirty_MiB | Halaman cache dengan perubahan yang belum ditulis ke disk |
+| writeback_MiB | Halaman yang sedang ditulis oleh kernel |
+| write_MiBs | Laju tulis yang tercatat di cgroup |
+
+Pengawas menggunakan [memory.stat cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) dan menghentikan pull jika total dirty dan writeback terukur mencapai 128 MiB, bila total itu melebihi data proxy setidaknya 16 MiB, atau laporan peluncur terputus. Pengawas menolak sukses tanpa lalu lintas terukur. Batas ini merupakan pengaman tambahan pada saat sampling. Jika binary mengabaikan HTTPS_PROXY atau registry berubah, hentikan uji untuk pemeriksaan. Jangan mematikan verifikasi TLS atau memaksa unduhan tanpa pembatas.
+
 ### Membaca log saat unduhan ditahan
 
 Saat mulai, PSI I/O full avg10 (psi_io) minimal 5% tetap menolak proses. Selama uji, pengawas menghitung juga io_full_pct dari selisih waktu macet kumulatif full total dibagi waktu monoton antarbacaan. Interval dengan io_full_pct minimal 5% langsung menahan izin dan menambah strikes meski avg10 masih rendah. Jika hanya avg10 yang tinggi, **IO recovery** tetap menahan pekerjaan baru tanpa menghitung ulang lonjakan lama. Unduhan yang sedang berlangsung bisa berlanjut dalam kuota. Pengawas menunggu kondisi sehat sebelum melanjutkan tahap berikutnya. Penahanan tanpa jeda selama 30 detik menghentikan unit meskipun jumlah strikes belum mencapai tiga. Batas CPU, RAM, swap, iowait dan HTTP tetap berlaku saat pemulihan.
 
-Bila mendapat HOLD, periksa hold, strikes, hold_s, psi_io, io_full_pct, iowait_pct, swap_out_delta, portal_ms dan avail_MiB. Nilai PSI tersebut berlaku untuk host. Nilai read_MiBs atau write_MiBs nol pada cgroup belum memastikan penyebab. Jangan menaikkan kuota atau menghapus DATA/ollama. Setelah kondisi pulih, periksa check dan ulangi pull sekali. Adanya direktori model saja belum berarti unduhan berhasil. Pastikan ada event downloaded dan proses keluar sukses sebelum probe. Hentikan pada HOLD berikutnya dan tinjau log.
+Bila mendapat HOLD, periksa hold, strikes, hold_s, psi_io, io_full_pct, iowait_pct, swap_out_delta, portal_ms dan avail_MiB. Nilai PSI tersebut berlaku untuk host. Nilai read_MiBs atau write_MiBs nol pada cgroup belum memastikan penyebab. Jangan menaikkan kuota atau menghapus DATA/ollama. Setelah kondisi pulih dan operator diperbarui, periksa check dan ulangi pull sekali. Adanya direktori model saja belum berarti unduhan berhasil. Pastikan ada event downloaded dan proses keluar sukses sebelum probe. Hentikan pada HOLD berikutnya dan tinjau log.
 
 ## Uji tanpa mengubah portal
 

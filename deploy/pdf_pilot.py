@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Foreground, time-limited Ollama pilot. Use the verified multitek-pdf operator."""
 import argparse
+from contextlib import contextmanager, nullcontext
 import fcntl
 import http.client
 import json
@@ -16,9 +17,12 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import zipfile
 from pdf_paths import MOUNT, HOME, PRIVATE, GATE, model_home
+from pdf_pull import RATE, REPORT
 
 UNIT="multitek-pdf-ollama.service"
 MODEL="qwen3:4b"
@@ -31,6 +35,7 @@ LIMITS={"rbps":48*MIB,"wbps":8*MIB,"riops":800,"wiops":200}
 IO_FULL_PCT=5
 IO_RECOVERY="IO recovery"
 MAX_HOLD_US=30_000_000
+PULL_PENDING=128*MIB
 ENV={"PATH":"/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin","LANG":"C.UTF-8","SYSTEMD_PAGER":"cat"}
 
 
@@ -195,14 +200,64 @@ def properties(devices,quota,lifetime,pull):
     return flags
 
 
-def launch(devices,quota,lifetime,binary,pull):
+@contextmanager
+def pull_runtime(user):
+    # Materialize only the embedded, reviewed launcher, never code from the checkout.
+    with zipfile.ZipFile(sys.argv[0]) as package:
+        source=package.read("pdf_pull.py")
+    with tempfile.TemporaryDirectory(dir=GATE.parent,prefix="pull-") as tmp:
+        folder=Path(tmp)
+        script=folder/"launcher.py"
+        script.write_bytes(source)
+        os.chown(script,0,user.pw_gid)
+        script.chmod(0o640)
+        report=str(folder/"report")
+        os.mkfifo(report,0o600)
+        fd=os.open(report,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW)
+        try:
+            os.chown(report,user.pw_uid,user.pw_gid)
+            os.chmod(report,0o200)
+            os.chown(folder,0,user.pw_gid)
+            folder.chmod(0o710)
+            yield script,report,fd
+        finally:
+            os.close(fd)
+
+
+class PullMonitor:
+    def __init__(self,fd,pid):
+        self.fd,self.pid=fd,pid
+        self.seen=self.total=self.denied=0
+
+    def read(self):
+        # Atomic fixed-size records in the private FIFO, no files on the data disk.
+        for _ in range(32):
+            try:
+                data=os.read(self.fd,REPORT.size)
+            except BlockingIOError:
+                break
+            require(len(data)==REPORT.size,"Pull relay disconnected")
+            pid,stamp,count,denied=REPORT.unpack(data)
+            require(pid==self.pid,"Unexpected pull telemetry sender")
+            require(stamp>self.seen and count>=self.total and denied>=self.denied,"Invalid pull telemetry")
+            self.total,self.denied,self.seen=count,denied,stamp
+        require(self.seen and 0<=time.monotonic_ns()-self.seen<5_000_000_000,"Pull relay unavailable")
+        return dict(relay_MiB=round(self.total/MIB,2),relay_denied=self.denied)
+
+
+def launch(devices,quota,lifetime,binary,pull,runtime=None):
     env=dict(HOME=str(PRIVATE),OLLAMA_MODELS=str(PRIVATE/"models"),OLLAMA_HOST=f"127.0.0.1:{PORT}",
              OLLAMA_NO_CLOUD="1",OLLAMA_NUM_PARALLEL="1",OLLAMA_MAX_LOADED_MODELS="1",
              OLLAMA_MAX_QUEUE="1",OLLAMA_KEEP_ALIVE="60s",OLLAMA_CONTEXT_LENGTH="4096",
              OMP_NUM_THREADS="2",GOMAXPROCS="2",CUDA_VISIBLE_DEVICES="-1")
+    command=[binary,"serve"]
+    if pull:
+        require(runtime,"Need paced download launcher")
+        script,report,_=runtime
+        command=["/usr/bin/python3","-I",script,binary,report]
     run("systemd-run","--collect","--unit="+UNIT,"--service-type=exec",
         *["--property="+p for p in properties(devices,quota,lifetime,pull)],
-        *["--setenv="+k+"="+v for k,v in env.items()],binary,"serve")
+        *["--setenv="+k+"="+v for k,v in env.items()],*command)
 
 
 def verify(cg,devices,quota):
@@ -223,8 +278,10 @@ def usage(cg):
     def counter(file,key):
         return int(dict(x.split() for x in (cg/file).read_text().splitlines())[key])
     rows=[dict(pair.split("=") for pair in x.split()[1:]) for x in (cg/"io.stat").read_text().splitlines()]
+    memory=dict(x.split() for x in (cg/"memory.stat").read_text().splitlines())
     return dict(ts=time.monotonic(),cpu=counter("cpu.stat","usage_usec"),
                 high=counter("memory.events","high"),oom=counter("memory.events","oom"),
+                dirty=int(memory["file_dirty"]),writeback=int(memory["file_writeback"]),
                 ram_MiB=int((cg/"memory.current").read_text())//MIB,
                 **{k:sum(int(r.get(k,0)) for r in rows) for k in ("rbytes","wbytes")})
 
@@ -261,7 +318,7 @@ def inference():
                 tokens=reply.get("eval_count"),text=text[:180])
 
 
-def supervise(cg,devices,quota,op,minutes,base):
+def supervise(cg,devices,quota,op,minutes,base,monitor=None):
     prev=usage(cg)
     old=host()
     if prev["oom"] or old["avail_MiB"]<1536:raise RuntimeError("Emergency stop: OOM or RAM <1536 MiB")
@@ -293,12 +350,19 @@ def supervise(cg,devices,quota,op,minutes,base):
         if not reason:held_since=None
         elif held_since is None:held_since=s["sample_us"]
         held_us=0 if held_since is None else s["sample_us"]-held_since
+        if monitor:
+            s.update(monitor.read())
+            s.update(dirty_MiB=round(now["dirty"]/MIB,2),writeback_MiB=round(now["writeback"]/MIB,2))
         gate(None if reason else digest)
         log(mode,portal_ms=ms,hold=reason,strikes=strikes,hold_s=round(held_us/1e6,2),
             ai_cpu_pct=cpu,ai_MiB=now["ram_MiB"],high_events=now["high"],
             read_MiBs=round((now["rbytes"]-prev["rbytes"])/dt/MIB,2),
             write_MiBs=round((now["wbytes"]-prev["wbytes"])/dt/MIB,2),**s)
         old,prev=s,now
+        if monitor:
+            require(now["dirty"]+now["writeback"]<PULL_PENDING,"Pending disk writes >=128 MiB")
+            require(now["dirty"]+now["writeback"]<monitor.total+16*MIB,
+                    "Unmetered pull traffic, check Ollama proxy support")
         require(strikes<3,"Pressure sustained: "+reason)
         require(held_us<MAX_HOLD_US,"Pressure not cleared in 30s: "+reason)
         return not reason
@@ -323,8 +387,10 @@ def supervise(cg,devices,quota,op,minutes,base):
     if pressure(old):
         ready("startup")
     if op=="pull":
+        require(monitor,"Missing pull relay")
         reply=monitored(lambda:api("pull",dict(model=MODEL,stream=False),1800),"pull")
         require(reply.get("status")=="success","Download did not finish")
+        require(monitor.total>0,"No metered download traffic, check Ollama proxy support")
         log("downloaded",digest=model())
         return
     digest=model()
@@ -357,7 +423,12 @@ def pilot(op,minutes):
         raise RuntimeError("Model store absent. Use multitek-pdf pull first.")
     lifetime={"serve":minutes*60+210,"probe":360,"pull":1860}[op]
     gate()
-    launch(devices,quota,lifetime,binary,op=="pull")
+    with pull_runtime(user) if op=="pull" else nullcontext() as runtime:
+        session(devices,quota,lifetime,binary,op,minutes,max(baseline),runtime)
+
+
+def session(devices,quota,lifetime,binary,op,minutes,base,runtime):
+    launch(devices,quota,lifetime,binary,op=="pull",runtime)
     try:
         path=run("systemctl","show",UNIT,"-p","ControlGroup","--value")
         require(path=="/system.slice/"+UNIT,"Unexpected cgroup")
@@ -377,7 +448,11 @@ def pilot(op,minutes):
         bound=private_root/PRIVATE.relative_to("/")
         require(os.path.samefile(bound,HOME),"Private model mount mismatch")
         require(not (private_root/MOUNT.relative_to("/")).exists(),"Unexpected host home visibility")
-        supervise(cg,devices,quota,op,minutes,max(baseline))
+        monitor=None
+        if op=="pull":
+            monitor=PullMonitor(runtime[2],pid)
+            log("pull_ready",rate_MiBs=RATE/MIB,max_pending_MiB=PULL_PENDING//MIB,**monitor.read())
+        supervise(cg,devices,quota,op,minutes,base,monitor)
     finally:
         try:gate()
         finally:

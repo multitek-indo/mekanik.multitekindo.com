@@ -25,6 +25,7 @@ def build(git,tested,base=BASE):
     buf.write(b"#!/usr/bin/python3 -I\n")
     entries={"__main__.py":blobs["deploy/pdf_release.py"],"pdf_paths.py":blobs["deploy/pdf_paths.py"],
              "pdf_pilot.py":blobs["deploy/pdf_pilot.py"],
+             "pdf_pull.py":blobs["deploy/pdf_pull.py"],
              "reader-release.json":json.dumps(manifest,sort_keys=True,separators=(",",":")).encode()}
     with zipfile.ZipFile(buf,"w") as z:
         for name,data in entries.items():
